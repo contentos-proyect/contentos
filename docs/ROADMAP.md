@@ -1,0 +1,210 @@
+# ContentOS — Hoja de ruta
+
+Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo de andamiaje. Cada una tiene criterios de aceptación comprobables: si no se pueden marcar, la fase no está hecha.
+
+> Las estimaciones de esfuerzo son relativas (S/M/L/XL), no fechas. No sé cuántas horas le vas a dedicar, y una fecha inventada solo sirve para incumplirla.
+
+---
+
+## Fase 0 — Cimientos y contratos · S
+
+Sin código de producto. Solo el esqueleto sobre el que todo lo demás se apoya.
+
+- Monorepo, TypeScript estricto, lint, formato, CI
+- Regla de dependencias entre capas (falla el build si `core` importa un adapter)
+- Proyecto Supabase + Vercel + Sentry enlazados
+- Migración inicial: `projects`, `project_config_revisions`, RLS, extensiones
+- **Canarios de aislamiento en CI, funcionando desde el primer día**
+- `ProjectScope`, `PolicyEngine`, `BudgetGuard` como interfaces con implementación mínima
+
+**Aceptación**
+- [ ] `npm run verify` pasa en CI
+- [ ] Existen dos proyectos de prueba; el canario cruzado **falla el build** si se rompe RLS a propósito
+- [ ] Un `SELECT` sin `app.project_id` devuelve cero filas
+
+> Los canarios van en la fase 0 y no en la 7 a propósito. Una suite de aislamiento escrita al final documenta el comportamiento que haya quedado; escrita al principio, lo impone.
+
+---
+
+## Fase 1 — Fundación · M
+
+El sistema respira: hay proyectos, hay trabajos, y algo se mueve solo.
+
+- Autenticación (Supabase Auth, un usuario)
+- CRUD de proyectos + editor de configuración validado con Zod
+- Motor de workflows: `runs`, `run_steps`, DAG, reintentos, leases, reaper
+- `pgmq` + tick de `pg_cron` + drenaje inline
+- Dashboard: lista de proyectos, actividad, trabajos, errores
+- `events` + timeline
+- `cost_ledger` + `BudgetGuard` operativos
+
+**Aceptación**
+- [ ] Creo un proyecto por la interfaz; **no toco código**
+- [ ] Lanzo un workflow de prueba de 3 pasos; uno falla y reintenta solo
+- [ ] **Cierro el navegador y el workflow termina igual**
+- [ ] Mato el proceso a mitad de un paso; el reaper lo recupera
+- [ ] Cada paso tiene coste registrado
+
+> El tercer punto es *la* prueba de la fase. Si no se cumple, no hay ContentOS.
+
+---
+
+## Fase 2 — Google Drive + Research Agent · L
+
+Aquí aparece por primera vez el comportamiento que describías: creas *VACAS*, te vas, y a la vuelta hay trabajo hecho.
+
+- Adapter de Drive: OAuth, `changes.list` incremental, watches + renovación + barrido de reconciliación
+- Fuentes por proyecto, planificador adaptativo, ETag/fingerprint
+- Research Agent: fetch → extraer → deduplicar → evaluar → `knowledge_items`
+- `claims` + detección de contradicciones
+- Búsqueda híbrida (vectorial + léxica)
+- **"Durante tu ausencia"**: resumen desde `events`
+- **Consulta en lenguaje natural** sobre lo investigado, con citas
+
+**Aceptación**
+- [ ] Creo *VACAS*, activo investigación autónoma, **cierro todo 10 h**; a la vuelta hay hallazgos con fuente y fecha
+- [ ] Pregunto *"¿qué encontraste sobre vacas en las últimas 10 horas?"* y responde **con citas reales**
+- [ ] Una fuente que no cambia deja de sondearse con frecuencia (backoff medible)
+- [ ] Dos noticias del mismo hecho **no** crean dos entradas
+- [ ] Dejo un archivo en Drive y aparece como activo sin tocar nada
+- [ ] Una información contradictoria genera registro, **no** sobrescritura
+- [ ] Coste diario del proyecto medido y por debajo del límite
+
+> **Al final de esta fase el sistema ya es útil de verdad**, aunque no toque un solo vídeo. Es el punto donde recomiendo parar, usarlo unas semanas con dos o tres proyectos, y ajustar antes de seguir. Lo que aprendas ahí cambiará las fases siguientes.
+
+---
+
+## Fase 3 — Ingesta multimedia · L
+
+- Subida + importación desde Drive, deduplicación por checksum
+- Carril `container` (aquí se elige el proveedor, con datos reales)
+- Transcripción con marcas de tiempo por palabra
+- Análisis: idioma, entidades, temas, afirmaciones, silencios, momentos destacados
+- FactCheck contra la base de conocimiento
+- Almacenamiento migrado a R2 si el egreso lo justifica
+
+**Aceptación**
+- [ ] Subo un vídeo de 20 min y obtengo transcripción, temas y momentos
+- [ ] Detecta una afirmación falsa que meto a propósito
+- [ ] Subir el mismo vídeo dos veces **no** lo procesa dos veces
+- [ ] Un fallo a mitad de transcripción reanuda sin volver a pagar lo ya hecho
+
+---
+
+## Fase 4 — Edición automática · XL
+
+La fase más grande y la más arriesgada.
+
+- **Esquema EDL** + validación
+- VideoPlanner: transcripción + análisis → EDL
+- Compilador EDL → ffmpeg, con renderizado por segmentos y checkpoints
+- Audio: limpieza, normalización a −14 LUFS (sin LLM)
+- Subtítulos quemados con estilo por proyecto
+- B-roll e imágenes con procedencia y licencia registradas
+- Multiformato: 9:16 · 1:1 · 16:9 desde **un** EDL
+- Miniaturas (`sharp`, Canva si resulta viable)
+- Carril `local` para GPU
+
+**Aceptación**
+- [ ] Un vídeo hablado → versión editada con cortes, subtítulos y B-roll
+- [ ] El mismo EDL produce los tres formatos **sin volver a llamar al LLM**
+- [ ] Edito el EDL a mano y recompila; el resultado refleja el cambio
+- [ ] Un render que falla al 80% reanuda desde el checkpoint
+
+> Aquí es donde este proyecto se parecerá menos a lo esperado. La calidad de un montaje automático es un problema de criterio, no de ingeniería. El EDL existe para que puedas **intervenir** sin rehacer: revisas el timeline, cambias lo que no te gusta, recompilas. La ambición realista es *"me ahorra el 80% del trabajo"*, no *"no lo toco nunca"*.
+
+---
+
+## Fase 5 — Contenido y estrategia · M
+
+- Trend Agent con momentum y caducidad
+- Strategy Agent: ideas, calendario, formatos
+- Script Agent: hooks, estructura, CTA
+- Social Agent: títulos, descripciones, hashtags por plataforma
+- Guardarraíles de marca y de citación
+
+**Aceptación**
+- [ ] El sistema propone ideas fundamentadas en investigación **de ese proyecto**
+- [ ] Una idea con datos de otro proyecto **se bloquea y alerta**
+- [ ] Los guiones respetan el tono de la memoria del proyecto
+- [ ] Toda afirmación factual del guion apunta a un `knowledge_item`
+
+---
+
+## Fase 6 — Publicación · L
+
+Orden deliberado: de menos a más fricción.
+
+1. YouTube (con reserva de cuota)
+2. Facebook + Instagram (misma familia OAuth)
+3. TikTok (borrador/privado hasta pasar auditoría)
+4. X — **solo si el análisis coste/beneficio sale a favor**
+
+- Verificación de cuenta antes de publicar
+- Programación, reintentos, reconciliación en dos fases
+- Cola de aprobaciones en la interfaz
+
+**Aceptación**
+- [ ] Publico en YouTube desde el sistema, con aprobación
+- [ ] Un intento de publicar con la cuenta de otro proyecto **se aborta**
+- [ ] Un reintento tras timeout **no** duplica la publicación
+- [ ] La cuota de YouTube se reserva y se reparte entre proyectos
+
+---
+
+## Fase 7 — Aprendizaje · M
+
+- Recogida de métricas programada
+- Analytics Agent: comparación, retención, CTR
+- Learning Agent: resultados → hipótesis → cambios de memoria, **siempre registrados**
+- Panel de aprendizajes con evidencia
+
+**Aceptación**
+- [ ] Métricas recogidas automáticamente tras publicar
+- [ ] El sistema propone un cambio de estrategia **con la evidencia que lo respalda**
+- [ ] Todo cambio de memoria queda con motivo, evidencia y `run_id`
+- [ ] Las reglas `locked` siguen intactas
+
+---
+
+## Fase 8 — Autonomía avanzada · M
+
+- Rampa de confianza operativa por acción
+- Maintenance Agent con acciones seguras automáticas
+- Detección de anomalías de coste y de comportamiento
+- Recuperación automática de integraciones caídas
+- Informes periódicos
+
+**Aceptación**
+- [ ] Una acción sube de nivel tras K aprobaciones sin corrección
+- [ ] Un rechazo la baja **de golpe**
+- [ ] Un token caducado se renueva solo; si no puede, avisa
+- [ ] `DELETE`, `FINANCIAL` y `ADMIN` **siguen pidiendo aprobación en el nivel máximo**
+
+---
+
+## Orden y dependencias
+
+```mermaid
+flowchart LR
+  F0[0 Cimientos] --> F1[1 Fundación]
+  F1 --> F2[2 Drive + Research]
+  F1 --> F3[3 Multimedia]
+  F2 --> F5[5 Estrategia]
+  F3 --> F4[4 Edición]
+  F4 --> F6[6 Publicación]
+  F5 --> F6
+  F6 --> F7[7 Aprendizaje]
+  F7 --> F8[8 Autonomía]
+  style F2 fill:#1e3a5f,color:#fff
+  style F4 fill:#5f1e1e,color:#fff
+```
+
+Las fases 2 y 3 **pueden ir en paralelo** si te apetece cambiar de aire. La 4 es la de mayor riesgo (en rojo). La 2 es la de mayor valor por esfuerzo (en azul) — y por eso va primera.
+
+## Cómo trabajaremos
+
+- Cada fase, su rama; nada se mezcla a medias.
+- Cada módulo con sus pruebas **antes** de pasar al siguiente, como pedías en tu §33.
+- Al final de cada fase: recorrido de los criterios de aceptación, uno por uno, contigo delante.
+- Los canarios de aislamiento corren en **cada** PR, de la fase 0 a la 8.

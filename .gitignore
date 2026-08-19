@@ -1,0 +1,33 @@
+node_modules/
+.next/
+.turbo/
+dist/
+build/
+out/
+
+# Entorno y secretos — NUNCA versionados
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+.vercel/
+.supabase/
+coverage/
+*.tsbuildinfo
+
+# Medios locales de prueba
+tmp/
+scratch/
+*.mp4
+*.mov
+*.wav
+
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json

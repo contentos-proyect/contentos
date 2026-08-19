@@ -1,0 +1,197 @@
+# ContentOS — Integraciones externas
+
+> ⚠️ **Aviso obligatorio.** Todo lo que sigue procede de mi conocimiento hasta **mayo de 2026**. Las APIs de plataformas sociales cambian de condiciones, precios y permisos con frecuencia y sin aviso. **Ninguna cifra ni capacidad de este documento debe darse por buena sin verificar la documentación oficial en el momento de implementar.** Es tu regla 34 y es la correcta.
+>
+> Cada integración lleva su columna `Verificado`. Hoy están todas en `PENDIENTE`, y así deben permanecer hasta que alguien lea la documentación vigente y ponga la fecha.
+
+---
+
+## 1. Protocolo antes de implementar cualquier integración
+
+```
+1. Leer la documentación oficial vigente
+2. Anotar: autenticación · permisos · cuotas · límites · restricciones
+3. Registrar los hallazgos en este documento con fecha
+4. Diseñar el adapter contra el puerto
+5. Implementar
+6. Probar con cuenta real, en pequeño
+7. Documentar lo que NO se puede hacer
+```
+
+El paso 7 es el que más se olvida y el que más tiempo ahorra después. Un `LIMITACIONES.md` por proveedor evita volver a investigar dentro de seis meses lo mismo.
+
+## 2. Forma del puerto
+
+Todos los adapters sociales implementan la misma interfaz. Las diferencias entre plataformas se expresan como **capacidades declaradas**, no como ramas `if` repartidas por el código:
+
+```ts
+interface SocialAdapter {
+  readonly platform: Platform
+  readonly capabilities: {
+    nativeScheduling: boolean     // ¿programa la plataforma, o programamos nosotros?
+    maxDurationS: number | null
+    aspectRatios: string[]
+    maxFileBytes: number
+    supportsDrafts: boolean
+    supportsMetrics: boolean
+    requiresPublicUrl: boolean    // ¿hay que servir el archivo desde una URL pública?
+  }
+  authorize(scope: ProjectScope): Promise<AuthUrl>
+  publish(scope: ProjectScope, req: PublishRequest): Promise<PublishResult>
+  fetchMetrics(scope: ProjectScope, ref: ExternalRef): Promise<Metrics>
+}
+```
+
+`capabilities` es lo que permite que el Social Agent adapte el contenido **sin saber de plataformas**: consulta el objeto y ajusta. Añadir una red nueva es escribir un adapter, no tocar los agentes.
+
+`requiresPublicUrl` parece un detalle y no lo es: varias plataformas descargan el archivo desde una URL en vez de aceptar una subida directa. Eso obliga a exponer URLs firmadas y temporales desde el almacenamiento, y condiciona el diseño de la capa de objetos.
+
+---
+
+## 3. Plataformas sociales
+
+| Plataforma | Estado esperado | Riesgo | Verificado |
+|---|---|---|---|
+| YouTube | Data API v3, subida soportada | **Cuota diaria** | PENDIENTE |
+| TikTok | Content Posting API | **Auditoría de app** | PENDIENTE |
+| Instagram | Content Publishing API | Requisitos de cuenta | PENDIENTE |
+| Facebook | Graph API (Páginas) | Permisos y revisión | PENDIENTE |
+| X | API v2 | **Coste** | PENDIENTE |
+
+### YouTube — el que menos sorpresas dará
+
+Lo que recuerdo y **hay que confirmar**: la Data API v3 asigna una cuota diaria por proyecto (del orden de 10.000 unidades) y una subida de vídeo consume una parte muy grande de ella (del orden de 1.600 unidades). Si ambas cifras se confirman, el techo práctico es de **unas 6 subidas al día para todos los proyectos juntos**, porque la cuota es del proyecto de Google Cloud, no de la cuenta de YouTube.
+
+Consecuencias de diseño, si se confirma:
+
+- La cuota se modela como **recurso compartido con reserva previa**, igual que el presupuesto. Un proyecto no puede agotar la del resto.
+- Se puede solicitar ampliación de cuota a Google — con formulario y revisión.
+- Alternativa: un proyecto de Google Cloud por marca, si sus términos lo permiten. **Verificar antes**, porque eludir cuotas multiplicando proyectos puede violar los términos.
+
+Este es el ejemplo perfecto de por qué el paso 2 del protocolo existe: una cifra en la documentación cambia el diseño del planificador entero.
+
+### TikTok — el de la trampa
+
+Existe una API oficial de publicación de contenido. Lo que recuerdo, **a confirmar**: las aplicaciones sin auditar solo pueden publicar en modo privado o restringido, y la publicación pública directa requiere pasar un proceso de auditoría de la aplicación.
+
+Si es así, el plan realista es:
+
+1. Empezar publicando como borrador o privado, con revisión manual antes de hacerlo público.
+2. Solicitar la auditoría en paralelo.
+3. Automatizar del todo solo cuando esté aprobada.
+
+**No prometas automatización completa de TikTok hasta tener la auditoría concedida.** Es la trampa que se lleva por delante la planificación de la mayoría de proyectos como este.
+
+### Instagram — el de los requisitos previos
+
+A confirmar: publicar por API exige cuenta **Business o Creator** vinculada a una Página de Facebook, hay límite de publicaciones por ventana de 24 h, y el contenido se referencia por **URL pública** (contenedor → publicar, en dos pasos).
+
+Implicación directa: el almacenamiento debe poder emitir URLs firmadas y temporales. Se contempla desde el diseño (§6 de [CLOUD.md](CLOUD.md)).
+
+### Facebook — el hermano de Instagram
+
+Misma familia de API y mismo flujo OAuth. Se implementa junto a Instagram: hacerlos por separado duplica el trabajo de autenticación.
+
+### X — el que recomiendo aplazar
+
+Lo que recuerdo: la API v2 tiene niveles de acceso, el gratuito es muy limitado para escritura y el siguiente escalón tiene un coste mensual notable; subir vídeo ha tenido históricamente su propio camino de endpoints.
+
+**Mi recomendación: aplazar X a la fase 6.5 y decidir con datos.** Si el coste mensual se confirma, hay que compararlo contra el retorno real de esa red para tus marcas. Es la única plataforma de tu lista donde la integración tiene un coste fijo apreciable, y no tiene sentido pagarlo antes de saber si compensa. [ADR-0013](ADR/0013-publicacion-hitl.md)
+
+---
+
+## 4. Google Drive
+
+La integración con mejor relación valor/esfuerzo de todo el proyecto, y la que hace realidad tu §10.
+
+**Sincronización incremental correcta** (esto sí lo tengo firme):
+
+- `changes.list` con `pageToken` da los cambios desde la última vez. Nada de listar carpetas enteras.
+- `files.watch` / `changes.watch` da notificaciones push a un endpoint HTTPS.
+- **Los canales de notificación caducan** (del orden de días, con un máximo). Hay que **renovarlos con un job programado**. Un canal caducado no da error: simplemente deja de notificar, y la sincronización muere en silencio.
+
+Por eso el diseño lleva:
+
+```
+drive_watches(project_id, folder_id, channel_id, resource_id, page_token, expires_at)
+```
+
+...y un job de prioridad crítica que renueva cualquier canal a menos de 24 h de caducar, **más un barrido de reconciliación diario** con `changes.list` por si se perdió una notificación. Push para latencia baja, *polling* espaciado como red de seguridad. Confiar solo en push es cómo se pierden archivos sin enterarse.
+
+**A verificar:** requisitos actuales del endpoint receptor (HTTPS con certificado válido; posible verificación de dominio), y ámbitos OAuth mínimos. Pedir el ámbito más restrictivo que funcione — `drive.readonly` si solo leemos.
+
+---
+
+## 5. Multimedia
+
+| Necesidad | Opción principal | Alternativa | Nota |
+|---|---|---|---|
+| Transcripción | Proveedor de pago por minuto | Whisper en carril local | Barato y con marcas de tiempo por palabra |
+| Edición de vídeo | **FFmpeg** | Remotion para gráficos | El caballo de batalla |
+| Imagen | `sharp` | Modelo generativo vía Gateway | `sharp` cubre el 80% sin IA |
+| Voz | Proveedor TTS | — | Solo si hace falta narración |
+| B-roll | Bancos con licencia clara | Generación por IA | **La licencia importa** |
+
+**Sobre el B-roll:** es la vía más rápida a un problema de derechos. Solo bancos con licencia explícita para uso comercial, y se guarda la procedencia y la licencia de cada clip en `assets.meta`. Un vídeo desmonetizado por un clip mal licenciado cuesta más que el clip.
+
+**Sobre la transcripción:** hay que verificar precios actuales. La transcripción es de los pocos costes que escala linealmente con el volumen de vídeo, así que conviene medirla pronto.
+
+---
+
+## 6. Canva
+
+Existe una plataforma oficial de APIs (Canva Connect) con OAuth 2.0. Lo que recuerdo, **a verificar**: permite crear diseños, gestionar activos y exportar; el **autorrelleno de plantillas de marca** (lo más útil para nosotros — miniaturas en serie) ha estado restringido a planes empresariales.
+
+**Mi recomendación:** no bloquear ninguna funcionalidad crítica detrás de Canva. Si el autorrelleno resulta estar limitado, `sharp` + plantillas propias hacen miniaturas perfectamente decentes sin depender de nadie. Canva pasa a ser una mejora, no un cimiento.
+
+---
+
+## 7. Adobe / Photoshop — recomiendo aplazar
+
+Aquí voy a contradecirte abiertamente, y creo que te ahorra tiempo y dinero.
+
+Las capacidades de Photoshop por API (Firefly Services / Photoshop API) son, según mi conocimiento, **oferta empresarial con contratación aparte**. No es una API que se active con una tarjeta y un formulario, como las demás de esta lista.
+
+Además, mucha de la funcionalidad de Photoshop de escritorio **no tiene equivalente remoto**. Tu §13 ya lo intuía ("no asumir que cualquier función puede automatizarse remotamente") y me parece que la intuición era acertada.
+
+**Propuesta:**
+
+- Se define el puerto `ImageEditor` con las operaciones que necesitamos de verdad: recortar, redimensionar, componer capas, quitar fondo, corregir color, texto sobre imagen.
+- Se implementa con **`sharp` + ffmpeg**, que cubre todo eso, es gratis y corre en nuestros propios workers.
+- El adapter de Adobe queda **declarado y sin implementar**, con una nota. Si algún día hay acceso empresarial, se implementa el puerto y nada más cambia.
+
+Así cumples el requisito de arquitectura (el puerto existe, la limitación queda registrada, el workflow no se rompe) sin pagar por algo que probablemente no puedas usar. [ADR-0012](ADR/0012-aplazar-adobe.md)
+
+---
+
+## 8. Búsqueda e investigación web
+
+Tu §29 lo pide bien: no basta una sola fuente.
+
+| Vía | Para qué |
+|---|---|
+| API de búsqueda | Descubrimiento general |
+| RSS/Atom | Fuentes conocidas — **la más barata con diferencia** |
+| APIs de nicho | Ciencia, noticias, deportes según el proyecto |
+| Rastreo propio | Solo donde `robots.txt` lo permita |
+
+**Reglas de rastreo, no negociables:** respetar `robots.txt`, `User-Agent` identificable, límite de peticiones por dominio, y nunca esquivar medidas anti-bot. Además de ser lo correcto, esquivarlas es la forma más rápida de que bloqueen tus IPs y de tener un problema legal.
+
+**RSS primero, siempre.** Es gratis, está estructurado, trae fecha de publicación fiable y soporta `ETag`/`Last-Modified` — o sea, encaja perfecto con el planificador adaptativo. Muchas fuentes que la gente rastrea con esfuerzo tienen un RSS que nadie miró.
+
+---
+
+## 9. Registro de verificación
+
+Se rellena al implementar cada integración. Vacío a propósito: **es deuda pendiente, y quiero que se vea.**
+
+| Proveedor | Verificado el | Por | Cuotas | Limitaciones | Doc |
+|---|---|---|---|---|---|
+| YouTube | — | — | — | — | — |
+| TikTok | — | — | — | — | — |
+| Instagram | — | — | — | — | — |
+| Facebook | — | — | — | — | — |
+| X | — | — | — | — | — |
+| Google Drive | — | — | — | — | — |
+| Canva | — | — | — | — | — |
+| Transcripción | — | — | — | — | — |
