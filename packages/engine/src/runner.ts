@@ -1,0 +1,487 @@
+import {
+  ContentOsError,
+  DEFAULT_POLICY,
+  authorize,
+  asRunId,
+  computeReady,
+  computeUnreachable,
+  deriveRunStatus,
+  isJsonObject,
+  parseWorkflowSpec,
+  toStepError,
+  type AutonomyPolicy,
+  type JsonObject,
+  type JsonValue,
+  type Logger,
+  type Origin,
+  type ProjectId,
+  type RunId,
+  type RunTrigger,
+  type StepStatus,
+  type WorkflowSpec,
+} from '@contentos/core'
+import { createProjectScope } from '@contentos/core/internal'
+import type { Db, Sql } from '@contentos/db'
+import { HandlerRegistry } from './registry.js'
+import {
+  capabilitiesForStep,
+  emitEvent,
+  nullLogger,
+  recordCost,
+  scopedDb,
+  type CostEntry,
+  type StepContext,
+} from './context.js'
+import { ack, enqueue, fail, type LeasedJob } from './queue.js'
+
+export interface EngineDeps {
+  db: Db
+  registry: HandlerRegistry
+  logger?: Logger
+  worker?: string
+  policy?: AutonomyPolicy
+}
+
+export interface CreateRunOptions {
+  projectId: ProjectId
+  spec: WorkflowSpec
+  trigger: RunTrigger
+  input?: JsonObject
+  priority?: number
+  idempotencyKey?: string
+}
+
+export interface StepJobPayload extends JsonObject {
+  kind: 'step'
+  runId: string
+  stepKey: string
+}
+
+function isStepJob(payload: JsonObject): payload is StepJobPayload {
+  return payload['kind'] === 'step' && typeof payload['runId'] === 'string'
+}
+
+/** El origen de una ejecución determina cuánta autonomía se le concede (ADR-0009). */
+function originOf(trigger: RunTrigger): Origin {
+  const declared = isJsonObject(trigger['detail']) ? trigger['detail']['origin'] : undefined
+  if (declared === 'untrusted' || declared === 'user' || declared === 'schedule') return declared
+  return trigger.type === 'manual' ? 'user' : trigger.type === 'schedule' ? 'schedule' : 'system'
+}
+
+export async function createRun(db: Db, opts: CreateRunOptions): Promise<RunId | null> {
+  const spec = opts.spec
+  const runId = await db.withProject(opts.projectId, async (sql) => {
+    const run = await sql.maybeOne<{ id: string }>(
+      `insert into runs (project_id, workflow_key, workflow_version, spec, trigger, priority, idempotency_key, status)
+       values ($1,$2,$3,$4,$5,$6,$7,'pending')
+       on conflict do nothing
+       returning id`,
+      [
+        opts.projectId,
+        spec.key,
+        spec.version,
+        JSON.stringify(spec),
+        JSON.stringify({ ...opts.trigger, input: opts.input ?? {} }),
+        opts.priority ?? 5,
+        opts.idempotencyKey ?? null,
+      ],
+    )
+    if (!run) return null // colisión de idempotencia: ya existe ese run
+
+    for (const step of spec.steps) {
+      await sql.query(
+        `insert into run_steps (run_id, project_id, step_key, uses, lane, priority, max_attempts)
+         values ($1,$2,$3,$4,$5,$6,$7)`,
+        [
+          run.id,
+          opts.projectId,
+          step.key,
+          step.uses,
+          step.lane,
+          step.priority,
+          step.retries + 1,
+        ],
+      )
+    }
+    return asRunId(run.id)
+  })
+
+  if (runId) await advanceRun(db, opts.projectId, runId)
+  return runId
+}
+
+interface RunRow {
+  id: string
+  spec: unknown
+  trigger: JsonObject
+  status: string
+  priority: number
+  cancel_requested: boolean
+}
+
+/**
+ * Hace avanzar el grafo: marca listos los pasos cuyas dependencias se cumplieron
+ * y los encola; marca saltados los que ya no pueden ejecutarse; actualiza el
+ * estado del run.
+ *
+ * Es idempotente a propósito: llamarla dos veces no encola dos veces, porque
+ * solo actúa sobre pasos en estado `pending`.
+ */
+export async function advanceRun(db: Db, projectId: ProjectId, runId: RunId): Promise<void> {
+  await db.withProject(projectId, async (sql) => {
+    const run = await sql.maybeOne<RunRow>(
+      `select id, spec, trigger, status, priority, cancel_requested from runs where id = $1`,
+      [runId],
+    )
+    if (!run) return
+    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return
+
+    const spec = parseWorkflowSpec(run.spec)
+    const stepRows = await sql.query<{ step_key: string; status: StepStatus }>(
+      `select step_key, status from run_steps where run_id = $1`,
+      [runId],
+    )
+    const statuses = Object.fromEntries(stepRows.map((r) => [r.step_key, r.status]))
+
+    if (run.cancel_requested) {
+      // No se mata un paso en vuelo: se le deja terminar y no se lanza el
+      // siguiente. Matar un render a la mitad deja archivos huérfanos.
+      await sql.query(
+        `update run_steps set status = 'cancelled', finished_at = now()
+          where run_id = $1 and status in ('pending','ready')`,
+        [runId],
+      )
+      await sql.query(
+        `update jobs set state = 'done', finished_at = now()
+          where project_id = $1 and state = 'ready' and payload->>'runId' = $2`,
+        [projectId, runId],
+      )
+      await sql.query(`update runs set status = 'cancelled', finished_at = now() where id = $1`, [
+        runId,
+      ])
+      return
+    }
+
+    for (const key of computeUnreachable(spec, statuses)) {
+      await sql.query(
+        `update run_steps set status = 'skipped', finished_at = now()
+          where run_id = $1 and step_key = $2 and status = 'pending'`,
+        [runId, key],
+      )
+      statuses[key] = 'skipped'
+    }
+
+    for (const key of computeReady(spec, statuses)) {
+      const step = spec.steps.find((s) => s.key === key)
+      if (!step) continue
+      const updated = await sql.query(
+        `update run_steps set status = 'ready'
+          where run_id = $1 and step_key = $2 and status = 'pending'
+        returning id`,
+        [runId, key],
+      )
+      if (updated.length === 0) continue // otra transacción se adelantó
+
+      await enqueue(sql, {
+        projectId,
+        queue: step.lane,
+        priority: step.priority,
+        maxAttempts: step.retries + 1,
+        payload: { kind: 'step', runId, stepKey: key } satisfies StepJobPayload,
+        // Una clave por intento del paso: reencolar el mismo paso tras un
+        // reintento no choca, pero un avance duplicado sí.
+        idempotencyKey: `step:${runId}:${key}`,
+      })
+      statuses[key] = 'ready'
+    }
+
+    const next = deriveRunStatus(spec, statuses)
+    await sql.query(
+      `update runs
+          set status = $2,
+              started_at = coalesce(started_at, case when $2 <> 'pending' then now() end),
+              finished_at = case when $2 in ('succeeded','failed','cancelled') then now() else null end
+        where id = $1`,
+      [runId, next],
+    )
+  })
+}
+
+interface StepRow {
+  id: string
+  status: StepStatus
+  attempt: number
+  max_attempts: number
+}
+
+export type ExecuteOutcome =
+  | { kind: 'succeeded'; output: JsonValue }
+  | { kind: 'failed'; error: ContentOsError }
+  | { kind: 'retry'; error: ContentOsError }
+  | { kind: 'awaiting_approval'; reason: string }
+  | { kind: 'skipped'; reason: string }
+
+/**
+ * Ejecuta un paso. Tres fases con una razón de ser:
+ *
+ *   A. transacción corta  → reservar el paso y leer lo que necesita
+ *   B. SIN transacción    → el trabajo real, que puede durar minutos
+ *   C. transacción corta  → persistir el resultado y avanzar el grafo
+ *
+ * Mantener una transacción abierta durante B bloquearía filas y agotaría el
+ * pool en cuanto un render se alargue.
+ */
+export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<ExecuteOutcome> {
+  const { db, registry } = deps
+  const logger = deps.logger ?? nullLogger
+  if (!isStepJob(job.payload)) {
+    return { kind: 'failed', error: new ContentOsError('Payload de trabajo no reconocido', { class: 'terminal' }) }
+  }
+  const runId = asRunId(job.payload.runId)
+  const stepKey = job.payload.stepKey
+
+  // ---- Fase A ----
+  const prepared = await db.withProject(job.projectId, async (sql) => {
+    const run = await sql.maybeOne<RunRow>(
+      `select id, spec, trigger, status, priority, cancel_requested from runs where id = $1`,
+      [runId],
+    )
+    if (!run) return null
+    if (run.cancel_requested || run.status === 'cancelled') return { cancelled: true as const }
+
+    const step = await sql.maybeOne<StepRow>(
+      `select id, status, attempt, max_attempts from run_steps where run_id = $1 and step_key = $2`,
+      [runId, stepKey],
+    )
+    if (!step || step.status !== 'ready') return { stale: true as const }
+
+    // ¿Ya hay una autorización concedida para este paso? Si la hay, el guardián
+    // de política no vuelve a preguntar: sin esto, un paso aprobado vuelve a
+    // pedir permiso al reanudarse y entra en bucle.
+    const aprobado = await sql.maybeOne<{ id: string }>(
+      `select id from approvals where step_id = $1 and status = 'approved' limit 1`,
+      [step.id],
+    )
+
+    const spec = parseWorkflowSpec(run.spec)
+    const specStep = spec.steps.find((s) => s.key === stepKey)
+    if (!specStep) return { stale: true as const }
+
+    const deps_ = specStep.needs
+    const outputs: Record<string, JsonValue> = {}
+    if (deps_.length > 0) {
+      const rows = await sql.query<{ step_key: string; output: JsonValue }>(
+        `select step_key, output from run_steps where run_id = $1 and step_key = any($2::text[])`,
+        [runId, deps_],
+      )
+      for (const r of rows) outputs[r.step_key] = r.output
+    }
+
+    await sql.query(
+      `update run_steps
+          set status = 'running', attempt = $3, started_at = coalesce(started_at, now()),
+              lease_until = now() + make_interval(secs => $4::int), locked_by = $5
+        where id = $1 and run_id = $2`,
+      [step.id, runId, job.attempts, specStep.timeoutS, deps.worker ?? 'worker'],
+    )
+
+    return {
+      stepId: step.id,
+      spec,
+      specStep,
+      outputs,
+      trigger: run.trigger as unknown as RunTrigger,
+      priority: run.priority,
+      preAprobado: aprobado !== null,
+    }
+  })
+
+  if (!prepared) return { kind: 'skipped', reason: 'el run ya no existe' }
+  if ('cancelled' in prepared) {
+    // Materializa la cancelación: sin esto el run se queda en 'running' para
+    // siempre porque nadie recorre el grafo tras marcar cancel_requested.
+    await advanceRun(db, job.projectId, runId)
+    return { kind: 'skipped', reason: 'run cancelado' }
+  }
+  if ('stale' in prepared) return { kind: 'skipped', reason: 'el paso ya no estaba listo' }
+
+  const { stepId, specStep, outputs, trigger, preAprobado } = prepared
+  const definition = registry.get(specStep.uses)
+  const capability = specStep.capability ?? definition.capability
+
+  const scope = createProjectScope({
+    projectId: job.projectId,
+    capabilities: capabilitiesForStep(capability),
+    runId,
+    stepId: stepId as never,
+    actor: `step:${specStep.uses}`,
+  })
+
+  // ---- Política: lo irreversible para aquí ----
+  if (capability && !preAprobado) {
+    const decision = authorize(
+      {
+        action: specStep.uses,
+        capability,
+        scope,
+        originChain: [originOf(trigger)],
+        payload: (specStep.with ?? {}) as JsonObject,
+      },
+      deps.policy ?? DEFAULT_POLICY,
+    )
+    if (decision.kind !== 'allow') {
+      await db.withProject(job.projectId, async (sql) => {
+        await sql.query(
+          `update run_steps set status = 'awaiting_approval', lease_until = null where id = $1`,
+          [stepId],
+        )
+        if (decision.kind === 'require_approval') {
+          await sql.query(
+            `insert into approvals (project_id, action, capability, payload, reason, run_id, step_id, expires_at)
+             values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(secs => $8::int))`,
+            [
+              job.projectId,
+              specStep.uses,
+              capability,
+              JSON.stringify(specStep.with ?? {}),
+              decision.reason,
+              runId,
+              stepId,
+              Math.round(decision.expiresInMs / 1000),
+            ],
+          )
+        }
+        await emitEvent(sql, scope, {
+          kind: decision.kind === 'deny' ? 'policy.denied' : 'approval.requested',
+          severity: decision.kind === 'deny' ? 'error' : 'info',
+          summary: `${specStep.uses}: ${decision.reason}`,
+          subjectType: 'run_step',
+          subjectId: stepId,
+        })
+      })
+      await advanceRun(db, job.projectId, runId)
+      return { kind: 'awaiting_approval', reason: decision.reason }
+    }
+  }
+
+  // ---- Fase B: el trabajo real, fuera de transacción ----
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), specStep.timeoutS * 1000)
+  const started = Date.now()
+  const sdb = scopedDb(db, job.projectId)
+
+  const ctx: StepContext = {
+    scope,
+    db: sdb,
+    input: (isJsonObject(trigger['input'] as JsonValue) ? (trigger['input'] as JsonObject) : {}),
+    outputs,
+    params: (specStep.with ?? {}) as JsonObject,
+    emit: (event) => sdb.run((sql) => emitEvent(sql, scope, event)),
+    spend: (entry: CostEntry) => sdb.run((sql) => recordCost(sql, scope, entry, specStep.uses)),
+    logger: logger.child({ runId, stepKey }),
+    signal: controller.signal,
+  }
+
+  let output: JsonValue
+  try {
+    output = await definition.handler(ctx)
+  } catch (err) {
+    clearTimeout(timer)
+    const error = controller.signal.aborted
+      ? new ContentOsError(`El paso "${stepKey}" superó su timeout de ${specStep.timeoutS}s`, {
+          class: 'retryable',
+        })
+      : toStepError(err)
+
+    const agotado = job.attempts >= job.maxAttempts
+    const reintentable = error.isRetryable && !agotado
+
+    await db.withProject(job.projectId, async (sql) => {
+      await sql.query(
+        `update run_steps
+            set status = $2, error = $3, lease_until = null,
+                finished_at = case when $2 = 'failed' then now() else null end,
+                duration_ms = $4
+          where id = $1`,
+        [stepId, reintentable ? 'ready' : 'failed', JSON.stringify(error.toShape()), Date.now() - started],
+      )
+      await emitEvent(sql, scope, {
+        kind: reintentable ? 'step.retry' : 'step.failed',
+        severity: reintentable ? 'warn' : 'error',
+        summary: `${stepKey}: ${error.message}`,
+        data: error.toShape(),
+        subjectType: 'run_step',
+        subjectId: stepId,
+      })
+    })
+    if (!reintentable) await advanceRun(db, job.projectId, runId)
+    return reintentable ? { kind: 'retry', error } : { kind: 'failed', error }
+  }
+  clearTimeout(timer)
+
+  // ---- Fase C ----
+  await db.withProject(job.projectId, async (sql) => {
+    await sql.query(
+      `update run_steps
+          set status = 'succeeded', output = $2, finished_at = now(),
+              duration_ms = $3, lease_until = null, error = null
+        where id = $1`,
+      [stepId, JSON.stringify(output ?? null), Date.now() - started],
+    )
+  })
+  await advanceRun(db, job.projectId, runId)
+  return { kind: 'succeeded', output }
+}
+
+/** Procesa un trabajo de principio a fin, incluido su acuse o su reintento. */
+export async function processJob(deps: EngineDeps, job: LeasedJob): Promise<ExecuteOutcome> {
+  const outcome = await executeStep(deps, job)
+  if (outcome.kind === 'retry') {
+    await fail(deps.db, job, outcome.error)
+  } else if (outcome.kind === 'failed') {
+    await fail(deps.db, job, outcome.error)
+  } else {
+    await ack(deps.db, job)
+  }
+  return outcome
+}
+
+/**
+ * Reanuda un paso que estaba esperando aprobación.
+ *
+ * La reanudación no reejecuta nada previo: los pasos ya completados conservan
+ * su salida y se saltan. Esa es la memoización que hace gratis la reanudación.
+ */
+export async function resumeApprovedStep(
+  db: Db,
+  projectId: ProjectId,
+  approvalId: string,
+): Promise<boolean> {
+  const resumed = await db.withProject(projectId, async (sql: Sql) => {
+    const approval = await sql.maybeOne<{ run_id: string; step_id: string; status: string }>(
+      `select run_id, step_id, status from approvals where id = $1`,
+      [approvalId],
+    )
+    if (!approval || approval.status !== 'approved') return null
+
+    const step = await sql.maybeOne<{ step_key: string; lane: string; priority: number }>(
+      `update run_steps set status = 'ready'
+        where id = $1 and status = 'awaiting_approval'
+      returning step_key, lane, priority`,
+      [approval.step_id],
+    )
+    if (!step) return null
+
+    await enqueue(sql, {
+      projectId,
+      queue: step.lane,
+      priority: step.priority,
+      payload: { kind: 'step', runId: approval.run_id, stepKey: step.step_key },
+      idempotencyKey: `step:${approval.run_id}:${step.step_key}:approved`,
+    })
+    return approval.run_id
+  })
+
+  if (resumed) await advanceRun(db, projectId, asRunId(resumed))
+  return resumed !== null
+}

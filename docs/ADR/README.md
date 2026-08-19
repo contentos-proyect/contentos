@@ -19,3 +19,12 @@ Un ADR no se edita cuando cambia de opinión: se marca `Sustituido por` y se esc
 | [0011](0011-almacenamiento-objetos.md) | Supabase Storage ahora, R2 con el vídeo | Aceptada |
 | [0012](0012-aplazar-adobe.md) | Aplazar Adobe; puerto sin implementar | Aceptada |
 | [0013](0013-publicacion-hitl.md) | Publicación con humano en el bucle | Aceptada |
+| [0014](0014-prioridad-coste-cero.md) | Gratis primero; de pago solo con permiso | Aceptada |
+| [0015](0015-cola-propia.md) | Cola propia con SKIP LOCKED (modifica 0004) | Aceptada |
+| [0016](0016-pglite.md) | PGlite para pruebas y desarrollo local | Aceptada |
+| [0017](0017-sin-prisma.md) | SQL directo en vez de Prisma (modifica 0002) | Aceptada |
+
+Los cuatro últimos nacieron **durante** la implementación, no antes. Los tres
+primeros los forzó la máquina real (sin Docker, sin psql, sin Supabase CLI) y el
+0014 lo forzó una instrucción explícita de coste. Están aquí precisamente porque
+el valor de un ADR es registrar por qué se cambió de opinión.

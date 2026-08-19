@@ -32,3 +32,6 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 .turbo/
+
+# Base de datos local de PGlite
+.data/
