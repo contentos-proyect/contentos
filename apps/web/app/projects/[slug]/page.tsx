@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { ResearchPanel } from './research'
 import { decideApproval } from '../../actions'
 import { db } from '../../../lib/engine'
 import {
@@ -29,8 +30,17 @@ function cuando(iso: string): string {
   return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 }
 
-export default async function ProjectPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const { slug } = await params
+  const sp = await searchParams
+  const consulta = typeof sp['q'] === 'string' ? sp['q'] : ''
+  const ventanaHoras = Math.min(720, Math.max(1, Number(sp['h'] ?? 24) || 24))
   const project = await findProjectBySlug(slug)
   if (!project) notFound()
 
@@ -129,6 +139,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           </div>
         </>
       )}
+
+      <ResearchPanel
+        projectId={project.id}
+        slug={project.slug}
+        query={consulta}
+        hours={ventanaHoras}
+      />
 
       <h2>Programaciones</h2>
       <div className="card scroll-x">

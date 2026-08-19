@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { asProjectId } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
-import { MAINTENANCE_WORKFLOW } from '@contentos/agents'
+import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
 import { db, engineDeps } from '../lib/engine'
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -102,5 +102,118 @@ export async function decideApproval(formData: FormData): Promise<void> {
     ),
   )
   if (approve) await resumeApprovedStep(database, projectId, id)
+  revalidatePath(`/projects/${slug}`)
+}
+
+// ---------------------------------------------------------------------------
+// Investigación autónoma
+// ---------------------------------------------------------------------------
+
+export async function addSourceAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+  const uri = String(formData.get('uri') ?? '').trim()
+  const label = String(formData.get('label') ?? '').trim()
+  const trustTier = Number(formData.get('trustTier') ?? 3)
+  const intervalMin = Number(formData.get('intervalMin') ?? 15)
+  if (!uri) return
+
+  const database = await db()
+  const created = await addSource(database, projectId, {
+    uri,
+    ...(label ? { label } : {}),
+    kind: 'rss',
+    trustTier: Math.min(5, Math.max(1, trustTier)),
+    intervalS: Math.max(60, intervalMin * 60),
+  })
+
+  if (created) {
+    await database.withProject(projectId, (sql) =>
+      sql.query(
+        `insert into events (project_id, kind, severity, actor, summary)
+         values ($1, 'source.added', 'info', 'user:alberto', $2)`,
+        [projectId, `Fuente añadida: ${label || uri}`],
+      ),
+    )
+  }
+  revalidatePath(`/projects/${slug}`)
+}
+
+export async function toggleSourceAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('sourceId') ?? '')
+  if (!id) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `update sources
+          set enabled = not enabled,
+              backoff_level = 0, consecutive_empty = 0, next_run_at = now()
+        where id = $1`,
+      [id],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`)
+}
+
+/**
+ * Enciende o apaga la investigación autónoma del proyecto.
+ *
+ * Encenderla es crear una programación: a partir de ahí el sistema investiga
+ * solo, con el ordenador cerrado. Apagarla no borra nada de lo ya investigado.
+ */
+export async function toggleResearchAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+  const enable = String(formData.get('enable') ?? '') === 'true'
+  const intervalMin = Number(formData.get('intervalMin') ?? 10)
+
+  const database = await db()
+  await upsertSchedule(database, {
+    projectId,
+    key: 'investigacion',
+    workflowKey: RESEARCH_WORKFLOW.key,
+    intervalSeconds: Math.max(60, intervalMin * 60),
+    jitterSeconds: 30,
+    priority: 5,
+    enabled: enable,
+  })
+
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into events (project_id, kind, severity, actor, summary)
+       values ($1, $2, 'info', 'user:alberto', $3)`,
+      [
+        projectId,
+        enable ? 'research.enabled' : 'research.disabled',
+        enable
+          ? `Investigación autónoma activada, cada ${intervalMin} min`
+          : 'Investigación autónoma desactivada',
+      ],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`)
+}
+
+/** Lanza un ciclo de investigación ahora, sin esperar a la programación. */
+export async function researchNowAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(`update sources set next_run_at = now() where enabled`),
+  )
+  const { createRun } = await import('@contentos/engine')
+  await createRun(database, {
+    projectId,
+    spec: RESEARCH_WORKFLOW,
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `research-manual:${Date.now()}`,
+  })
+  const deps = await engineDeps()
+  await tick(deps, { batch: 10, budgetMs: 30_000 })
   revalidatePath(`/projects/${slug}`)
 }

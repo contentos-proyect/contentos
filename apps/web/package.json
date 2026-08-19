@@ -11,6 +11,7 @@
     "lint": "eslint app lib"
   },
   "dependencies": {
+    "@contentos/adapters": "*",
     "@contentos/agents": "*",
     "@contentos/core": "*",
     "@contentos/db": "*",

@@ -1,12 +1,18 @@
 import { parseWorkflowSpec, type WorkflowSpec } from '@contentos/core'
 import { HandlerRegistry, type StepHandler } from '@contentos/engine'
+import {
+  createResearchEnrich,
+  createResearchFetch,
+  researchDistill,
+  type ResearchDeps,
+} from './research/handlers'
 
 /**
- * Handlers integrados de la fase 1.
+ * Handlers integrados.
  *
- * Son deliberadamente pocos: sirven para verificar que el motor late y para
- * darle al sistema algo que hacer antes de que existan los agentes. Los de
- * verdad llegan en la fase 2.
+ * El conjunto de acciones que el sistema puede ejecutar es enumerable y
+ * auditable a propósito: un spec de workflow no puede invocar código
+ * arbitrario por traer una cadena distinta.
  */
 
 /** Comprueba que el sistema respira y deja constancia en el timeline. */
@@ -29,8 +35,8 @@ export const systemHeartbeat: StepHandler = async (ctx) => {
 
 /**
  * Poda datos caducados. Es de las pocas cosas que un sistema autónomo debe
- * hacer sin que nadie se lo pida: sin esto, la base crece para siempre y la
- * base de conocimiento envejece sin que nadie se entere.
+ * hacer sin que nadie se lo pida: sin esto la base crece para siempre y el
+ * conocimiento envejece sin que nadie se entere.
  */
 export const systemPrune: StepHandler = async (ctx) => {
   const borrados = await ctx.db.run(async (sql) => {
@@ -44,32 +50,56 @@ export const systemPrune: StepHandler = async (ctx) => {
         where severity = 'debug' and at < now() - interval '30 days'
        returning id`,
     )
-    return { jobs: jobs.length, eventos: eventos.length }
+    const caducado = await sql.query<{ id: string }>(
+      `delete from knowledge_items
+        where expires_at is not null and expires_at < now() - interval '7 days'
+       returning id`,
+    )
+    return { jobs: jobs.length, eventos: eventos.length, conocimiento: caducado.length }
   })
-  if (borrados.jobs > 0 || borrados.eventos > 0) {
+  const total = borrados.jobs + borrados.eventos + borrados.conocimiento
+  if (total > 0) {
     await ctx.emit({
       kind: 'system.pruned',
       severity: 'info',
-      summary: `Limpieza: ${borrados.jobs} trabajos y ${borrados.eventos} eventos antiguos`,
+      summary: `Limpieza: ${total} filas antiguas retiradas`,
       data: borrados,
     })
   }
   return borrados
 }
 
-export function createRegistry(): HandlerRegistry {
-  return new HandlerRegistry()
+export function createRegistry(research?: ResearchDeps): HandlerRegistry {
+  const registry = new HandlerRegistry()
     .register('system.heartbeat', {
       handler: systemHeartbeat,
       description: 'Registra que el sistema sigue trabajando',
     })
     .register('system.prune', {
       handler: systemPrune,
-      description: 'Poda trabajos y eventos antiguos',
+      description: 'Poda trabajos, eventos y conocimiento caducado',
     })
+
+  if (research) {
+    registry
+      .register('research.fetch', {
+        handler: createResearchFetch(research),
+        description: 'Consulta las fuentes que tocan y guarda lo nuevo',
+      })
+      .register('research.distill', {
+        handler: researchDistill,
+        description: 'Convierte documentos crudos en conocimiento, sin LLM',
+      })
+      .register('research.enrich', {
+        handler: createResearchEnrich(research),
+        description: 'Clasifica los hallazgos con un modelo, si hay alguno',
+      })
+  }
+
+  return registry
 }
 
-/** Workflow global de mantenimiento. Se registra al arrancar. */
+/** Workflow global de mantenimiento. */
 export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'system.maintenance',
   version: 1,
@@ -80,3 +110,40 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
     { key: 'prune', uses: 'system.prune', needs: ['heartbeat'], priority: 8, timeoutS: 120 },
   ],
 })
+
+/**
+ * Ciclo de investigación autónoma.
+ *
+ * Los tres pasos están separados a propósito: `fetch` hace red, `distill` no
+ * gasta un token y `enrich` es el único que puede costar dinero. Si el tercero
+ * falla o no hay proveedor, los dos primeros ya dejaron valor en la base.
+ */
+export const RESEARCH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'research.cycle',
+  version: 1,
+  description: 'Consulta fuentes, destila conocimiento y lo clasifica',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'fetch',
+      uses: 'research.fetch',
+      priority: 5,
+      timeoutS: 240,
+      retries: 2,
+      with: { maxSources: 12 },
+    },
+    { key: 'distill', uses: 'research.distill', needs: ['fetch'], priority: 5, timeoutS: 120 },
+    {
+      key: 'enrich',
+      uses: 'research.enrich',
+      needs: ['distill'],
+      priority: 6,
+      timeoutS: 180,
+      retries: 1,
+      with: { batchSize: 8 },
+      costEstimateCents: 2,
+    },
+  ],
+})
+
+export const BUILTIN_WORKFLOWS = [MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW]

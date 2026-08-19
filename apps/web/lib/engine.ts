@@ -1,22 +1,36 @@
 import 'server-only'
 import { getDb } from '@contentos/db'
 import { consoleLogger, registerWorkflow, type EngineDeps } from '@contentos/engine'
-import { MAINTENANCE_WORKFLOW, createRegistry } from '@contentos/agents'
-
-const registry = createRegistry()
+import { FetchAdapter, createRouter, type ModelRouter } from '@contentos/adapters'
+import { BUILTIN_WORKFLOWS, DbUsageStore, createRegistry } from '@contentos/agents'
 
 /**
- * Arranque perezoso del proceso.
+ * Cableado del proceso: se construye una vez y se reutiliza.
  *
- * Registra los workflows integrados, nada más. **No migra**: las migraciones
- * corren en su propio proceso (`npm run db:migrate`), igual en local que en
- * producción. Meterlas aquí arrastraría el migrador al bundle y, peor, dejaría
- * que una petición HTTP alterase el esquema.
+ * El router de modelos se arma desde el entorno con prioridad de coste cero
+ * (ADR-0014): si no hay ninguna clave gratuita configurada, el sistema arranca
+ * igual y simplemente no enriquece. Investigar, deduplicar y guardar no
+ * necesitan modelo.
  */
-async function bootstrap(): Promise<void> {
+let cableado: Promise<{ deps: EngineDeps; router: ModelRouter; usage: DbUsageStore }> | null = null
+
+async function construir() {
   const db = await getDb()
+  const usage = new DbUsageStore(db)
+  const logger = consoleLogger({ app: 'web' })
+  const router = createRouter({ usage, logger })
+
+  const fetcher = new FetchAdapter({
+    // Sin lista blanca por defecto: la investigación necesita alcanzar
+    // dominios que el usuario añade sobre la marcha. La protección que sí
+    // aplica siempre es el bloqueo de destinos privados (anti-SSRF).
+    timeoutMs: 20_000,
+  })
+
+  const registry = createRegistry({ fetcher, router })
+
   try {
-    await registerWorkflow(db, MAINTENANCE_WORKFLOW)
+    for (const wf of BUILTIN_WORKFLOWS) await registerWorkflow(db, wf)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     if (/relation .* does not exist|no existe la relación/i.test(msg)) {
@@ -26,34 +40,41 @@ async function bootstrap(): Promise<void> {
     }
     throw err
   }
+
+  const deps: EngineDeps = {
+    db,
+    registry,
+    logger,
+    worker: process.env['WORKER_NAME'] ?? 'web',
+  }
+  return { deps, router, usage }
 }
 
-export function ensureReady(): Promise<void> {
-  const g = globalThis as { __contentosReady?: Promise<void> }
-  if (!g.__contentosReady) {
-    // Si falla, se limpia la caché para que el siguiente intento reintente en
-    // vez de servir para siempre el mismo error.
-    g.__contentosReady = bootstrap().catch((err) => {
-      delete g.__contentosReady
+function cablear() {
+  const g = globalThis as { __contentosWiring?: typeof cableado }
+  if (!g.__contentosWiring) {
+    g.__contentosWiring = construir().catch((err) => {
+      delete g.__contentosWiring
       throw err
     })
   }
-  return g.__contentosReady
+  cableado = g.__contentosWiring
+  return cableado
 }
 
 export async function engineDeps(): Promise<EngineDeps> {
-  await ensureReady()
-  return {
-    db: await getDb(),
-    registry,
-    logger: consoleLogger({ app: 'web' }),
-    worker: process.env['WORKER_NAME'] ?? 'web',
-  }
+  return (await cablear())!.deps
+}
+
+export async function modelRouter(): Promise<ModelRouter> {
+  return (await cablear())!.router
+}
+
+export async function usageStore(): Promise<DbUsageStore> {
+  return (await cablear())!.usage
 }
 
 export async function db() {
-  await ensureReady()
+  await cablear()
   return getDb()
 }
-
-export { registry }
