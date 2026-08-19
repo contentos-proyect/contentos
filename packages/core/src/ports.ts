@@ -1,5 +1,5 @@
-import type { JsonObject, JsonValue } from './json.js'
-import type { ProjectId } from './ids.js'
+import type { JsonObject, JsonValue } from './json'
+import type { ProjectId } from './ids'
 
 /** Inyectable: sin esto no se pueden probar backoffs ni caducidades. */
 export interface Clock {

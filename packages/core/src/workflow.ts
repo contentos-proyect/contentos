@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { JsonObject, JsonValue } from './json.js'
+import type { JsonObject, JsonValue } from './json'
 
 /**
  * Los workflows son DATOS, no código (WORKFLOW_ENGINE.md §2). Añadir uno nuevo,
@@ -187,7 +187,9 @@ export function computeUnreachable(
   statuses: Readonly<Record<string, StepStatus>>,
 ): string[] {
   const dead = new Set(
-    spec.steps.filter((s) => ['failed', 'cancelled'].includes(statuses[s.key] ?? '')).map((s) => s.key),
+    spec.steps
+      .filter((s) => ['failed', 'cancelled'].includes(statuses[s.key] ?? ''))
+      .map((s) => s.key),
   )
   if (dead.size === 0) return []
   let changed = true

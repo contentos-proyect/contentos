@@ -22,7 +22,7 @@ import {
 } from '@contentos/core'
 import { createProjectScope } from '@contentos/core/internal'
 import type { Db, Sql } from '@contentos/db'
-import { HandlerRegistry } from './registry.js'
+import type { HandlerRegistry } from './registry'
 import {
   capabilitiesForStep,
   emitEvent,
@@ -31,8 +31,8 @@ import {
   scopedDb,
   type CostEntry,
   type StepContext,
-} from './context.js'
-import { ack, enqueue, fail, type LeasedJob } from './queue.js'
+} from './context'
+import { ack, enqueue, fail, type LeasedJob } from './queue'
 
 export interface EngineDeps {
   db: Db
@@ -92,15 +92,7 @@ export async function createRun(db: Db, opts: CreateRunOptions): Promise<RunId |
       await sql.query(
         `insert into run_steps (run_id, project_id, step_key, uses, lane, priority, max_attempts)
          values ($1,$2,$3,$4,$5,$6,$7)`,
-        [
-          run.id,
-          opts.projectId,
-          step.key,
-          step.uses,
-          step.lane,
-          step.priority,
-          step.retries + 1,
-        ],
+        [run.id, opts.projectId, step.key, step.uses, step.lane, step.priority, step.retries + 1],
       )
     }
     return asRunId(run.id)
@@ -235,7 +227,10 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   const { db, registry } = deps
   const logger = deps.logger ?? nullLogger
   if (!isStepJob(job.payload)) {
-    return { kind: 'failed', error: new ContentOsError('Payload de trabajo no reconocido', { class: 'terminal' }) }
+    return {
+      kind: 'failed',
+      error: new ContentOsError('Payload de trabajo no reconocido', { class: 'terminal' }),
+    }
   }
   const runId = asRunId(job.payload.runId)
   const stepKey = job.payload.stepKey
@@ -373,7 +368,7 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   const ctx: StepContext = {
     scope,
     db: sdb,
-    input: (isJsonObject(trigger['input'] as JsonValue) ? (trigger['input'] as JsonObject) : {}),
+    input: isJsonObject(trigger['input'] as JsonValue) ? (trigger['input'] as JsonObject) : {},
     outputs,
     params: (specStep.with ?? {}) as JsonObject,
     emit: (event) => sdb.run((sql) => emitEvent(sql, scope, event)),
@@ -403,7 +398,12 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
                 finished_at = case when $2 = 'failed' then now() else null end,
                 duration_ms = $4
           where id = $1`,
-        [stepId, reintentable ? 'ready' : 'failed', JSON.stringify(error.toShape()), Date.now() - started],
+        [
+          stepId,
+          reintentable ? 'ready' : 'failed',
+          JSON.stringify(error.toShape()),
+          Date.now() - started,
+        ],
       )
       await emitEvent(sql, scope, {
         kind: reintentable ? 'step.retry' : 'step.failed',

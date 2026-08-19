@@ -1,4 +1,12 @@
-export * from './client.js'
-export { PgDb } from './pg.js'
-export { createDb, getDb, closeDb, type DbConfig } from './factory.js'
-export { migrate, loadMigrations, type Migration, type MigrateResult } from './migrate.js'
+export * from './client'
+export { PgDb } from './pg'
+export { createDb, getDb, closeDb, type DbConfig } from './factory'
+
+// `migrate` NO se exporta aquí a propósito.
+//
+// Lee migraciones del sistema de ficheros, así que arrastrarlo al grafo de la
+// aplicación web haría que el empaquetador intentara resolver el directorio de
+// migraciones — y, sobre todo, abriría la puerta a ejecutar migraciones dentro
+// de una petición HTTP, que es justo lo que el diseño prohíbe.
+//
+// Se importa desde '@contentos/db/migrate', solo en la CLI y en las pruebas.

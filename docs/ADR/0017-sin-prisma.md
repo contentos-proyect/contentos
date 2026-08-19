@@ -22,12 +22,12 @@ Al implementar aparecieron tres hechos que no había pesado.
 
 ## Qué se pierde y cómo se compensa
 
-| Se pierde | Compensación |
-|---|---|
-| Tipos generados del esquema | Interfaces de fila escritas a mano en los repositorios |
-| Migraciones asistidas | Ficheros `.sql` numerados con suma de verificación e inmutabilidad forzada |
+| Se pierde                                      | Compensación                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Tipos generados del esquema                    | Interfaces de fila escritas a mano en los repositorios                                     |
+| Migraciones asistidas                          | Ficheros `.sql` numerados con suma de verificación e inmutabilidad forzada                 |
 | Protección frente a inyección por construcción | Consultas siempre parametrizadas; regla de lint que prohíbe el cliente crudo fuera de `db` |
-| Familiaridad con DinerControl | Se conserva el resto: TypeScript, Next, Turborepo, Supabase, Vercel |
+| Familiaridad con DinerControl                  | Se conserva el resto: TypeScript, Next, Turborepo, Supabase, Vercel                        |
 
 Sobre los tipos: la ausencia de generación es el coste real. Se mitiga con repositorios que son el **único** sitio donde se escribe SQL, cada uno devolviendo un tipo declarado. Si un día pesa, `pg-to-ts` o similar puede generar los tipos desde el esquema sin arrastrar un ORM entero.
 
@@ -40,10 +40,12 @@ Sobre los tipos: la ausencia de generación es el coste real. Se mitiga con repo
 ## Consecuencias
 
 **A favor**
+
 - Las pruebas de base de datos corren en cualquier sitio, sin infraestructura.
 - Control exacto de las transacciones, que es donde vive el aislamiento.
 - Una dependencia pesada menos y ningún paso de generación.
 
 **En contra**
+
 - SQL a mano: más verboso y sin comprobación del esquema en tiempo de compilación. Mitigado concentrándolo en los repositorios y cubriéndolo con pruebas.
 - Divergencia con DinerControl en esta pieza concreta. Asumida: la razón que la motiva (poder probar el aislamiento) vale más que la uniformidad.

@@ -14,30 +14,30 @@ Un sistema de agentes autónomos es justo el peor escenario para esto: gasta sol
 
 ### Cadena de proveedores, gratis primero
 
-| Orden | Proveedor | Coste | Requiere tarjeta |
-|---|---|---|---|
-| 1 | Ollama local | 0 € siempre | No |
-| 2 | Google AI Studio (nivel gratuito) | 0 € hasta la cuota | No |
-| 3 | Groq (nivel gratuito) | 0 € hasta la cuota | No |
-| 4 | OpenRouter (modelos `:free`) | 0 € | No |
-| 5 | Anthropic / OpenAI | de pago | **Bloqueados por defecto** |
+| Orden | Proveedor                         | Coste              | Requiere tarjeta           |
+| ----- | --------------------------------- | ------------------ | -------------------------- |
+| 1     | Ollama local                      | 0 € siempre        | No                         |
+| 2     | Google AI Studio (nivel gratuito) | 0 € hasta la cuota | No                         |
+| 3     | Groq (nivel gratuito)             | 0 € hasta la cuota | No                         |
+| 4     | OpenRouter (modelos `:free`)      | 0 €                | No                         |
+| 5     | Anthropic / OpenAI                | de pago            | **Bloqueados por defecto** |
 
 El router prueba en orden, salta los que no tienen credenciales, salta los que ya agotaron su cuota diaria y cae al siguiente ante un 429. **Con cero claves configuradas el sistema arranca igual**: simplemente no puede pensar todavía, y lo dice claramente en vez de fallar de forma rara.
 
 ### Infraestructura
 
-| Pieza | Elección gratuita | Cuándo dejaría de serlo |
-|---|---|---|
-| Base de datos (local) | **PGlite** — cero infraestructura | Nunca |
-| Base de datos (nube) | Supabase nivel gratuito | Al superar 500 MB |
-| Cola | Tabla propia en Postgres ([ADR-0015](0015-cola-propia.md)) | Nunca |
-| Reloj | `pg_cron` (incluido) o cron externo gratuito | Nunca |
-| Alojamiento | Vercel Hobby | Uso comercial |
-| Objetos | Supabase Storage → R2 (10 GB gratis) | Al superar 10 GB |
-| Errores | Sentry nivel gratuito | Alto volumen |
-| CI | GitHub Actions en repo privado | 2.000 min/mes |
-| Transcripción | **Whisper local** | Nunca |
-| Vídeo/imagen | **FFmpeg + sharp** | Nunca |
+| Pieza                 | Elección gratuita                                          | Cuándo dejaría de serlo |
+| --------------------- | ---------------------------------------------------------- | ----------------------- |
+| Base de datos (local) | **PGlite** — cero infraestructura                          | Nunca                   |
+| Base de datos (nube)  | Supabase nivel gratuito                                    | Al superar 500 MB       |
+| Cola                  | Tabla propia en Postgres ([ADR-0015](0015-cola-propia.md)) | Nunca                   |
+| Reloj                 | `pg_cron` (incluido) o cron externo gratuito               | Nunca                   |
+| Alojamiento           | Vercel Hobby                                               | Uso comercial           |
+| Objetos               | Supabase Storage → R2 (10 GB gratis)                       | Al superar 10 GB        |
+| Errores               | Sentry nivel gratuito                                      | Alto volumen            |
+| CI                    | GitHub Actions en repo privado                             | 2.000 min/mes           |
+| Transcripción         | **Whisper local**                                          | Nunca                   |
+| Vídeo/imagen          | **FFmpeg + sharp**                                         | Nunca                   |
 
 ### Consecuencia de diseño más importante
 
@@ -56,11 +56,13 @@ Eso reordena la arquitectura: el carril `local` sube de prioridad, y el sistema 
 ## Consecuencias
 
 **A favor**
+
 - El coste de partida es literalmente 0 €/mes, infraestructura incluida.
 - Gastar dinero exige un gesto explícito; ningún agente puede provocarlo solo.
 - Encadenar proveedores da además tolerancia a fallos gratis.
 
 **En contra**
-- Los modelos de nivel gratuito son menos capaces que Opus o Sonnet. Las tareas de "estrategia" y "aprendizaje" saldrán peor hasta que se autorice pagar. *Aceptado*: la comparación se podrá hacer con resultados reales delante.
+
+- Los modelos de nivel gratuito son menos capaces que Opus o Sonnet. Las tareas de "estrategia" y "aprendizaje" saldrán peor hasta que se autorice pagar. _Aceptado_: la comparación se podrá hacer con resultados reales delante.
 - Hay que mantener varios adapters en vez de uno.
 - Las cuotas gratuitas obligan a llevar contabilidad de peticiones por día y proveedor. Ya existe `cost_ledger`, así que el coste añadido es pequeño.

@@ -16,14 +16,14 @@ Una excepción: el `Planner Agent`, invocado solo ante peticiones abiertas en le
 
 ## Comparación
 
-| | Orquestador-LLM | Orquestador-DAG |
-|---|---|---|
-| Coste por ejecución | 5–20k tokens solo en decidir | **0 tokens** |
-| Reproducible | No | Sí |
-| Depurable | "¿por qué eligió eso?" | Grafo visible |
-| Paralelismo | Hay que pedírselo y a veces lo olvida | Se deduce del grafo |
-| Reanudable | Muy difícil | Trivial |
-| Fallos raros | Frecuentes | Casi ninguno |
+|                     | Orquestador-LLM                       | Orquestador-DAG     |
+| ------------------- | ------------------------------------- | ------------------- |
+| Coste por ejecución | 5–20k tokens solo en decidir          | **0 tokens**        |
+| Reproducible        | No                                    | Sí                  |
+| Depurable           | "¿por qué eligió eso?"                | Grafo visible       |
+| Paralelismo         | Hay que pedírselo y a veces lo olvida | Se deduce del grafo |
+| Reanudable          | Muy difícil                           | Trivial             |
+| Fallos raros        | Frecuentes                            | Casi ninguno        |
 
 ## Por qué importa aquí en concreto
 
@@ -34,11 +34,13 @@ Con investigación autónoma continua, un orquestador-LLM llamado en cada tick m
 ## Consecuencias
 
 **A favor**
+
 - Ahorro grande y estructural, no un ajuste fino.
 - Ejecuciones reproducibles: mismo input, mismos pasos.
 - El paralelismo sale del grafo, gratis.
 - La reanudación es memoización de pasos completados.
 
 **En contra**
+
 - Menos "mágico": los workflows hay que definirlos.
-- Un caso no previsto no se resuelve improvisando. *Mitigado*: el Planner genera DAGs nuevos cuando de verdad hace falta.
+- Un caso no previsto no se resuelve improvisando. _Mitigado_: el Planner genera DAGs nuevos cuando de verdad hace falta.

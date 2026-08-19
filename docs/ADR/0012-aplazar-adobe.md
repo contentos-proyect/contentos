@@ -4,7 +4,7 @@
 
 ## Contexto
 
-El documento maestro pide un adapter de Adobe/Photoshop, usando únicamente capacidades oficialmente disponibles, y añade con buen criterio: *"no asumir que cualquier función de Photoshop de escritorio puede automatizarse remotamente"*.
+El documento maestro pide un adapter de Adobe/Photoshop, usando únicamente capacidades oficialmente disponibles, y añade con buen criterio: _"no asumir que cualquier función de Photoshop de escritorio puede automatizarse remotamente"_.
 
 Esa intuición era acertada, y creo que se queda corta.
 
@@ -18,14 +18,14 @@ Esa intuición era acertada, y creo que se queda corta.
 
 **2. No hace falta.** Lo que el sistema necesita de verdad de un editor de imagen es esto:
 
-| Operación | ¿Hace falta Adobe? |
-|---|---|
-| Recortar, redimensionar, cambiar formato | No — `sharp` |
-| Componer capas, texto sobre imagen | No — `sharp` |
-| Miniaturas con plantilla de marca | No — `sharp` + plantillas propias |
-| Corrección de color | No — ffmpeg / `sharp` |
-| Quitar fondo | Modelo especializado, no Photoshop |
-| Relleno generativo | Modelo generativo vía Gateway |
+| Operación                                | ¿Hace falta Adobe?                 |
+| ---------------------------------------- | ---------------------------------- |
+| Recortar, redimensionar, cambiar formato | No — `sharp`                       |
+| Componer capas, texto sobre imagen       | No — `sharp`                       |
+| Miniaturas con plantilla de marca        | No — `sharp` + plantillas propias  |
+| Corrección de color                      | No — ffmpeg / `sharp`              |
+| Quitar fondo                             | Modelo especializado, no Photoshop |
+| Relleno generativo                       | Modelo generativo vía Gateway      |
 
 Ninguna fila justifica una licencia empresarial.
 
@@ -60,10 +60,12 @@ En ambos casos: implementar el puerto. Nada más cambia.
 ## Consecuencias
 
 **A favor**
+
 - Sin dependencia de una contratación empresarial ni de un coste que probablemente no compensa.
 - `sharp` es rápido, gratis y corre donde ya tenemos workers.
 - El requisito de arquitectura se cumple sin pagar por él.
 
 **En contra**
-- Sin efectos avanzados propios de Photoshop. *Aceptado*: no son necesarios para miniaturas y overlays.
+
+- Sin efectos avanzados propios de Photoshop. _Aceptado_: no son necesarios para miniaturas y overlays.
 - Habrá que construir el sistema de plantillas de miniaturas. Es trabajo, pero acotado y bajo nuestro control.

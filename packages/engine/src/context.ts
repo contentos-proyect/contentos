@@ -52,11 +52,7 @@ export interface StepContext {
 
 export type StepHandler = (ctx: StepContext) => Promise<JsonValue>
 
-export async function emitEvent(
-  sql: Sql,
-  scope: ProjectScope,
-  event: DomainEvent,
-): Promise<void> {
+export async function emitEvent(sql: Sql, scope: ProjectScope, event: DomainEvent): Promise<void> {
   await sql.query(
     `insert into events (project_id, kind, severity, actor, subject_type, subject_id, summary, data, run_id)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,

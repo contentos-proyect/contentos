@@ -10,9 +10,9 @@ Ordenados por **daño esperado** (probabilidad × impacto), no por probabilidad.
 
 **Probabilidad: alta. Impacto: alto.**
 
-Es el riesgo número uno y quiero decirlo sin rodeos: *"vídeo hablado → vídeo publicable sin tocarlo"* es, hoy, un problema de **criterio**, no de ingeniería. Un montaje automático acierta el ritmo a veces y otras corta donde no debe, mete B-roll que no pega o subtitula con un tono que no es el tuyo.
+Es el riesgo número uno y quiero decirlo sin rodeos: _"vídeo hablado → vídeo publicable sin tocarlo"_ es, hoy, un problema de **criterio**, no de ingeniería. Un montaje automático acierta el ritmo a veces y otras corta donde no debe, mete B-roll que no pega o subtitula con un tono que no es el tuyo.
 
-**Mitigación:** el EDL. El sistema no produce un vídeo opaco: produce un **timeline editable**. Revisas, cambias lo que chirría, recompilas. La ambición honesta es *"me ahorra el 80% del trabajo"*, y eso ya es transformador. Si esperas el 100% desde el primer día, la fase 4 te va a decepcionar; si esperas el 80%, te va a encantar.
+**Mitigación:** el EDL. El sistema no produce un vídeo opaco: produce un **timeline editable**. Revisas, cambias lo que chirría, recompilas. La ambición honesta es _"me ahorra el 80% del trabajo"_, y eso ya es transformador. Si esperas el 100% desde el primer día, la fase 4 te va a decepcionar; si esperas el 80%, te va a encantar.
 
 **Señal de alarma:** si tras 10 vídeos sigues rehaciendo más de la mitad del timeline, hay que replantear el VideoPlanner, no insistir.
 
@@ -100,15 +100,15 @@ No es hipotético: en cuanto rastreas contenido abierto, aparece.
 
 ## Riesgos menores, vigilados
 
-| # | Riesgo | Mitigación |
-|---|---|---|
-| R12 | Canales de Drive caducados en silencio | Renovación programada + barrido diario de reconciliación |
-| R13 | Pérdida del KEK | Copia en gestor de contraseñas; asumido como punto único de fallo |
-| R14 | Doble publicación por reintento | Clave de idempotencia + reconciliación en dos fases |
-| R15 | El tick muere y nadie se entera | Alerta de latido a los 10 min sin tick |
-| R16 | Deriva de calidad al cambiar de modelo | Evals por agente antes de cambiar |
-| R17 | Base de conocimiento envejecida | `expires_at` + limpieza periódica |
-| R18 | Estado de Supabase Vault / pgsodium | Cifrado a nivel de aplicación como plan por defecto |
+| #   | Riesgo                                 | Mitigación                                                        |
+| --- | -------------------------------------- | ----------------------------------------------------------------- |
+| R12 | Canales de Drive caducados en silencio | Renovación programada + barrido diario de reconciliación          |
+| R13 | Pérdida del KEK                        | Copia en gestor de contraseñas; asumido como punto único de fallo |
+| R14 | Doble publicación por reintento        | Clave de idempotencia + reconciliación en dos fases               |
+| R15 | El tick muere y nadie se entera        | Alerta de latido a los 10 min sin tick                            |
+| R16 | Deriva de calidad al cambiar de modelo | Evals por agente antes de cambiar                                 |
+| R17 | Base de conocimiento envejecida        | `expires_at` + limpieza periódica                                 |
+| R18 | Estado de Supabase Vault / pgsodium    | Cifrado a nivel de aplicación como plan por defecto               |
 
 ---
 

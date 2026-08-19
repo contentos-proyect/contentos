@@ -1,7 +1,7 @@
 import { asProjectId, type ProjectId } from '@contentos/core'
-import type { Db } from './client.js'
-import { migrate } from './migrate.js'
-import { PgliteDb } from './pglite.js'
+import type { Db } from './client'
+import { migrate } from './migrate'
+import { PgliteDb } from './pglite'
 
 export { PgliteDb }
 

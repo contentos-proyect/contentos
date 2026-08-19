@@ -4,20 +4,20 @@
 
 ## 1. Stack elegido
 
-| Capa | Elección | Por qué |
-|---|---|---|
-| Frontend + API | **Next.js 16 (App Router)** en Vercel | Mismo stack que DinerControl: cero curva de aprendizaje, mismas herramientas, mismo despliegue |
-| Lenguaje | TypeScript estricto | Contratos verificables entre agentes y adapters |
-| Monorepo | npm workspaces + **Turborepo** | Idéntico a DinerControl, pero **en su propio repositorio** |
-| Base de datos | **Supabase Postgres** (proyecto nuevo) | pgvector, pgmq, pg_cron y RLS en un solo sitio |
-| ORM | Prisma + SQL plano para RLS/migraciones | Igual que DinerControl |
-| Cola | `pgmq` | Encolado transaccional con el mismo commit que el estado |
-| Reloj | `pg_cron` + `pg_net` | Independiente del plan de Vercel y de un frontend caído |
-| Objetos | Supabase Storage → **Cloudflare R2** al llegar el vídeo | R2 no cobra egreso; con vídeo, eso decide la factura |
-| LLM | **Vercel AI Gateway** + AI SDK | Una clave, fallback, uso contabilizado por petición |
-| Errores | **Sentry** (proyecto propio) | Ya lo usas; solo hace falta un proyecto separado |
-| Trazas | OpenTelemetry → tabla `events` propia | Las preguntas de tu §23 se responden en SQL |
-| CI | GitHub Actions | lint · typecheck · test · **canarios de aislamiento** |
+| Capa           | Elección                                                | Por qué                                                                                        |
+| -------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Frontend + API | **Next.js 16 (App Router)** en Vercel                   | Mismo stack que DinerControl: cero curva de aprendizaje, mismas herramientas, mismo despliegue |
+| Lenguaje       | TypeScript estricto                                     | Contratos verificables entre agentes y adapters                                                |
+| Monorepo       | npm workspaces + **Turborepo**                          | Idéntico a DinerControl, pero **en su propio repositorio**                                     |
+| Base de datos  | **Supabase Postgres** (proyecto nuevo)                  | pgvector, pgmq, pg_cron y RLS en un solo sitio                                                 |
+| ORM            | Prisma + SQL plano para RLS/migraciones                 | Igual que DinerControl                                                                         |
+| Cola           | `pgmq`                                                  | Encolado transaccional con el mismo commit que el estado                                       |
+| Reloj          | `pg_cron` + `pg_net`                                    | Independiente del plan de Vercel y de un frontend caído                                        |
+| Objetos        | Supabase Storage → **Cloudflare R2** al llegar el vídeo | R2 no cobra egreso; con vídeo, eso decide la factura                                           |
+| LLM            | **Vercel AI Gateway** + AI SDK                          | Una clave, fallback, uso contabilizado por petición                                            |
+| Errores        | **Sentry** (proyecto propio)                            | Ya lo usas; solo hace falta un proyecto separado                                               |
+| Trazas         | OpenTelemetry → tabla `events` propia                   | Las preguntas de tu §23 se responden en SQL                                                    |
+| CI             | GitHub Actions                                          | lint · typecheck · test · **canarios de aislamiento**                                          |
 
 **Node 24**, igual que DinerControl.
 
@@ -60,11 +60,11 @@ Comparten **cuenta**. No comparten **recurso**. Es exactamente lo que planteabas
 
 ## 4. Entornos
 
-| Entorno | Rama | Base de datos | Para qué |
-|---|---|---|---|
-| `local` | — | Supabase local (Docker) o rama de BD | Desarrollo |
-| `preview` | cualquier PR | Rama de BD efímera | Revisar cambios |
-| `production` | `main` | Proyecto Supabase ContentOS | Real |
+| Entorno      | Rama         | Base de datos                        | Para qué        |
+| ------------ | ------------ | ------------------------------------ | --------------- |
+| `local`      | —            | Supabase local (Docker) o rama de BD | Desarrollo      |
+| `preview`    | cualquier PR | Rama de BD efímera                   | Revisar cambios |
+| `production` | `main`       | Proyecto Supabase ContentOS          | Real            |
 
 **Regla, heredada de tu experiencia con DinerControl: la migración va a producción antes que el despliegue del código.** El código nuevo tolera el esquema viejo; el esquema nuevo no salva a un código que ya falló. Migraciones siempre compatibles hacia atrás (añadir columna nullable → rellenar → hacer obligatoria en un despliegue posterior).
 
@@ -82,14 +82,14 @@ flowchart LR
 
 - **`inline`** cubre todo hasta la fase 3. Investigar, analizar, escribir y publicar son peticiones y pensamiento: caben de sobra.
 - **`container`** llega con el vídeo. La elección concreta (Fly Machines, Cloud Run Jobs, Vercel Sandbox, Modal) **se decide al llegar a la fase 3**, midiendo el trabajo real. Decidirlo ahora sería adivinar. El puerto `Executor` deja la decisión abierta sin coste.
-- **`local`** es opt-in: un worker que se registra, hace *pull* de jobs marcados `local` y los devuelve. Cuando tu PC está apagado, esos jobs esperan; el resto del sistema no se entera.
+- **`local`** es opt-in: un worker que se registra, hace _pull_ de jobs marcados `local` y los devuelve. Cuando tu PC está apagado, esos jobs esperan; el resto del sistema no se entera.
 
 ## 6. Almacenamiento
 
-| Momento | Dónde | Por qué |
-|---|---|---|
+| Momento   | Dónde            | Por qué                                         |
+| --------- | ---------------- | ----------------------------------------------- |
 | Fases 1–2 | Supabase Storage | Ya está ahí, cero configuración, volumen mínimo |
-| Fase 3+ | Cloudflare R2 | **Egreso gratis** |
+| Fase 3+   | Cloudflare R2    | **Egreso gratis**                               |
 
 El disparador para migrar es concreto: **cuando el egreso mensual supere ~50 GB**. Con vídeo se cruza rápido, y en los proveedores que cobran salida el egreso llega a ser el 80% de la factura de almacenamiento. Detrás de un puerto `Storage`, migrar es cambiar una implementación y copiar objetos.
 
@@ -111,7 +111,7 @@ La última es la más importante y la que más se olvida: **es el latido**. Si e
 
 Lo que hace falta antes de escribir la primera línea de la fase 1:
 
-1. Repositorio GitHub `ContentOS` (privado). — *pendiente de tu visto bueno*
+1. Repositorio GitHub `ContentOS` (privado). — _pendiente de tu visto bueno_
 2. Proyecto Supabase nuevo, región europea (Frankfurt), plan a decidir.
 3. Proyecto Vercel nuevo enlazado al repositorio.
 4. AI Gateway habilitado.

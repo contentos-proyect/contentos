@@ -10,31 +10,46 @@ El camino directo sería que el agente de vídeo genere comandos de ffmpeg. Es l
 
 ## Decisión
 
-El Video Agent produce un **EDL** (*Edit Decision List*): un timeline declarativo en JSON. Un compilador **determinista** lo traduce a ffmpeg.
+El Video Agent produce un **EDL** (_Edit Decision List_): un timeline declarativo en JSON. Un compilador **determinista** lo traduce a ffmpeg.
 
 ```jsonc
 {
   "duration_ms": 47000,
   "source": { "asset_id": "…" },
   "tracks": [
-    { "type": "video", "clips": [
-      { "from_ms": 1200, "to_ms": 15400, "source": "main" },
-      { "from_ms": 0, "to_ms": 3000, "source": "broll:vaca_pastando",
-        "license": "pexels", "attribution": "…" },
-      { "from_ms": 15400, "to_ms": 47000, "source": "main" }
-    ]},
-    { "type": "captions", "style": "project_default", "segments": [ /* … */ ] },
-    { "type": "overlay", "items": [
-      { "at_ms": 8000, "duration_ms": 4000, "kind": "stat_card",
-        "data": { "value": "1.400 L", "label": "leche al año" },
-        "cite": "knowledge_item:…" }
-    ]},
-    { "type": "audio", "normalize_lufs": -14, "denoise": true }
+    {
+      "type": "video",
+      "clips": [
+        { "from_ms": 1200, "to_ms": 15400, "source": "main" },
+        {
+          "from_ms": 0,
+          "to_ms": 3000,
+          "source": "broll:vaca_pastando",
+          "license": "pexels",
+          "attribution": "…",
+        },
+        { "from_ms": 15400, "to_ms": 47000, "source": "main" },
+      ],
+    },
+    { "type": "captions", "style": "project_default", "segments": [/* … */] },
+    {
+      "type": "overlay",
+      "items": [
+        {
+          "at_ms": 8000,
+          "duration_ms": 4000,
+          "kind": "stat_card",
+          "data": { "value": "1.400 L", "label": "leche al año" },
+          "cite": "knowledge_item:…",
+        },
+      ],
+    },
+    { "type": "audio", "normalize_lufs": -14, "denoise": true },
   ],
   "renders": [
     { "aspect": "9:16", "focus": "speaker_track" },
-    { "aspect": "16:9", "focus": "full" }
-  ]
+    { "aspect": "16:9", "focus": "full" },
+  ],
 }
 ```
 
@@ -63,9 +78,11 @@ El Video Agent produce un **EDL** (*Edit Decision List*): un timeline declarativ
 ## Consecuencias
 
 **A favor**
+
 - Determinismo, reanudación, multiformato y revisión humana, todo del mismo diseño.
 - Ahorro real: el trabajo caro se hace una vez.
 
 **En contra**
+
 - Hay que diseñar y versionar el esquema del EDL, y mantener el compilador. Es la pieza de ingeniería más sustancial de la fase 4.
-- El EDL limita lo expresable a lo que el compilador soporta. *Aceptado*: se amplía cuando haga falta, y esa limitación es justamente lo que lo hace fiable.
+- El EDL limita lo expresable a lo que el compilador soporta. _Aceptado_: se amplía cuando haga falta, y esa limitación es justamente lo que lo hace fiable.

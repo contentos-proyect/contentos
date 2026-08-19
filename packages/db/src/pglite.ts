@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite'
 import { vector } from '@electric-sql/pglite-pgvector'
 import type { ProjectId } from '@contentos/core'
-import { applyScope, wrapSql, type Db, type Sql } from './client.js'
+import { applyScope, wrapSql, type Db, type Sql } from './client'
 
 /**
  * PostgreSQL 18 compilado a WASM, dentro del propio proceso Node.

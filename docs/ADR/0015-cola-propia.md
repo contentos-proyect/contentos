@@ -30,9 +30,9 @@ Tres razones que no vi al escribir ADR-0004:
 
 **1. Portabilidad total.** La misma tabla funciona en PGlite, en Postgres local, en Supabase y en Neon. Cero riesgo de que un proveedor no traiga la extensión, y cero fricción para migrar de nube.
 
-**2. La equidad entre proyectos necesitaba lógica propia de todas formas.** `pgmq` reparte por orden de llegada. El requisito era que un proyecto que renderiza cinco vídeos no deje sin CPU a los demás — eso es un cupo por proyecto calculado con una función de ventana sobre la consulta de reclamación. Con `pgmq` habría habido que hacerlo *encima* de la cola, con dos fuentes de verdad.
+**2. La equidad entre proyectos necesitaba lógica propia de todas formas.** `pgmq` reparte por orden de llegada. El requisito era que un proyecto que renderiza cinco vídeos no deje sin CPU a los demás — eso es un cupo por proyecto calculado con una función de ventana sobre la consulta de reclamación. Con `pgmq` habría habido que hacerlo _encima_ de la cola, con dos fuentes de verdad.
 
-**3. Ya teníamos que observar la cola.** `run_steps`, `cost_ledger` y `events` necesitan cruzarse con el estado de los trabajos para responder *"¿por qué no se publicó este vídeo?"*. Con la cola en una tabla propia, eso es un JOIN.
+**3. Ya teníamos que observar la cola.** `run_steps`, `cost_ledger` y `events` necesitan cruzarse con el estado de los trabajos para responder _"¿por qué no se publicó este vídeo?"_. Con la cola en una tabla propia, eso es un JOIN.
 
 Nótese que la prueba de equidad **falló la primera vez**: el cupo solo contaba lo que ya estaba en vuelo, así que una sola reclamación de diez se llevaba los cinco trabajos del proyecto más ruidoso. La equidad existía entre lotes, que es como no existir. Se arregló con una función de ventana. Ese bug habría estado igual de presente construyendo sobre `pgmq`, pero más escondido.
 
@@ -47,10 +47,12 @@ Nótese que la prueba de equidad **falló la primera vez**: el cupo solo contaba
 ## Consecuencias
 
 **A favor**
+
 - Cero extensiones: el esquema corre en cualquier Postgres.
 - La cola se prueba de verdad, con las mismas semánticas que en producción.
 - El cupo por proyecto vive dentro de la propia reclamación, no encima.
 
 **En contra**
+
 - ~150 líneas nuestras que mantener. Cubiertas por 15 pruebas.
 - Sin las optimizaciones de particionado que `pgmq` trae para volúmenes muy altos. Irrelevante a nuestra escala; si algún día importa, migrar es cambiar `queue.ts`.

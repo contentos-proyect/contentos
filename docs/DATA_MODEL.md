@@ -71,7 +71,7 @@ select distinct on (project_id) project_id, revision, config, created_at
 from project_config_revisions order by project_id, revision desc;
 ```
 
-**Por qué append-only:** el Learning Agent va a modificar configuración con el tiempo. Sin historial no hay forma de responder *"¿por qué este proyecto empezó a publicar a las 21:00?"*, ni de revertir un aprendizaje malo. El coste de almacenamiento es despreciable.
+**Por qué append-only:** el Learning Agent va a modificar configuración con el tiempo. Sin historial no hay forma de responder _"¿por qué este proyecto empezó a publicar a las 21:00?"_, ni de revertir un aprendizaje malo. El coste de almacenamiento es despreciable.
 
 `config` contiene lo que hoy no merece columnas propias: identidad, tono, audiencia, objetivos, reglas, cadencias, niveles de autonomía por acción, límites de presupuesto. **Añadir un proyecto nuevo es insertar dos filas — nunca tocar código.**
 
@@ -169,7 +169,7 @@ create index on knowledge_items using gin (search_tsv);
 create index on knowledge_items (project_id, observed_at desc);
 ```
 
-**Búsqueda híbrida**: HNSW (semántica) + GIN (léxica), fusionadas con *reciprocal rank fusion*. Solo vectorial falla con nombres propios y cifras; solo léxica falla con paráfrasis. Juntas cubren la consulta *"¿qué encontraste sobre vacas?"* de forma fiable.
+**Búsqueda híbrida**: HNSW (semántica) + GIN (léxica), fusionadas con _reciprocal rank fusion_. Solo vectorial falla con nombres propios y cifras; solo léxica falla con paráfrasis. Juntas cubren la consulta _"¿qué encontraste sobre vacas?"_ de forma fiable.
 
 ```sql
 create table claims (
@@ -312,7 +312,7 @@ create table metrics_snapshots (
 
 **`unique (project_id, idempotency_key)` en `publications`** es lo que impide la doble publicación cuando un reintento ocurre después de que la plataforma ya aceptó el post pero antes de que llegara su respuesta. Es el fallo clásico y el más embarazoso.
 
-Snapshots en vez de contadores mutables: sin serie temporal no hay retención ni comparación *"hoy contra ayer"*.
+Snapshots en vez de contadores mutables: sin serie temporal no hay retención ni comparación _"hoy contra ayer"_.
 
 ## 8. Ejecución, coste y gobierno
 
@@ -449,7 +449,7 @@ create policy project_isolation on knowledge_items
 Tres detalles que hacen que esto funcione y no sea decorativo:
 
 1. **`FORCE ROW LEVEL SECURITY`.** Sin él, el propietario de la tabla se salta la política y la protección es cosmética.
-2. **La app se conecta con `app_worker`**, un rol *sin* `BYPASSRLS`. La `service_role` de Supabase se reserva para migraciones y tareas de plataforma, jamás para el tráfico de agentes.
+2. **La app se conecta con `app_worker`**, un rol _sin_ `BYPASSRLS`. La `service_role` de Supabase se reserva para migraciones y tareas de plataforma, jamás para el tráfico de agentes.
 3. **`SET LOCAL`, no `SET`.** Con el pooler en modo transacción, la conexión se recicla entre peticiones. `SET LOCAL` muere con la transacción; `SET` se quedaría pegado y filtraría el proyecto anterior al siguiente job.
 
 > El punto 3 es exactamente el tipo de detalle que ya te costó una caída en DinerControl con el pooler en modo sesión. Aquí el modo transacción es obligatorio, y el diseño lo asume desde el principio.
@@ -458,13 +458,13 @@ Si `app.project_id` no está puesto, `current_project_id()` devuelve `NULL` y to
 
 ## 11. Extensiones requeridas
 
-| Extensión | Para qué |
-|---|---|
-| `pgvector` | Embeddings y búsqueda semántica |
-| `pgmq` | Colas transaccionales con visibility timeout y DLQ |
-| `pg_cron` | El latido del sistema (cada minuto) |
-| `pg_net` | Llamada HTTP asíncrona desde el cron al worker |
-| `pgcrypto` | Hashes y aleatoriedad |
+| Extensión  | Para qué                                           |
+| ---------- | -------------------------------------------------- |
+| `pgvector` | Embeddings y búsqueda semántica                    |
+| `pgmq`     | Colas transaccionales con visibility timeout y DLQ |
+| `pg_cron`  | El latido del sistema (cada minuto)                |
+| `pg_net`   | Llamada HTTP asíncrona desde el cron al worker     |
+| `pgcrypto` | Hashes y aleatoriedad                              |
 
 ## 12. Migraciones
 

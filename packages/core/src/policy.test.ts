@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createProjectScope } from './internal.js'
-import { asProjectId } from './ids.js'
+import { createProjectScope } from './internal'
+import { asProjectId } from './ids'
 import {
   DEFAULT_POLICY,
   authorize,
@@ -8,8 +8,8 @@ import {
   recordApproval,
   recordRejection,
   type AutonomyPolicy,
-} from './policy.js'
-import { CAPABILITIES, type Capability } from './capabilities.js'
+} from './policy'
+import { CAPABILITIES, type Capability } from './capabilities'
 
 const P = asProjectId('11111111-1111-1111-1111-111111111111')
 const scope = (caps: Capability[]) =>
@@ -38,7 +38,10 @@ describe('authorize', () => {
   })
 
   it('PUBLISH se permite al llegar a nivel 2', () => {
-    const policy: AutonomyPolicy = { ...DEFAULT_POLICY, levels: { PUBLISH: { level: 2, streak: 0 } } }
+    const policy: AutonomyPolicy = {
+      ...DEFAULT_POLICY,
+      levels: { PUBLISH: { level: 2, streak: 0 } },
+    }
     expect(authorize(req('PUBLISH'), policy).kind).toBe('allow')
   })
 
@@ -46,14 +49,20 @@ describe('authorize', () => {
   it.each(['DELETE', 'FINANCIAL', 'ADMIN'] as const)(
     '%s pide aprobación incluso configurada a nivel 3',
     (cap) => {
-      const policy: AutonomyPolicy = { ...DEFAULT_POLICY, levels: { [cap]: { level: 3, streak: 0 } } }
+      const policy: AutonomyPolicy = {
+        ...DEFAULT_POLICY,
+        levels: { [cap]: { level: 3, streak: 0 } },
+      }
       expect(levelFor(policy, cap)).toBe(0)
       expect(authorize(req(cap), policy).kind).toBe('require_approval')
     },
   )
 
   it('un origen contaminado tumba la autonomía por muy alta que sea (ADR-0009)', () => {
-    const policy: AutonomyPolicy = { ...DEFAULT_POLICY, levels: { PUBLISH: { level: 3, streak: 0 } } }
+    const policy: AutonomyPolicy = {
+      ...DEFAULT_POLICY,
+      levels: { PUBLISH: { level: 3, streak: 0 } },
+    }
     expect(authorize(req('PUBLISH', 'user'), policy).kind).toBe('allow')
 
     const tainted = authorize(req('PUBLISH', 'untrusted'), policy)
@@ -68,7 +77,7 @@ describe('authorize', () => {
 
 describe('rampa de confianza', () => {
   it('sube un nivel tras K aprobaciones consecutivas', () => {
-    let state = { level: 1 as const, streak: 0 }
+    const state = { level: 1 as const, streak: 0 }
     let current: { level: number; streak: number } = state
     for (let i = 0; i < DEFAULT_POLICY.promoteAfter; i++) {
       current = recordApproval(current as never, 'PUBLISH')

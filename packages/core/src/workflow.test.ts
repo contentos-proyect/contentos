@@ -6,7 +6,7 @@ import {
   parseWorkflowSpec,
   topoOrder,
   type StepStatus,
-} from './workflow.js'
+} from './workflow'
 
 const spec = parseWorkflowSpec({
   key: 'demo',
@@ -25,7 +25,11 @@ const statuses = (o: Record<string, StepStatus>) => o
 describe('validación del spec', () => {
   it('rechaza dependencias inexistentes', () => {
     expect(() =>
-      parseWorkflowSpec({ key: 'k', version: 1, steps: [{ key: 'a', uses: 'x', needs: ['fantasma'] }] }),
+      parseWorkflowSpec({
+        key: 'k',
+        version: 1,
+        steps: [{ key: 'a', uses: 'x', needs: ['fantasma'] }],
+      }),
     ).toThrow(/fantasma/)
   })
 

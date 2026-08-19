@@ -18,6 +18,7 @@ Sin código de producto. Solo el esqueleto sobre el que todo lo demás se apoya.
 - `ProjectScope`, `PolicyEngine`, `BudgetGuard` como interfaces con implementación mínima
 
 **Aceptación**
+
 - [ ] `npm run verify` pasa en CI
 - [ ] Existen dos proyectos de prueba; el canario cruzado **falla el build** si se rompe RLS a propósito
 - [ ] Un `SELECT` sin `app.project_id` devuelve cero filas
@@ -39,19 +40,20 @@ El sistema respira: hay proyectos, hay trabajos, y algo se mueve solo.
 - `cost_ledger` + `BudgetGuard` operativos
 
 **Aceptación**
+
 - [ ] Creo un proyecto por la interfaz; **no toco código**
 - [ ] Lanzo un workflow de prueba de 3 pasos; uno falla y reintenta solo
 - [ ] **Cierro el navegador y el workflow termina igual**
 - [ ] Mato el proceso a mitad de un paso; el reaper lo recupera
 - [ ] Cada paso tiene coste registrado
 
-> El tercer punto es *la* prueba de la fase. Si no se cumple, no hay ContentOS.
+> El tercer punto es _la_ prueba de la fase. Si no se cumple, no hay ContentOS.
 
 ---
 
 ## Fase 2 — Google Drive + Research Agent · L
 
-Aquí aparece por primera vez el comportamiento que describías: creas *VACAS*, te vas, y a la vuelta hay trabajo hecho.
+Aquí aparece por primera vez el comportamiento que describías: creas _VACAS_, te vas, y a la vuelta hay trabajo hecho.
 
 - Adapter de Drive: OAuth, `changes.list` incremental, watches + renovación + barrido de reconciliación
 - Fuentes por proyecto, planificador adaptativo, ETag/fingerprint
@@ -62,8 +64,9 @@ Aquí aparece por primera vez el comportamiento que describías: creas *VACAS*, 
 - **Consulta en lenguaje natural** sobre lo investigado, con citas
 
 **Aceptación**
-- [ ] Creo *VACAS*, activo investigación autónoma, **cierro todo 10 h**; a la vuelta hay hallazgos con fuente y fecha
-- [ ] Pregunto *"¿qué encontraste sobre vacas en las últimas 10 horas?"* y responde **con citas reales**
+
+- [ ] Creo _VACAS_, activo investigación autónoma, **cierro todo 10 h**; a la vuelta hay hallazgos con fuente y fecha
+- [ ] Pregunto _"¿qué encontraste sobre vacas en las últimas 10 horas?"_ y responde **con citas reales**
 - [ ] Una fuente que no cambia deja de sondearse con frecuencia (backoff medible)
 - [ ] Dos noticias del mismo hecho **no** crean dos entradas
 - [ ] Dejo un archivo en Drive y aparece como activo sin tocar nada
@@ -84,6 +87,7 @@ Aquí aparece por primera vez el comportamiento que describías: creas *VACAS*, 
 - Almacenamiento migrado a R2 si el egreso lo justifica
 
 **Aceptación**
+
 - [ ] Subo un vídeo de 20 min y obtengo transcripción, temas y momentos
 - [ ] Detecta una afirmación falsa que meto a propósito
 - [ ] Subir el mismo vídeo dos veces **no** lo procesa dos veces
@@ -106,12 +110,13 @@ La fase más grande y la más arriesgada.
 - Carril `local` para GPU
 
 **Aceptación**
+
 - [ ] Un vídeo hablado → versión editada con cortes, subtítulos y B-roll
 - [ ] El mismo EDL produce los tres formatos **sin volver a llamar al LLM**
 - [ ] Edito el EDL a mano y recompila; el resultado refleja el cambio
 - [ ] Un render que falla al 80% reanuda desde el checkpoint
 
-> Aquí es donde este proyecto se parecerá menos a lo esperado. La calidad de un montaje automático es un problema de criterio, no de ingeniería. El EDL existe para que puedas **intervenir** sin rehacer: revisas el timeline, cambias lo que no te gusta, recompilas. La ambición realista es *"me ahorra el 80% del trabajo"*, no *"no lo toco nunca"*.
+> Aquí es donde este proyecto se parecerá menos a lo esperado. La calidad de un montaje automático es un problema de criterio, no de ingeniería. El EDL existe para que puedas **intervenir** sin rehacer: revisas el timeline, cambias lo que no te gusta, recompilas. La ambición realista es _"me ahorra el 80% del trabajo"_, no _"no lo toco nunca"_.
 
 ---
 
@@ -124,6 +129,7 @@ La fase más grande y la más arriesgada.
 - Guardarraíles de marca y de citación
 
 **Aceptación**
+
 - [ ] El sistema propone ideas fundamentadas en investigación **de ese proyecto**
 - [ ] Una idea con datos de otro proyecto **se bloquea y alerta**
 - [ ] Los guiones respetan el tono de la memoria del proyecto
@@ -145,6 +151,7 @@ Orden deliberado: de menos a más fricción.
 - Cola de aprobaciones en la interfaz
 
 **Aceptación**
+
 - [ ] Publico en YouTube desde el sistema, con aprobación
 - [ ] Un intento de publicar con la cuenta de otro proyecto **se aborta**
 - [ ] Un reintento tras timeout **no** duplica la publicación
@@ -160,6 +167,7 @@ Orden deliberado: de menos a más fricción.
 - Panel de aprendizajes con evidencia
 
 **Aceptación**
+
 - [ ] Métricas recogidas automáticamente tras publicar
 - [ ] El sistema propone un cambio de estrategia **con la evidencia que lo respalda**
 - [ ] Todo cambio de memoria queda con motivo, evidencia y `run_id`
@@ -176,6 +184,7 @@ Orden deliberado: de menos a más fricción.
 - Informes periódicos
 
 **Aceptación**
+
 - [ ] Una acción sube de nivel tras K aprobaciones sin corrección
 - [ ] Un rechazo la baja **de golpe**
 - [ ] Un token caducado se renueva solo; si no puede, avisa

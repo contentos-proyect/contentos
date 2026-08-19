@@ -28,13 +28,13 @@ Todos los adapters sociales implementan la misma interfaz. Las diferencias entre
 interface SocialAdapter {
   readonly platform: Platform
   readonly capabilities: {
-    nativeScheduling: boolean     // ¿programa la plataforma, o programamos nosotros?
+    nativeScheduling: boolean // ¿programa la plataforma, o programamos nosotros?
     maxDurationS: number | null
     aspectRatios: string[]
     maxFileBytes: number
     supportsDrafts: boolean
     supportsMetrics: boolean
-    requiresPublicUrl: boolean    // ¿hay que servir el archivo desde una URL pública?
+    requiresPublicUrl: boolean // ¿hay que servir el archivo desde una URL pública?
   }
   authorize(scope: ProjectScope): Promise<AuthUrl>
   publish(scope: ProjectScope, req: PublishRequest): Promise<PublishResult>
@@ -50,13 +50,13 @@ interface SocialAdapter {
 
 ## 3. Plataformas sociales
 
-| Plataforma | Estado esperado | Riesgo | Verificado |
-|---|---|---|---|
-| YouTube | Data API v3, subida soportada | **Cuota diaria** | PENDIENTE |
-| TikTok | Content Posting API | **Auditoría de app** | PENDIENTE |
-| Instagram | Content Publishing API | Requisitos de cuenta | PENDIENTE |
-| Facebook | Graph API (Páginas) | Permisos y revisión | PENDIENTE |
-| X | API v2 | **Coste** | PENDIENTE |
+| Plataforma | Estado esperado               | Riesgo               | Verificado |
+| ---------- | ----------------------------- | -------------------- | ---------- |
+| YouTube    | Data API v3, subida soportada | **Cuota diaria**     | PENDIENTE  |
+| TikTok     | Content Posting API           | **Auditoría de app** | PENDIENTE  |
+| Instagram  | Content Publishing API        | Requisitos de cuenta | PENDIENTE  |
+| Facebook   | Graph API (Páginas)           | Permisos y revisión  | PENDIENTE  |
+| X          | API v2                        | **Coste**            | PENDIENTE  |
 
 ### YouTube — el que menos sorpresas dará
 
@@ -116,7 +116,7 @@ Por eso el diseño lleva:
 drive_watches(project_id, folder_id, channel_id, resource_id, page_token, expires_at)
 ```
 
-...y un job de prioridad crítica que renueva cualquier canal a menos de 24 h de caducar, **más un barrido de reconciliación diario** con `changes.list` por si se perdió una notificación. Push para latencia baja, *polling* espaciado como red de seguridad. Confiar solo en push es cómo se pierden archivos sin enterarse.
+...y un job de prioridad crítica que renueva cualquier canal a menos de 24 h de caducar, **más un barrido de reconciliación diario** con `changes.list` por si se perdió una notificación. Push para latencia baja, _polling_ espaciado como red de seguridad. Confiar solo en push es cómo se pierden archivos sin enterarse.
 
 **A verificar:** requisitos actuales del endpoint receptor (HTTPS con certificado válido; posible verificación de dominio), y ámbitos OAuth mínimos. Pedir el ámbito más restrictivo que funcione — `drive.readonly` si solo leemos.
 
@@ -124,13 +124,13 @@ drive_watches(project_id, folder_id, channel_id, resource_id, page_token, expire
 
 ## 5. Multimedia
 
-| Necesidad | Opción principal | Alternativa | Nota |
-|---|---|---|---|
-| Transcripción | Proveedor de pago por minuto | Whisper en carril local | Barato y con marcas de tiempo por palabra |
-| Edición de vídeo | **FFmpeg** | Remotion para gráficos | El caballo de batalla |
-| Imagen | `sharp` | Modelo generativo vía Gateway | `sharp` cubre el 80% sin IA |
-| Voz | Proveedor TTS | — | Solo si hace falta narración |
-| B-roll | Bancos con licencia clara | Generación por IA | **La licencia importa** |
+| Necesidad        | Opción principal             | Alternativa                   | Nota                                      |
+| ---------------- | ---------------------------- | ----------------------------- | ----------------------------------------- |
+| Transcripción    | Proveedor de pago por minuto | Whisper en carril local       | Barato y con marcas de tiempo por palabra |
+| Edición de vídeo | **FFmpeg**                   | Remotion para gráficos        | El caballo de batalla                     |
+| Imagen           | `sharp`                      | Modelo generativo vía Gateway | `sharp` cubre el 80% sin IA               |
+| Voz              | Proveedor TTS                | —                             | Solo si hace falta narración              |
+| B-roll           | Bancos con licencia clara    | Generación por IA             | **La licencia importa**                   |
 
 **Sobre el B-roll:** es la vía más rápida a un problema de derechos. Solo bancos con licencia explícita para uso comercial, y se guarda la procedencia y la licencia de cada clip en `assets.meta`. Un vídeo desmonetizado por un clip mal licenciado cuesta más que el clip.
 
@@ -168,12 +168,12 @@ Así cumples el requisito de arquitectura (el puerto existe, la limitación qued
 
 Tu §29 lo pide bien: no basta una sola fuente.
 
-| Vía | Para qué |
-|---|---|
-| API de búsqueda | Descubrimiento general |
-| RSS/Atom | Fuentes conocidas — **la más barata con diferencia** |
-| APIs de nicho | Ciencia, noticias, deportes según el proyecto |
-| Rastreo propio | Solo donde `robots.txt` lo permita |
+| Vía             | Para qué                                             |
+| --------------- | ---------------------------------------------------- |
+| API de búsqueda | Descubrimiento general                               |
+| RSS/Atom        | Fuentes conocidas — **la más barata con diferencia** |
+| APIs de nicho   | Ciencia, noticias, deportes según el proyecto        |
+| Rastreo propio  | Solo donde `robots.txt` lo permita                   |
 
 **Reglas de rastreo, no negociables:** respetar `robots.txt`, `User-Agent` identificable, límite de peticiones por dominio, y nunca esquivar medidas anti-bot. Además de ser lo correcto, esquivarlas es la forma más rápida de que bloqueen tus IPs y de tener un problema legal.
 
@@ -185,13 +185,13 @@ Tu §29 lo pide bien: no basta una sola fuente.
 
 Se rellena al implementar cada integración. Vacío a propósito: **es deuda pendiente, y quiero que se vea.**
 
-| Proveedor | Verificado el | Por | Cuotas | Limitaciones | Doc |
-|---|---|---|---|---|---|
-| YouTube | — | — | — | — | — |
-| TikTok | — | — | — | — | — |
-| Instagram | — | — | — | — | — |
-| Facebook | — | — | — | — | — |
-| X | — | — | — | — | — |
-| Google Drive | — | — | — | — | — |
-| Canva | — | — | — | — | — |
-| Transcripción | — | — | — | — | — |
+| Proveedor     | Verificado el | Por | Cuotas | Limitaciones | Doc |
+| ------------- | ------------- | --- | ------ | ------------ | --- |
+| YouTube       | —             | —   | —      | —            | —   |
+| TikTok        | —             | —   | —      | —            | —   |
+| Instagram     | —             | —   | —      | —            | —   |
+| Facebook      | —             | —   | —      | —            | —   |
+| X             | —             | —   | —      | —            | —   |
+| Google Drive  | —             | —   | —      | —            | —   |
+| Canva         | —             | —   | —      | —            | —   |
+| Transcripción | —             | —   | —      | —            | —   |

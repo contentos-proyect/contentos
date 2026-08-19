@@ -20,23 +20,66 @@ Un workflow es una fila con un DAG en JSON. Añadir uno nuevo, o cambiar el de u
   "version": 3,
   "concurrency": { "key": "project", "limit": 2 },
   "steps": [
-    { "key": "import",     "uses": "asset.import",       "lane": "inline",    "timeout_s": 300, "retries": 3 },
-    { "key": "transcribe", "uses": "media.transcribe",   "lane": "container", "timeout_s": 1800, "retries": 2,
-      "needs": ["import"], "cost_estimate_cents": 30 },
-    { "key": "analyze",    "uses": "agent.content_analyst", "lane": "inline", "needs": ["transcribe"] },
-    { "key": "research",   "uses": "agent.research",     "lane": "inline",    "needs": ["analyze"] },
-    { "key": "factcheck",  "uses": "agent.factcheck",    "lane": "inline",    "needs": ["analyze", "research"] },
-    { "key": "plan_edit",  "uses": "agent.video_planner","lane": "inline",    "needs": ["analyze", "factcheck"] },
-    { "key": "render_9x16","uses": "media.render",       "lane": "container", "needs": ["plan_edit"],
-      "with": { "aspect": "9:16" }, "cost_estimate_cents": 120 },
-    { "key": "render_16x9","uses": "media.render",       "lane": "container", "needs": ["plan_edit"],
-      "with": { "aspect": "16:9" }, "cost_estimate_cents": 120 },
-    { "key": "copy",       "uses": "agent.social_copy",  "lane": "inline",    "needs": ["analyze"] },
-    { "key": "review",     "uses": "human.approval",     "capability": "PUBLISH",
-      "needs": ["render_9x16", "render_16x9", "copy"] },
-    { "key": "publish",    "uses": "social.publish",     "needs": ["review"], "retries": 5,
-      "capability": "PUBLISH" }
-  ]
+    { "key": "import", "uses": "asset.import", "lane": "inline", "timeout_s": 300, "retries": 3 },
+    {
+      "key": "transcribe",
+      "uses": "media.transcribe",
+      "lane": "container",
+      "timeout_s": 1800,
+      "retries": 2,
+      "needs": ["import"],
+      "cost_estimate_cents": 30,
+    },
+    {
+      "key": "analyze",
+      "uses": "agent.content_analyst",
+      "lane": "inline",
+      "needs": ["transcribe"],
+    },
+    { "key": "research", "uses": "agent.research", "lane": "inline", "needs": ["analyze"] },
+    {
+      "key": "factcheck",
+      "uses": "agent.factcheck",
+      "lane": "inline",
+      "needs": ["analyze", "research"],
+    },
+    {
+      "key": "plan_edit",
+      "uses": "agent.video_planner",
+      "lane": "inline",
+      "needs": ["analyze", "factcheck"],
+    },
+    {
+      "key": "render_9x16",
+      "uses": "media.render",
+      "lane": "container",
+      "needs": ["plan_edit"],
+      "with": { "aspect": "9:16" },
+      "cost_estimate_cents": 120,
+    },
+    {
+      "key": "render_16x9",
+      "uses": "media.render",
+      "lane": "container",
+      "needs": ["plan_edit"],
+      "with": { "aspect": "16:9" },
+      "cost_estimate_cents": 120,
+    },
+    { "key": "copy", "uses": "agent.social_copy", "lane": "inline", "needs": ["analyze"] },
+    {
+      "key": "review",
+      "uses": "human.approval",
+      "capability": "PUBLISH",
+      "needs": ["render_9x16", "render_16x9", "copy"],
+    },
+    {
+      "key": "publish",
+      "uses": "social.publish",
+      "needs": ["review"],
+      "retries": 5,
+      "capability": "PUBLISH",
+    },
+  ],
 }
 ```
 
@@ -64,13 +107,13 @@ stateDiagram-v2
 
 **Clasificación de errores** — el motor decide solo, según el tipo:
 
-| Clase | Ejemplos | Acción |
-|---|---|---|
-| `retryable` | 5xx, timeout de red, 429 | Backoff exponencial + jitter |
-| `rate_limited` | 429 con `Retry-After` | Espera lo que diga la cabecera, no adivina |
-| `terminal` | 400, validación fallida, archivo corrupto | Falla el paso, marca el run, emite evento |
-| `needs_auth` | 401, token caducado | Pausa, marca la integración, avisa al usuario |
-| `needs_approval` | La política exige autorización | `awaiting_approval` |
+| Clase            | Ejemplos                                  | Acción                                        |
+| ---------------- | ----------------------------------------- | --------------------------------------------- |
+| `retryable`      | 5xx, timeout de red, 429                  | Backoff exponencial + jitter                  |
+| `rate_limited`   | 429 con `Retry-After`                     | Espera lo que diga la cabecera, no adivina    |
+| `terminal`       | 400, validación fallida, archivo corrupto | Falla el paso, marca el run, emite evento     |
+| `needs_auth`     | 401, token caducado                       | Pausa, marca la integración, avisa al usuario |
+| `needs_approval` | La política exige autorización            | `awaiting_approval`                           |
 
 Distinguir `rate_limited` de `retryable` importa de verdad: con la cuota de YouTube (§7 de [INTEGRATIONS.md](INTEGRATIONS.md)) un reintento ciego quema el presupuesto diario en minutos.
 
@@ -102,16 +145,16 @@ Si el proceso muere entre 2 y 3, al reanudar encuentra una fila en `publishing` 
 
 `concurrency: { key: "project", limit: 2 }` significa: como mucho 2 pasos de este workflow por proyecto a la vez. Se implementa con un contador en `SELECT ... FOR UPDATE` al tomar el lease.
 
-Un proyecto que renderiza cinco vídeos **no puede** dejar sin CPU a los demás. El worker recorre las colas en *round-robin ponderado por proyecto*, no por orden de llegada. Sin esto, el proyecto más activo monopoliza el sistema — y es justo el requisito §16 de tu documento.
+Un proyecto que renderiza cinco vídeos **no puede** dejar sin CPU a los demás. El worker recorre las colas en _round-robin ponderado por proyecto_, no por orden de llegada. Sin esto, el proyecto más activo monopoliza el sistema — y es justo el requisito §16 de tu documento.
 
 **Prioridades** (cola separada por nivel):
 
-| Prioridad | Qué va aquí |
-|---|---|
+| Prioridad | Qué va aquí                                                                    |
+| --------- | ------------------------------------------------------------------------------ |
 | 0 crítica | Salud del sistema, renovación de credenciales, reconciliación de publicaciones |
-| 3 alta | Peticiones interactivas del usuario, publicaciones programadas |
-| 5 normal | Investigación, análisis, generación |
-| 8 baja | Reprocesado, backfill, mantenimiento, limpieza |
+| 3 alta    | Peticiones interactivas del usuario, publicaciones programadas                 |
+| 5 normal  | Investigación, análisis, generación                                            |
+| 8 baja    | Reprocesado, backfill, mantenimiento, limpieza                                 |
 
 Con el presupuesto al 90%, las colas 5 y 8 se pausan; 0 y 3 siguen.
 
@@ -133,7 +176,7 @@ Idempotente y con `pg_try_advisory_lock`: si dos ticks se solapan, el segundo sa
 
 ## 7. Leases y heartbeat
 
-Un worker que toma un paso pone `lease_until = now() + timeout`. Mientras trabaja, lo renueva. Si el proceso muere, el lease vence y el *reaper* devuelve el paso a `ready` con `attempt + 1`.
+Un worker que toma un paso pone `lease_until = now() + timeout`. Mientras trabaja, lo renueva. Si el proceso muere, el lease vence y el _reaper_ devuelve el paso a `ready` con `attempt + 1`.
 
 Esto es lo que hace que un despliegue a mitad de trabajo no pierda nada. Con Fluid Compute, un apagado ordenado además permite liberar el lease de inmediato en vez de esperar el vencimiento.
 
@@ -151,12 +194,12 @@ Cada paso escribe en `cost_ledger`. Antes de encolar un paso con `cost_estimate_
 
 ## 11. Observabilidad: responder a las preguntas de tu §23
 
-| Pregunta | Consulta |
-|---|---|
-| *¿Por qué no se publicó este vídeo?* | `run_steps` del run → primer paso no `succeeded` + su `error` |
-| *¿Qué agente falló?* | `run_steps.step_key` → `workflow.steps[].uses` |
-| *¿Qué API devolvió error?* | `run_steps.error.provider` y `.status` |
-| *¿Cuánto costó?* | `SELECT sum(cost_cents) FROM cost_ledger WHERE run_id = ...` |
+| Pregunta                             | Consulta                                                      |
+| ------------------------------------ | ------------------------------------------------------------- |
+| _¿Por qué no se publicó este vídeo?_ | `run_steps` del run → primer paso no `succeeded` + su `error` |
+| _¿Qué agente falló?_                 | `run_steps.step_key` → `workflow.steps[].uses`                |
+| _¿Qué API devolvió error?_           | `run_steps.error.provider` y `.status`                        |
+| _¿Cuánto costó?_                     | `SELECT sum(cost_cents) FROM cost_ledger WHERE run_id = ...`  |
 
 Las cuatro se responden con SQL sobre tablas que ya existen. Sin instrumentación adicional, sin depender de un dashboard de terceros — que además es el modo de que el propio sistema pueda contestártelas en lenguaje natural.
 

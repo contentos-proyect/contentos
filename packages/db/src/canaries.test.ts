@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { asProjectId, type ProjectId } from '@contentos/core'
-import { createTestDb, type TestHarness } from './testing.js'
+import { createTestDb, type TestHarness } from './testing'
 
 /**
  * CANARIOS DE AISLAMIENTO (ADR-0005, capa 3).
@@ -75,10 +75,9 @@ describe('canario estructural', () => {
 
   it('el rol de aplicación no puede saltarse RLS', async () => {
     const row = await h.db.withSystem((sql) =>
-      sql.one<{ rolbypassrls: boolean }>(
-        'select rolbypassrls from pg_roles where rolname = $1',
-        ['app_worker'],
-      ),
+      sql.one<{ rolbypassrls: boolean }>('select rolbypassrls from pg_roles where rolname = $1', [
+        'app_worker',
+      ]),
     )
     expect(row.rolbypassrls).toBe(false)
   })
@@ -138,7 +137,10 @@ describe('canario de comportamiento', () => {
 
   it('actualizar filas del otro proyecto no afecta a ninguna', async () => {
     await h.db.withProject(A, (sql) =>
-      sql.query('update events set summary = $1 where summary = $2', ['secuestrado', 'evento de B']),
+      sql.query('update events set summary = $1 where summary = $2', [
+        'secuestrado',
+        'evento de B',
+      ]),
     )
     const rows = await h.db.withProject(B, (sql) =>
       sql.query<{ summary: string }>('select summary from events'),

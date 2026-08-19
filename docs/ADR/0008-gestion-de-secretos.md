@@ -35,7 +35,7 @@ Aísla el radio de daño y hace posible rotar las credenciales de un proyecto si
 
 **Un gestor de secretos externo.** Correcto y sobredimensionado para un sistema personal: coste, otra dependencia en el camino crítico, y latencia en cada resolución.
 
-**Variables de entorno para todo.** No funciona: las credenciales son *por proyecto* y se crean en tiempo de ejecución, cuando conectas una cuenta. No se pueden conocer al desplegar.
+**Variables de entorno para todo.** No funciona: las credenciales son _por proyecto_ y se crean en tiempo de ejecución, cuando conectas una cuenta. No se pueden conocer al desplegar.
 
 ## El punto único de fallo, asumido a conciencia
 
@@ -48,10 +48,12 @@ El daño está acotado: se pierde acceso a las cuentas, **no** se pierde el cont
 ## Consecuencias
 
 **A favor**
+
 - Portable: no depende de la evolución de ninguna extensión ni proveedor.
 - Radio de daño acotado por proyecto.
 - Los secretos no pasan nunca por el contexto de un modelo.
 
 **En contra**
+
 - Código criptográfico propio, aunque mínimo y sobre primitivas estándar de Node.
 - La rotación de la KEK requiere un procedimiento de recifrado. Se documenta en el runbook al implementarlo.

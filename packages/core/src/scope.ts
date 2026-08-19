@@ -1,6 +1,6 @@
-import type { Capability } from './capabilities.js'
-import { IsolationError } from './errors.js'
-import type { ProjectId, RunId, StepId } from './ids.js'
+import type { Capability } from './capabilities'
+import { IsolationError } from './errors'
+import type { ProjectId, RunId, StepId } from './ids'
 
 /**
  * Guarda de construcción. Vive solo en este módulo y se pasa desde

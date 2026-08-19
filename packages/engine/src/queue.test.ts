@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ContentOsError, type ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
-import { ack, claim, enqueue, fail, queueStats, reapExpiredJobs } from './queue.js'
-import { backoffMs } from './backoff.js'
+import { ack, claim, enqueue, fail, queueStats, reapExpiredJobs } from './queue'
+import { backoffMs } from './backoff'
 
 let h: TestHarness
 let A: ProjectId

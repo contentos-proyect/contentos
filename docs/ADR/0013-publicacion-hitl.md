@@ -61,10 +61,12 @@ Caso aparte, por coste y no por riesgo. Si se confirma que la escritura por API 
 ## Consecuencias
 
 **A favor**
+
 - Riesgo irreversible acotado mientras el sistema demuestra su calidad.
 - La autonomía crece con evidencia medible, no con una casilla.
 - El "publicó en la cuenta equivocada" se vuelve estructuralmente imposible.
 
 **En contra**
-- Las primeras semanas hay que aprobar contenido. *Es una función, no un defecto*: es cuando más vas a aprender sobre qué ajustar.
+
+- Las primeras semanas hay que aprobar contenido. _Es una función, no un defecto_: es cuando más vas a aprender sobre qué ajustar.
 - Hay que construir la cola de aprobaciones y el seguimiento de la rampa. Trabajo real, en la fase 6.

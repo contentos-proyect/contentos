@@ -12,10 +12,10 @@ Además, algunas plataformas sociales descargan el archivo desde una **URL públ
 
 Un puerto `Storage` y dos etapas:
 
-| Momento | Implementación | Motivo |
-|---|---|---|
+| Momento   | Implementación       | Motivo                                      |
+| --------- | -------------------- | ------------------------------------------- |
 | Fases 1–2 | **Supabase Storage** | Ya está, cero configuración, volumen mínimo |
-| Fase 3+ | **Cloudflare R2** | **Egreso sin coste** |
+| Fase 3+   | **Cloudflare R2**    | **Egreso sin coste**                        |
 
 **Disparador explícito para migrar:** cuando el egreso mensual supere ~50 GB, o al empezar la fase 3 — lo que ocurra antes.
 
@@ -33,13 +33,13 @@ Migrar detrás de un puerto es cambiar una implementación y copiar objetos con 
 
 ## Política de ciclo de vida
 
-| Tipo | Retención | Motivo |
-|---|---|---|
-| Originales (subidos o de Drive) | Indefinida | **Irreemplazables** |
-| Renders finales publicados | Indefinida | Referencia y reutilización |
-| Renders intermedios | 30 días | Se regeneran desde el EDL |
-| Temporales de compilación | 24 h | Desechables |
-| Documentos rastreados | 90 días | El conocimiento destilado ya está en BD |
+| Tipo                            | Retención  | Motivo                                  |
+| ------------------------------- | ---------- | --------------------------------------- |
+| Originales (subidos o de Drive) | Indefinida | **Irreemplazables**                     |
+| Renders finales publicados      | Indefinida | Referencia y reutilización              |
+| Renders intermedios             | 30 días    | Se regeneran desde el EDL               |
+| Temporales de compilación       | 24 h       | Desechables                             |
+| Documentos rastreados           | 90 días    | El conocimiento destilado ya está en BD |
 
 Este cuadro lo hace posible el EDL ([ADR-0006](0006-edl-intermedia.md)): como un render se puede reconstruir desde su timeline, **solo los originales son verdaderamente irreemplazables**. Eso recorta mucho lo que hay que guardar para siempre y lo que hay que respaldar.
 
@@ -54,10 +54,12 @@ Este cuadro lo hace posible el EDL ([ADR-0006](0006-edl-intermedia.md)): como un
 ## Consecuencias
 
 **A favor**
+
 - Cero complejidad extra en las fases iniciales.
 - La decisión cara se toma con datos reales de volumen.
 - Con el ciclo de vida, el almacenamiento permanente se mantiene pequeño.
 
 **En contra**
+
 - Habrá una migración de objetos. Acotada y planificada.
 - Dos implementaciones del puerto que probar. La de Supabase se puede retirar tras migrar.

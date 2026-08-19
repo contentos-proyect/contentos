@@ -58,7 +58,12 @@ export default tseslint.config(
   },
   {
     // FRONTERA 2 · nadie fabrica un ProjectScope salvo el motor.
-    files: ['packages/agents/**/*.ts', 'packages/adapters/**/*.ts', 'apps/**/*.ts', 'apps/**/*.tsx'],
+    files: [
+      'packages/agents/**/*.ts',
+      'packages/adapters/**/*.ts',
+      'apps/**/*.ts',
+      'apps/**/*.tsx',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -76,13 +81,21 @@ export default tseslint.config(
   },
   {
     // FRONTERA 3 · el cliente crudo de base de datos no se usa fuera de db/engine.
-    files: ['packages/agents/**/*.ts', 'packages/adapters/**/*.ts', 'apps/**/*.ts', 'apps/**/*.tsx'],
+    files: [
+      'packages/agents/**/*.ts',
+      'packages/adapters/**/*.ts',
+      'apps/**/*.ts',
+      'apps/**/*.tsx',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           paths: [
-            { name: 'pg', message: 'Usa los repositorios de @contentos/db, nunca el cliente crudo.' },
+            {
+              name: 'pg',
+              message: 'Usa los repositorios de @contentos/db, nunca el cliente crudo.',
+            },
           ],
         },
       ],

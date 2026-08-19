@@ -1,6 +1,6 @@
 import type { Capability } from '@contentos/core'
 import { ContentOsError } from '@contentos/core'
-import type { StepHandler } from './context.js'
+import type { StepHandler } from './context'
 
 export interface HandlerDefinition {
   handler: StepHandler

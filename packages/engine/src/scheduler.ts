@@ -1,7 +1,7 @@
 import { asProjectId, isJsonObject, type JsonObject } from '@contentos/core'
 import type { Db } from '@contentos/db'
-import { createRun, type EngineDeps } from './runner.js'
-import { loadWorkflow } from './workflows.js'
+import { createRun, type EngineDeps } from './runner'
+import { loadWorkflow } from './workflows'
 
 interface DueSchedule {
   id: string

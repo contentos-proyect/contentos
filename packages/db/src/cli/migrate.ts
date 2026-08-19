@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
-import { createDb } from '../factory.js'
-import { migrate } from '../migrate.js'
+import { createDb } from '../factory'
+import { migrate } from '../migrate'
 
 /**
  * `npm run db:migrate`

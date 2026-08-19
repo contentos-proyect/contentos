@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PRIORITY, evaluateBudget } from './budget.js'
+import { PRIORITY, evaluateBudget } from './budget'
 
 const snap = (spentCents: number, limitCents = 1000) => ({ spentCents, limitCents })
 

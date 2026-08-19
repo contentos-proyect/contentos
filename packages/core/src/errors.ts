@@ -1,4 +1,4 @@
-import type { JsonObject } from './json.js'
+import type { JsonObject } from './json'
 
 /**
  * Clasificación de errores del motor (WORKFLOW_ENGINE.md §3).

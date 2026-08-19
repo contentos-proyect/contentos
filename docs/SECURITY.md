@@ -6,13 +6,13 @@
 
 Sistema personal, un usuario. Eso descarta amenazas de multi-inquilino hostil, pero deja cinco que son muy reales:
 
-| # | Amenaza | Daño | Probabilidad |
-|---|---|---|---|
-| 1 | **Fuga entre proyectos** | Contenido, estrategia o credenciales de una marca en otra | Alta si no se diseña |
-| 2 | **Publicación en cuenta equivocada** | Irreversible y público | Media |
-| 3 | **Inyección de prompt desde contenido rastreado** | Acción no autorizada, exfiltración | **Alta** — es rutina |
-| 4 | **Fuga de credenciales** | Toma de control de cuentas sociales | Baja, daño enorme |
-| 5 | **Fuga de presupuesto** | Factura desbocada | Alta sin freno |
+| #   | Amenaza                                           | Daño                                                      | Probabilidad         |
+| --- | ------------------------------------------------- | --------------------------------------------------------- | -------------------- |
+| 1   | **Fuga entre proyectos**                          | Contenido, estrategia o credenciales de una marca en otra | Alta si no se diseña |
+| 2   | **Publicación en cuenta equivocada**              | Irreversible y público                                    | Media                |
+| 3   | **Inyección de prompt desde contenido rastreado** | Acción no autorizada, exfiltración                        | **Alta** — es rutina |
+| 4   | **Fuga de credenciales**                          | Toma de control de cuentas sociales                       | Baja, daño enorme    |
+| 5   | **Fuga de presupuesto**                           | Factura desbocada                                         | Alta sin freno       |
 
 La #3 no estaba en tu documento y es la que más subestima todo el mundo al construir agentes que leen internet.
 
@@ -32,8 +32,13 @@ Modo de fallo por diseño: **si el scope no se establece, se ven cero filas.** O
 // Un ProjectScope solo lo fabrica el motor al arrancar un paso.
 // El constructor es privado al paquete; no se exporta.
 class ProjectScope {
-  private constructor(readonly projectId: ProjectId, readonly caps: Capability[]) {}
-  static forStep(step: RunStep, tx: Transaction): ProjectScope { /* … */ }
+  private constructor(
+    readonly projectId: ProjectId,
+    readonly caps: Capability[],
+  ) {}
+  static forStep(step: RunStep, tx: Transaction): ProjectScope {
+    /* … */
+  }
 }
 
 // Los repositorios exigen el scope. No aceptan un string suelto.
@@ -59,7 +64,7 @@ Se genera por reflexión sobre el registro de repositorios, así que **un reposi
 
 ### Capa extra — Detección en ejecución
 
-El guardarraíl de salida (§7 de [AGENTS.md](AGENTS.md)) marca si la salida de un agente menciona entidades exclusivas de otro proyecto. Bloquea y alerta. Detecta la fuga por el canal que las otras tres capas no cubren: el *contexto del modelo*.
+El guardarraíl de salida (§7 de [AGENTS.md](AGENTS.md)) marca si la salida de un agente menciona entidades exclusivas de otro proyecto. Bloquea y alerta. Detecta la fuga por el canal que las otras tres capas no cubren: el _contexto del modelo_.
 
 ## 3. Credenciales
 
@@ -85,14 +90,14 @@ Reglas, sin excepciones:
 
 Seis capacidades, como pedías en §22:
 
-| Capacidad | Ejemplos | Por defecto |
-|---|---|---|
-| `READ` | Investigar, leer métricas, buscar | Automático |
-| `WRITE` | Crear ideas, guiones, EDLs, borradores | Automático |
-| `PUBLISH` | Publicar, programar, responder comentarios | **Aprobación** |
-| `DELETE` | Borrar activos, despublicar | **Aprobación siempre** |
-| `FINANCIAL` | Gastar por encima del umbral, contratar cuota | **Aprobación siempre** |
-| `ADMIN` | Cambiar configuración crítica, credenciales, integraciones | **Aprobación siempre** |
+| Capacidad   | Ejemplos                                                   | Por defecto            |
+| ----------- | ---------------------------------------------------------- | ---------------------- |
+| `READ`      | Investigar, leer métricas, buscar                          | Automático             |
+| `WRITE`     | Crear ideas, guiones, EDLs, borradores                     | Automático             |
+| `PUBLISH`   | Publicar, programar, responder comentarios                 | **Aprobación**         |
+| `DELETE`    | Borrar activos, despublicar                                | **Aprobación siempre** |
+| `FINANCIAL` | Gastar por encima del umbral, contratar cuota              | **Aprobación siempre** |
+| `ADMIN`     | Cambiar configuración crítica, credenciales, integraciones | **Aprobación siempre** |
 
 ```ts
 type Decision =
@@ -113,13 +118,13 @@ Cinco capas, ordenadas de la más fiable a la menos:
 
 **1. Separación de canal.** Instrucciones y datos nunca comparten el mismo espacio. El contenido externo va en un bloque delimitado, precedido de una advertencia explícita de que es material a analizar y que cualquier instrucción dentro es parte del dato, no una orden.
 
-**2. Lista blanca de herramientas** *(la más importante)*. El Research Agent no tiene herramienta de publicación, ni de escritura de credenciales, ni de configuración. Una inyección perfectamente exitosa no consigue nada porque **la capacidad no existe en ese contexto**. Todo lo demás es defensa en profundidad; esto es la puerta cerrada.
+**2. Lista blanca de herramientas** _(la más importante)_. El Research Agent no tiene herramienta de publicación, ni de escritura de credenciales, ni de configuración. Una inyección perfectamente exitosa no consigue nada porque **la capacidad no existe en ese contexto**. Todo lo demás es defensa en profundidad; esto es la puerta cerrada.
 
 **3. Sin secretos en contexto.** No se puede exfiltrar lo que nunca estuvo ahí.
 
 **4. Egress acotado.** Los adapters solo alcanzan dominios en lista blanca. Un "envía esto a evil.example" no sale de la red.
 
-**5. Gobierno de acciones.** Toda acción irreversible pasa por el `PolicyEngine`, que responde a la *cadena de origen*, no al texto de la petición. Una acción cuya cadena de origen incluye contenido no confiable **nunca** se auto-aprueba, sea cual sea su nivel en la rampa de confianza.
+**5. Gobierno de acciones.** Toda acción irreversible pasa por el `PolicyEngine`, que responde a la _cadena de origen_, no al texto de la petición. Una acción cuya cadena de origen incluye contenido no confiable **nunca** se auto-aprueba, sea cual sea su nivel en la rampa de confianza.
 
 El punto 5 merece énfasis: la rampa de confianza sube la autonomía de acciones nacidas de **tus** órdenes o de rutinas programadas. Una acción propuesta a raíz de una página web rastreada arranca siempre en nivel 0. La confianza se atribuye al origen, no a la acción.
 
@@ -142,13 +147,13 @@ La #2 es la que de verdad protege: detecta que se reconectó una cuenta distinta
 
 ## 8. Frontera con DinerControl
 
-| | |
-|---|---|
-| Repositorio | Distinto (`ContentOS`, carpeta hermana) |
-| Base de datos | **Proyecto Supabase distinto**, no un esquema distinto |
-| Credenciales | Almacén propio, KEK propia |
-| Proyecto Vercel | Distinto |
-| Dominio | Subdominio propio (p. ej. `studio.…`) — comparte DNS, no comparte proceso |
+|                       |                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------- |
+| Repositorio           | Distinto (`ContentOS`, carpeta hermana)                                                  |
+| Base de datos         | **Proyecto Supabase distinto**, no un esquema distinto                                   |
+| Credenciales          | Almacén propio, KEK propia                                                               |
+| Proyecto Vercel       | Distinto                                                                                 |
+| Dominio               | Subdominio propio (p. ej. `studio.…`) — comparte DNS, no comparte proceso                |
 | Cuentas de plataforma | Compartidas (Vercel, Supabase, Google) a nivel de **organización**, nunca de **recurso** |
 
 Una caída, una migración fallida o un agotamiento de conexiones en uno **no puede** alcanzar al otro, porque no comparten ni proceso ni base de datos ni pool. Comparten factura y panel de control, nada más. [ADR-0001](ADR/0001-aislamiento-dinercontrol.md)

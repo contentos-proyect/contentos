@@ -23,10 +23,12 @@ El mismo stack que DinerControl: **TypeScript · Next.js 16 App Router · Turbor
 ## Consecuencias
 
 **A favor**
+
 - Todo lo que aprendes depurando un proyecto sirve en el otro.
 - Tipos compartidos de extremo a extremo, del esquema a la interfaz.
 - Un solo modelo mental de despliegue, migraciones y observabilidad.
 
 **En contra**
-- TypeScript va por detrás de Python en librerías de audio/vídeo/ML. *Mitigado*: envolvemos binarios y llamamos a APIs; no implementamos algoritmos.
+
+- TypeScript va por detrás de Python en librerías de audio/vídeo/ML. _Mitigado_: envolvemos binarios y llamamos a APIs; no implementamos algoritmos.
 - Si algún día hace falta un modelo local con GPU, probablemente será un servicio Python aparte en el carril `container`. Se acepta cuando llegue, no antes.

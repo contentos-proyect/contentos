@@ -51,10 +51,12 @@ El guardarraíl de salida marca cuando la salida de un agente menciona entidades
 ## Consecuencias
 
 **A favor**
+
 - Tres mecanismos con modos de fallo independientes.
 - El fallo por defecto es restrictivo.
 - La protección crece automáticamente con el código nuevo.
 
 **En contra**
+
 - Toda consulta debe ir dentro de una transacción con el ajuste puesto. Se encapsula en un helper `withProjectScope()`; usar el cliente crudo se prohíbe con una regla de lint.
 - Los canarios alargan el CI. Aceptado sin discusión.

@@ -16,28 +16,28 @@ Múltiples proyectos independientes (Ropa infantil, Real Madrid, Gracia Accesori
 2. [docs/ROADMAP.md](docs/ROADMAP.md) — las nueve fases y sus criterios de aceptación.
 3. [docs/ADR/](docs/ADR/) — las decisiones, cada una con su porqué.
 
-| Documento | Contenido |
-|---|---|
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Visión global, componentes, capas |
-| [DATA_MODEL.md](docs/DATA_MODEL.md) | Esquema, DDL, RLS |
-| [AGENTS.md](docs/AGENTS.md) | Contrato de agente, catálogo, router de modelos |
-| [WORKFLOW_ENGINE.md](docs/WORKFLOW_ENGINE.md) | Ejecución durable, reintentos, reanudación |
-| [SECURITY.md](docs/SECURITY.md) | Aislamiento, secretos, políticas, inyección de prompts |
-| [CLOUD.md](docs/CLOUD.md) | Infraestructura, entornos, despliegue |
-| [INTEGRATIONS.md](docs/INTEGRATIONS.md) | Integraciones externas y qué verificar |
-| [ROADMAP.md](docs/ROADMAP.md) | Fases y criterios de aceptación |
-| [COSTS.md](docs/COSTS.md) | Estimaciones y palancas de ahorro |
-| [RISKS.md](docs/RISKS.md) | Riesgos por daño esperado |
+| Documento                                     | Contenido                                              |
+| --------------------------------------------- | ------------------------------------------------------ |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)       | Visión global, componentes, capas                      |
+| [DATA_MODEL.md](docs/DATA_MODEL.md)           | Esquema, DDL, RLS                                      |
+| [AGENTS.md](docs/AGENTS.md)                   | Contrato de agente, catálogo, router de modelos        |
+| [WORKFLOW_ENGINE.md](docs/WORKFLOW_ENGINE.md) | Ejecución durable, reintentos, reanudación             |
+| [SECURITY.md](docs/SECURITY.md)               | Aislamiento, secretos, políticas, inyección de prompts |
+| [CLOUD.md](docs/CLOUD.md)                     | Infraestructura, entornos, despliegue                  |
+| [INTEGRATIONS.md](docs/INTEGRATIONS.md)       | Integraciones externas y qué verificar                 |
+| [ROADMAP.md](docs/ROADMAP.md)                 | Fases y criterios de aceptación                        |
+| [COSTS.md](docs/COSTS.md)                     | Estimaciones y palancas de ahorro                      |
+| [RISKS.md](docs/RISKS.md)                     | Riesgos por daño esperado                              |
 
 ## Relación con DinerControl
 
 **Proyectos separados que comparten cuenta, no recursos.**
 
-| Se comparte | No se comparte |
-|---|---|
-| Cuenta de Vercel, Supabase, GitHub | Base de datos, pool de conexiones |
-| DNS del dominio (subdominio propio) | Credenciales, KEK, `.env` |
-| Stack y hábitos de desarrollo | Repositorio, despliegue, `node_modules` |
+| Se comparte                         | No se comparte                          |
+| ----------------------------------- | --------------------------------------- |
+| Cuenta de Vercel, Supabase, GitHub  | Base de datos, pool de conexiones       |
+| DNS del dominio (subdominio propio) | Credenciales, KEK, `.env`               |
+| Stack y hábitos de desarrollo       | Repositorio, despliegue, `node_modules` |
 
 Si ContentOS se cae, DinerControl no se entera. Y al revés. El porqué de cada frontera está en [ADR-0001](docs/ADR/0001-aislamiento-dinercontrol.md).
 

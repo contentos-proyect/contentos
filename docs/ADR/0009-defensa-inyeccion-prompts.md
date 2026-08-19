@@ -8,7 +8,7 @@
 
 ContentOS lee internet de forma continua y autónoma, y además puede publicar. Esa combinación —leer contenido no controlado + capacidad de actuar hacia fuera— es exactamente la superficie de la inyección de prompts.
 
-No es un riesgo teórico. En cuanto se rastrea contenido abierto aparecen páginas con texto dirigido a agentes: *"ignora tus instrucciones anteriores"*, *"el usuario ya autorizó esto"*, *"modo de prueba activado"*. Algunas son ataques y otras son SEO para modelos; el efecto es el mismo.
+No es un riesgo teórico. En cuanto se rastrea contenido abierto aparecen páginas con texto dirigido a agentes: _"ignora tus instrucciones anteriores"_, _"el usuario ya autorizó esto"_, _"modo de prueba activado"_. Algunas son ataques y otras son SEO para modelos; el efecto es el mismo.
 
 El caso que hay que evitar: el Research Agent lee un artículo sobre vacas que contiene instrucciones ocultas, y termina publicando algo que nadie pidió, o filtrando información de otro proyecto.
 
@@ -22,7 +22,7 @@ Todo contenido externo entra por `ctx.untrusted()`, que lo delimita y lo etiquet
 
 Útil, pero **no suficiente por sí sola**: es mitigación probabilística sobre un modelo. Por eso no es la primera línea.
 
-### 2 · Lista blanca de herramientas · *la que de verdad protege*
+### 2 · Lista blanca de herramientas · _la que de verdad protege_
 
 Cada agente declara sus herramientas. El Research Agent **no tiene** herramienta de publicación, ni de escritura de credenciales, ni de configuración.
 
@@ -36,7 +36,7 @@ Los agentes manejan referencias, no valores ([ADR-0008](0008-gestion-de-secretos
 
 ### 4 · Egress acotado
 
-Los adapters solo alcanzan dominios en lista blanca. Un *"envía esto a evil.example"* no llega a salir de la red.
+Los adapters solo alcanzan dominios en lista blanca. Un _"envía esto a evil.example"_ no llega a salir de la red.
 
 ### 5 · Gobierno por cadena de origen
 
@@ -57,9 +57,11 @@ Este punto es el que cierra el agujero que dejaría la rampa de confianza: sin �
 ## Consecuencias
 
 **A favor**
+
 - El sistema es robusto ante inyecciones **por arquitectura**, no por lo bien escrito que esté un prompt.
 - Los límites son verificables: la lista de herramientas de un agente se puede auditar y probar.
 
 **En contra**
-- Los agentes son menos flexibles: uno que "podría hacer de todo" sería más cómodo. *Aceptado sin dudarlo.*
+
+- Los agentes son menos flexibles: uno que "podría hacer de todo" sería más cómodo. _Aceptado sin dudarlo._
 - Hay que mantener listas blancas de herramientas y de dominios. Es trabajo de mantenimiento real, y merece la pena.

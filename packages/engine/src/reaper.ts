@@ -1,6 +1,6 @@
 import { asProjectId, asRunId } from '@contentos/core'
 import type { Db } from '@contentos/db'
-import { advanceRun } from './runner.js'
+import { advanceRun } from './runner'
 
 /**
  * Recupera pasos cuyo lease venció: el worker murió a mitad de ejecución.

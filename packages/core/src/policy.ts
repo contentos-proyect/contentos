@@ -5,9 +5,9 @@ import {
   chainIsTainted,
   isAlwaysGoverned,
   maxAutonomyFor,
-} from './capabilities.js'
-import type { JsonObject } from './json.js'
-import type { ProjectScope } from './scope.js'
+} from './capabilities'
+import type { JsonObject } from './json'
+import type { ProjectScope } from './scope'
 
 export interface AutonomyState {
   level: AutonomyLevel

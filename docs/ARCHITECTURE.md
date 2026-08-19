@@ -13,13 +13,13 @@ Una **fábrica de contenido multi-marca que trabaja sola**: recibe archivos, ide
 
 Todo lo demás es detalle. Estos cinco deciden si el sistema funciona o se cae:
 
-| # | Problema | Por qué es difícil | Cómo lo resolvemos |
-|---|---|---|---|
-| 1 | **Trabajo sin el usuario** | Nada puede depender del navegador abierto. Un render dura más que cualquier petición HTTP. | Motor de workflows durable con estado en Postgres + cola persistente + workers desacoplados. §5 |
-| 2 | **Aislamiento entre proyectos** | Un fallo silencioso mezcla la estrategia de "Ropa infantil" con la de "Real Madrid", o publica en la cuenta equivocada. | Tres capas independientes: RLS en BD, `ProjectScope` en código, canarios en CI. §7 |
-| 3 | **Coste** | Un agente que investiga cada 10 min y llama a un LLM en cada tick arruina el presupuesto en una semana. | Orquestación determinista + planificador adaptativo + router de modelos + libro de costes con freno. §8 |
-| 4 | **Confianza en la información** | Un agente que lee internet traga desinformación y, peor, **instrucciones inyectadas**. | Tipado de afirmaciones, detección de contradicciones, y contenido externo tratado siempre como DATO, nunca como orden. §9 |
-| 5 | **Publicar sin romper nada** | Publicar es irreversible. Las plataformas banean automatización agresiva. | `PUBLISH` siempre pasa por el motor de políticas + verificación de cuenta + rampa de confianza. §10 |
+| #   | Problema                        | Por qué es difícil                                                                                                      | Cómo lo resolvemos                                                                                                        |
+| --- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Trabajo sin el usuario**      | Nada puede depender del navegador abierto. Un render dura más que cualquier petición HTTP.                              | Motor de workflows durable con estado en Postgres + cola persistente + workers desacoplados. §5                           |
+| 2   | **Aislamiento entre proyectos** | Un fallo silencioso mezcla la estrategia de "Ropa infantil" con la de "Real Madrid", o publica en la cuenta equivocada. | Tres capas independientes: RLS en BD, `ProjectScope` en código, canarios en CI. §7                                        |
+| 3   | **Coste**                       | Un agente que investiga cada 10 min y llama a un LLM en cada tick arruina el presupuesto en una semana.                 | Orquestación determinista + planificador adaptativo + router de modelos + libro de costes con freno. §8                   |
+| 4   | **Confianza en la información** | Un agente que lee internet traga desinformación y, peor, **instrucciones inyectadas**.                                  | Tipado de afirmaciones, detección de contradicciones, y contenido externo tratado siempre como DATO, nunca como orden. §9 |
+| 5   | **Publicar sin romper nada**    | Publicar es irreversible. Las plataformas banean automatización agresiva.                                               | `PUBLISH` siempre pasa por el motor de políticas + verificación de cuenta + rampa de confianza. §10                       |
 
 ## 3. Vista de componentes
 
@@ -123,11 +123,11 @@ Ver [WORKFLOW_ENGINE.md](WORKFLOW_ENGINE.md) para la máquina de estados complet
 
 No todo el trabajo es igual. Un puerto `Executor` con tres implementaciones:
 
-| Carril | Para qué | Dónde corre | Cuándo llega |
-|---|---|---|---|
-| `inline` | Pasos cortos: fetch, extraer, clasificar, llamada LLM | Vercel Function (Fluid Compute) | Fase 1 |
-| `container` | Renders, transcripción, ffmpeg largo | Contenedor bajo demanda | Fase 3 |
-| `local` | GPU del usuario, trabajo que no debe salir de casa | PC de Alberto, opt-in | Fase 4 |
+| Carril      | Para qué                                              | Dónde corre                     | Cuándo llega |
+| ----------- | ----------------------------------------------------- | ------------------------------- | ------------ |
+| `inline`    | Pasos cortos: fetch, extraer, clasificar, llamada LLM | Vercel Function (Fluid Compute) | Fase 1       |
+| `container` | Renders, transcripción, ffmpeg largo                  | Contenedor bajo demanda         | Fase 3       |
+| `local`     | GPU del usuario, trabajo que no debe salir de casa    | PC de Alberto, opt-in           | Fase 4       |
 
 El carril se elige por metadatos del paso (`estimated_duration`, `needs_gpu`, `data_residency`), no por código repartido. Las fases 1 y 2 **solo** necesitan `inline`: investigar es hacer peticiones y pensar, y eso cabe de sobra en el presupuesto de una función.
 
@@ -149,7 +149,7 @@ Detalle completo en [SECURITY.md](SECURITY.md).
 
 Cuatro mecanismos encadenados, del más barato al más caro:
 
-1. **Orquestación determinista.** El 90% del pipeline es fijo. Un DAG en datos lo ejecuta sin gastar un token. El LLM se usa donde hay *juicio*, no para decidir qué paso va después. [ADR-0003](ADR/0003-orquestacion-determinista.md)
+1. **Orquestación determinista.** El 90% del pipeline es fijo. Un DAG en datos lo ejecuta sin gastar un token. El LLM se usa donde hay _juicio_, no para decidir qué paso va después. [ADR-0003](ADR/0003-orquestacion-determinista.md)
 2. **Planificador adaptativo.** "Cada 10 minutos" no significa ejecutar todo cada 10 minutos. Cada fuente lleva su cadencia, su ETag/fingerprint y **backoff por rendimiento**: si N sondeos seguidos no traen nada nuevo, el intervalo se duplica hasta un techo; en cuanto hay hallazgo, se resetea. Una fuente muerta se apaga sola. [ADR-0007](ADR/0007-planificador-adaptativo.md)
 3. **Router de modelos.** Clasificar, deduplicar y etiquetar va a Haiku. Analizar y guionizar, a Sonnet. Estrategia y síntesis de aprendizaje, a Opus. Por proyecto, con override manual. [ADR-0010](ADR/0010-router-de-modelos.md)
 4. **Libro de costes con freno.** Cada llamada escribe en `cost_ledger` con proyecto, run, paso, agente, proveedor y modelo. El `BudgetGuard` se consulta **antes** de encolar y **antes** de llamar. Al 80% avisa, al 90% pausa lo no prioritario, al 100% para todo menos el carril crítico.
@@ -166,7 +166,7 @@ Cada dato que entra se clasifica, no se acumula:
 - **Contradicciones**: las afirmaciones se descomponen en `(sujeto, predicado, objeto)`. Si entra una que choca con otra vigente, se crea un registro de contradicción en lugar de sobrescribir en silencio.
 - **Deduplicación**: hash de contenido + similitud vectorial. Lo repetido sube el contador de evidencia; no crea ruido.
 
-Esto es lo que permite responder de verdad a *"¿qué encontraste sobre vacas en las últimas 10 horas?"* con citas, y no con una alucinación bien redactada.
+Esto es lo que permite responder de verdad a _"¿qué encontraste sobre vacas en las últimas 10 horas?"_ con citas, y no con una alucinación bien redactada.
 
 ## 10. Publicar: lo único verdaderamente irreversible
 
@@ -177,14 +177,14 @@ Esto es lo que permite responder de verdad a *"¿qué encontraste sobre vacas en
 
 ## 11. Representación intermedia de vídeo (EDL)
 
-El Video Agent **no llama a ffmpeg**. Produce un *timeline* declarativo en JSON — cortes, subtítulos, B-roll, overlays, música — y un compilador determinista lo traduce a ffmpeg.
+El Video Agent **no llama a ffmpeg**. Produce un _timeline_ declarativo en JSON — cortes, subtítulos, B-roll, overlays, música — y un compilador determinista lo traduce a ffmpeg.
 
 Por qué importa, en concreto:
 
 - Un timeline → **muchos formatos** (9:16, 1:1, 16:9) sin volver a pensar.
 - Cambiar un subtítulo **no vuelve a gastar LLM**: se recompila.
 - Un render que falla al 80% **reanuda por segmentos**, no desde cero.
-- El timeline es revisable y editable por ti *antes* de gastar minutos de CPU.
+- El timeline es revisable y editable por ti _antes_ de gastar minutos de CPU.
 
 [ADR-0006](ADR/0006-edl-intermedia.md)
 
@@ -192,20 +192,20 @@ Por qué importa, en concreto:
 
 Doce puntos donde me he apartado de lo que pedías o he añadido algo que faltaba:
 
-| # | Cambio | Motivo |
-|---|---|---|
-| 1 | Carpeta hermana, no subcarpeta de DinerControl | Sus `workspaces: ["apps/*","packages/*"]` absorberían el proyecto. [ADR-0001](ADR/0001-aislamiento-dinercontrol.md) |
-| 2 | Orquestador determinista, LLM solo en las hojas | Un orquestador-LLM es caro, lento y no reproducible |
-| 3 | EDL como capa intermedia de vídeo | Multiformato gratis, reanudación real, iteración sin LLM |
-| 4 | Planificador adaptativo en vez de cron fijo | Tu §5 lo pedía en espíritu; esto lo hace medible |
-| 5 | **Defensa contra inyección de prompts** | **No estaba en tu documento y es crítico** |
-| 6 | Humano en el bucle para PUBLISH por defecto | Riesgo de baneo y de daño reputacional irreversible |
-| 7 | Presupuesto como entidad de primera clase | Sin freno, la autonomía se convierte en factura |
-| 8 | Adobe/Photoshop aplazado | Es oferta empresarial; sustituto viable con `sharp` + ffmpeg |
-| 9 | X (Twitter) reevaluado, no descartado | Su API de escritura tiene coste que puede no compensar |
-| 10 | Tipado de afirmaciones + contradicciones | Convierte "investigación" en algo consultable y auditable |
-| 11 | Monorepo propio con `packages/core` | El worker pesado de fase 3 reutiliza el dominio sin duplicarlo |
-| 12 | Autonomía como **rampa**, no como interruptor | Ver abajo |
+| #   | Cambio                                          | Motivo                                                                                                              |
+| --- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 1   | Carpeta hermana, no subcarpeta de DinerControl  | Sus `workspaces: ["apps/*","packages/*"]` absorberían el proyecto. [ADR-0001](ADR/0001-aislamiento-dinercontrol.md) |
+| 2   | Orquestador determinista, LLM solo en las hojas | Un orquestador-LLM es caro, lento y no reproducible                                                                 |
+| 3   | EDL como capa intermedia de vídeo               | Multiformato gratis, reanudación real, iteración sin LLM                                                            |
+| 4   | Planificador adaptativo en vez de cron fijo     | Tu §5 lo pedía en espíritu; esto lo hace medible                                                                    |
+| 5   | **Defensa contra inyección de prompts**         | **No estaba en tu documento y es crítico**                                                                          |
+| 6   | Humano en el bucle para PUBLISH por defecto     | Riesgo de baneo y de daño reputacional irreversible                                                                 |
+| 7   | Presupuesto como entidad de primera clase       | Sin freno, la autonomía se convierte en factura                                                                     |
+| 8   | Adobe/Photoshop aplazado                        | Es oferta empresarial; sustituto viable con `sharp` + ffmpeg                                                        |
+| 9   | X (Twitter) reevaluado, no descartado           | Su API de escritura tiene coste que puede no compensar                                                              |
+| 10  | Tipado de afirmaciones + contradicciones        | Convierte "investigación" en algo consultable y auditable                                                           |
+| 11  | Monorepo propio con `packages/core`             | El worker pesado de fase 3 reutiliza el dominio sin duplicarlo                                                      |
+| 12  | Autonomía como **rampa**, no como interruptor   | Ver abajo                                                                                                           |
 
 **La rampa de confianza** — la adición de la que estoy más convencido. `AUTONOMÍA` no es `SUPERVISADA | COMPLETA`. Es un nivel por proyecto **y por tipo de acción**:
 
@@ -220,15 +220,15 @@ Una acción sube de nivel cuando acumula K aprobaciones consecutivas sin correcc
 
 ## 13. Documentos hermanos
 
-| Documento | Contenido |
-|---|---|
-| [DATA_MODEL.md](DATA_MODEL.md) | Esquema completo, DDL, RLS |
-| [AGENTS.md](AGENTS.md) | Contrato de agente, los 12 agentes, router de modelos |
-| [WORKFLOW_ENGINE.md](WORKFLOW_ENGINE.md) | Máquina de estados, reintentos, reanudación, DAGs |
-| [SECURITY.md](SECURITY.md) | Aislamiento, secretos, políticas, inyección de prompts |
-| [CLOUD.md](CLOUD.md) | Infraestructura, despliegue, convivencia con DinerControl |
-| [INTEGRATIONS.md](INTEGRATIONS.md) | Cada integración externa, con lo que hay que verificar |
-| [ROADMAP.md](ROADMAP.md) | 8 fases con criterios de aceptación |
-| [COSTS.md](COSTS.md) | Estimación mensual y palancas de ahorro |
-| [RISKS.md](RISKS.md) | Riesgos ordenados por daño esperado |
-| [ADR/](ADR/) | Decisiones arquitectónicas, una por archivo |
+| Documento                                | Contenido                                                 |
+| ---------------------------------------- | --------------------------------------------------------- |
+| [DATA_MODEL.md](DATA_MODEL.md)           | Esquema completo, DDL, RLS                                |
+| [AGENTS.md](AGENTS.md)                   | Contrato de agente, los 12 agentes, router de modelos     |
+| [WORKFLOW_ENGINE.md](WORKFLOW_ENGINE.md) | Máquina de estados, reintentos, reanudación, DAGs         |
+| [SECURITY.md](SECURITY.md)               | Aislamiento, secretos, políticas, inyección de prompts    |
+| [CLOUD.md](CLOUD.md)                     | Infraestructura, despliegue, convivencia con DinerControl |
+| [INTEGRATIONS.md](INTEGRATIONS.md)       | Cada integración externa, con lo que hay que verificar    |
+| [ROADMAP.md](ROADMAP.md)                 | 8 fases con criterios de aceptación                       |
+| [COSTS.md](COSTS.md)                     | Estimación mensual y palancas de ahorro                   |
+| [RISKS.md](RISKS.md)                     | Riesgos ordenados por daño esperado                       |
+| [ADR/](ADR/)                             | Decisiones arquitectónicas, una por archivo               |

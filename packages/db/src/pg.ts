@@ -1,6 +1,6 @@
 import type { ProjectId } from '@contentos/core'
 import pg from 'pg'
-import { applyScope, wrapSql, type Db, type Sql } from './client.js'
+import { applyScope, wrapSql, type Db, type Sql } from './client'
 
 /**
  * Cliente para Postgres real (local o Supabase).

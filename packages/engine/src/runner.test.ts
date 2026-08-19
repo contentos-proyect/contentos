@@ -8,11 +8,11 @@ import {
   type RunId,
 } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
-import { HandlerRegistry } from './registry.js'
-import { createRun, resumeApprovedStep, type EngineDeps } from './runner.js'
-import { tick } from './tick.js'
-import { registerWorkflow } from './workflows.js'
-import { upsertSchedule } from './scheduler.js'
+import { HandlerRegistry } from './registry'
+import { createRun, resumeApprovedStep, type EngineDeps } from './runner'
+import { tick } from './tick'
+import { registerWorkflow } from './workflows'
+import { upsertSchedule } from './scheduler'
 
 let h: TestHarness
 let A: ProjectId
@@ -128,7 +128,9 @@ describe('ejecución completa', () => {
     })
     await drain(deps())
     expect((await statusOf(runId!)).status).toBe('succeeded')
-    expect((await stepStatuses(runId!)).map((s) => s.status)).toEqual(['dos', 'uno'].map(() => 'succeeded'))
+    expect((await stepStatuses(runId!)).map((s) => s.status)).toEqual(
+      ['dos', 'uno'].map(() => 'succeeded'),
+    )
   })
 
   /**
@@ -188,7 +190,11 @@ describe('ejecución completa', () => {
         { key: 'destino', uses: 'demo.sum', needs: ['origen'] },
       ],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
     const destino = (await stepStatuses(runId!)).find((s) => s.step_key === 'destino')
     expect((destino?.output as { total: number }).total).toBe(7)
@@ -206,11 +212,17 @@ describe('fallos', () => {
         { key: 'independiente', uses: 'demo.n' },
       ],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
 
     expect((await statusOf(runId!)).status).toBe('failed')
-    const steps = Object.fromEntries((await stepStatuses(runId!)).map((s) => [s.step_key, s.status]))
+    const steps = Object.fromEntries(
+      (await stepStatuses(runId!)).map((s) => [s.step_key, s.status]),
+    )
     expect(steps['rompe']).toBe('failed')
     expect(steps['despues']).toBe('skipped')
     // La rama sana termina igual: un fallo no cancela lo que no dependía de él.
@@ -224,11 +236,17 @@ describe('fallos', () => {
       version: 1,
       steps: [{ key: 'flaky', uses: 'demo.flaky', retries: 3 }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
 
     // El backoff aplaza los reintentos: los adelantamos para no dormir en la prueba.
     for (let i = 0; i < 6; i++) {
-      await h.db.withSystem((sql) => sql.query(`update jobs set run_after = now() where state = 'ready'`))
+      await h.db.withSystem((sql) =>
+        sql.query(`update jobs set run_after = now() where state = 'ready'`),
+      )
       await tick(deps(), { batch: 5 })
     }
     expect((await statusOf(runId!)).status).toBe('succeeded')
@@ -243,7 +261,11 @@ describe('fallos', () => {
       version: 1,
       steps: [{ key: 'lento', uses: 'demo.slow', timeoutS: 1, retries: 0 }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
     // Con timeout de 1s y trabajo de 200ms, debe terminar bien.
     expect((await statusOf(runId!)).status).toBe('succeeded')
@@ -274,7 +296,11 @@ describe('reanudación', () => {
       ],
     })
     const d: EngineDeps = { db: h.db, registry, worker: 'test' }
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(d)
     expect(ejecuciones).toBe(1)
 
@@ -314,7 +340,11 @@ describe('política', () => {
       version: 1,
       steps: [{ key: 'publicar', uses: 'demo.publish' }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
 
     const steps = await stepStatuses(runId!)
@@ -334,7 +364,11 @@ describe('política', () => {
       version: 1,
       steps: [{ key: 'publicar', uses: 'demo.publish' }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
 
     const approval = await h.db.withProject(A, (sql) =>
@@ -352,19 +386,29 @@ describe('política', () => {
   })
 
   it('con autonomía nivel 2, PUBLISH pasa sin preguntar', async () => {
-    const policy: AutonomyPolicy = { ...DEFAULT_POLICY, levels: { PUBLISH: { level: 2, streak: 0 } } }
+    const policy: AutonomyPolicy = {
+      ...DEFAULT_POLICY,
+      levels: { PUBLISH: { level: 2, streak: 0 } },
+    }
     const spec = parseWorkflowSpec({
       key: 'publica3',
       version: 1,
       steps: [{ key: 'publicar', uses: 'demo.publish' }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps(policy))
     expect((await statusOf(runId!)).status).toBe('succeeded')
   })
 
   it('si el run nace de contenido no confiable, PUBLISH para aunque el nivel sea 3', async () => {
-    const policy: AutonomyPolicy = { ...DEFAULT_POLICY, levels: { PUBLISH: { level: 3, streak: 0 } } }
+    const policy: AutonomyPolicy = {
+      ...DEFAULT_POLICY,
+      levels: { PUBLISH: { level: 3, streak: 0 } },
+    }
     const spec = parseWorkflowSpec({
       key: 'publica4',
       version: 1,
@@ -390,7 +434,11 @@ describe('cancelación', () => {
         { key: 'b', uses: 'demo.n', needs: ['a'] },
       ],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await h.db.withProject(A, (sql) =>
       sql.query('update runs set cancel_requested = true where id = $1', [runId]),
     )
@@ -406,7 +454,11 @@ describe('observabilidad', () => {
       version: 1,
       steps: [{ key: 'emite', uses: 'demo.emite' }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
 
     const eventos = await h.db.withProject(A, (sql) =>
@@ -415,9 +467,10 @@ describe('observabilidad', () => {
     expect(eventos.map((e) => e.kind)).toContain('demo.evento')
 
     const coste = await h.db.withProject(A, (sql) =>
-      sql.query<{ provider: string; free: boolean }>('select provider, free from cost_ledger where run_id = $1', [
-        runId,
-      ]),
+      sql.query<{ provider: string; free: boolean }>(
+        'select provider, free from cost_ledger where run_id = $1',
+        [runId],
+      ),
     )
     expect(coste[0]?.provider).toBe('fake')
     expect(coste[0]?.free).toBe(true)
@@ -430,7 +483,11 @@ describe('observabilidad', () => {
       version: 1,
       steps: [{ key: 'rompe', uses: 'demo.boom', retries: 0 }],
     })
-    const runId = await createRun(h.db, { projectId: A, spec, trigger: { type: 'manual', detail: {} } })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
     await drain(deps())
 
     const culpable = await h.db.withProject(A, (sql) =>
@@ -467,7 +524,9 @@ describe('programación', () => {
     expect(report.runsCreated).toBe(1)
 
     const s = await h.db.withProject(A, (sql) =>
-      sql.one<{ next_run_at: string }>('select next_run_at from schedules where key = $1', ['cada-hora']),
+      sql.one<{ next_run_at: string }>('select next_run_at from schedules where key = $1', [
+        'cada-hora',
+      ]),
     )
     expect(new Date(s.next_run_at).getTime()).toBeGreaterThan(Date.now())
 

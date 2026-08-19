@@ -1,6 +1,6 @@
 # ContentOS — Costes
 
-> ⚠️ Todos los precios son **estimaciones a partir de mi conocimiento hasta mayo de 2026** y deben verificarse. Sirven para dimensionar y comparar alternativas, **no para presupuestar**. Lo que sí es fiable es la *estructura* del coste: qué partidas dominan y qué palancas las mueven.
+> ⚠️ Todos los precios son **estimaciones a partir de mi conocimiento hasta mayo de 2026** y deben verificarse. Sirven para dimensionar y comparar alternativas, **no para presupuestar**. Lo que sí es fiable es la _estructura_ del coste: qué partidas dominan y qué palancas las mueven.
 
 ---
 
@@ -12,30 +12,30 @@ Con 3 proyectos activos y uso moderado, la infraestructura ronda los 20–45 $/m
 
 ## 2. Infraestructura fija
 
-| Partida | Estimación | Nota |
-|---|---|---|
-| Vercel | 0–20 $/mes | Si ya pagas Pro por DinerControl, ContentOS es **otro proyecto de la misma cuenta**: 0 $ extra |
-| Supabase | 0–25 $/mes | Empezar en gratuito; subir a Pro cuando haga falta PITR o más conexiones |
-| Cloudflare R2 | ~0,015 $/GB/mes | **Sin coste de egreso** — es el motivo de elegirlo |
-| Sentry | 0 $ | El plan gratuito sobra para un proyecto personal |
-| GitHub | 0 $ | Repositorios privados incluidos |
-| Dominio | ya lo tienes | Subdominio, sin coste añadido |
-| **Total** | **~20–45 $/mes** | Con 100 GB de vídeo almacenado |
+| Partida       | Estimación       | Nota                                                                                           |
+| ------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
+| Vercel        | 0–20 $/mes       | Si ya pagas Pro por DinerControl, ContentOS es **otro proyecto de la misma cuenta**: 0 $ extra |
+| Supabase      | 0–25 $/mes       | Empezar en gratuito; subir a Pro cuando haga falta PITR o más conexiones                       |
+| Cloudflare R2 | ~0,015 $/GB/mes  | **Sin coste de egreso** — es el motivo de elegirlo                                             |
+| Sentry        | 0 $              | El plan gratuito sobra para un proyecto personal                                               |
+| GitHub        | 0 $              | Repositorios privados incluidos                                                                |
+| Dominio       | ya lo tienes     | Subdominio, sin coste añadido                                                                  |
+| **Total**     | **~20–45 $/mes** | Con 100 GB de vídeo almacenado                                                                 |
 
 ## 3. Coste por proyecto de investigación
 
-El escenario de tu §4: un proyecto tipo *VACAS* con investigación autónoma continua.
+El escenario de tu §4: un proyecto tipo _VACAS_ con investigación autónoma continua.
 
 **Supuestos** (cámbialos y cambia todo): 20 fuentes; planificador adaptativo activo; ~80 sondeos/día de los que ~24 traen contenido nuevo; extracción por lotes con Haiku; evaluación con Sonnet solo de lo que pasa el filtro; síntesis profunda con Opus una vez al día.
 
-| Etapa | Modelo | Volumen diario | Coste/día aprox. |
-|---|---|---|---|
-| Sondeo y filtros previos | *ninguno* | 80 sondeos | **0,00 $** |
-| Extracción por lotes | Haiku | ~72k in / 12k out | ~0,13 $ |
-| Evaluación y tipado | Sonnet | ~40k in / 10k out | ~0,27 $ |
-| Síntesis diaria | Opus | ~30k in / 5k out | ~0,80 $ |
-| Embeddings | — | ~24 docs | ~0,01 $ |
-| **Total** | | | **~1,20 $/día ≈ 36 $/mes** |
+| Etapa                    | Modelo    | Volumen diario    | Coste/día aprox.           |
+| ------------------------ | --------- | ----------------- | -------------------------- |
+| Sondeo y filtros previos | _ninguno_ | 80 sondeos        | **0,00 $**                 |
+| Extracción por lotes     | Haiku     | ~72k in / 12k out | ~0,13 $                    |
+| Evaluación y tipado      | Sonnet    | ~40k in / 10k out | ~0,27 $                    |
+| Síntesis diaria          | Opus      | ~30k in / 5k out  | ~0,80 $                    |
+| Embeddings               | —         | ~24 docs          | ~0,01 $                    |
+| **Total**                |           |                   | **~1,20 $/día ≈ 36 $/mes** |
 
 **Lo importante de esta tabla es la primera fila.** El 70% de los sondeos termina en un `304 Not Modified` o en un hash ya visto, y cuesta exactamente cero. Sin el planificador adaptativo, esos 80 sondeos diarios pasarían por el LLM y esta tabla se multiplicaría por tres o cuatro.
 
@@ -45,29 +45,29 @@ El escenario de tu §4: un proyecto tipo *VACAS* con investigación autónoma co
 
 Vídeo de 15 minutos, publicado en 3 formatos:
 
-| Etapa | Estimación |
-|---|---|
-| Transcripción (15 min de audio) | ~0,08 $ |
-| Análisis + FactCheck (Sonnet) | ~0,20 $ |
-| Planificación de edición → EDL (Sonnet) | ~0,15 $ |
-| Render ×3 formatos (CPU en contenedor) | ~0,05 $ |
-| Textos sociales ×5 plataformas (Sonnet) | ~0,10 $ |
-| Almacenamiento (original + renders) | ~0,02 $/mes |
-| **Total** | **~0,60 $ por vídeo** |
+| Etapa                                   | Estimación            |
+| --------------------------------------- | --------------------- |
+| Transcripción (15 min de audio)         | ~0,08 $               |
+| Análisis + FactCheck (Sonnet)           | ~0,20 $               |
+| Planificación de edición → EDL (Sonnet) | ~0,15 $               |
+| Render ×3 formatos (CPU en contenedor)  | ~0,05 $               |
+| Textos sociales ×5 plataformas (Sonnet) | ~0,10 $               |
+| Almacenamiento (original + renders)     | ~0,02 $/mes           |
+| **Total**                               | **~0,60 $ por vídeo** |
 
 Es sorprendentemente barato, y la explicación es el EDL: **los tres formatos no cuestan tres veces**, porque el pensamiento ocurre una sola vez y solo se recompila. Sin EDL, esa línea de 0,15 $ se triplicaría y además habría que revalidar tres salidas distintas.
 
 ## 5. Escenarios mensuales
 
-| Escenario | Proyectos | Vídeos/mes | IA | Infra | **Total** |
-|---|---|---|---|---|---|
-| **Conservador** | 2, síntesis días alternos | 8 | ~25 $ | ~20 $ | **~45 $** |
-| **Típico** | 4 activos | 30 | ~110 $ | ~35 $ | **~145 $** |
-| **Intensivo** | 8, síntesis diaria con Opus | 100 | ~350 $ | ~60 $ | **~410 $** |
+| Escenario       | Proyectos                   | Vídeos/mes | IA     | Infra | **Total**  |
+| --------------- | --------------------------- | ---------- | ------ | ----- | ---------- |
+| **Conservador** | 2, síntesis días alternos   | 8          | ~25 $  | ~20 $ | **~45 $**  |
+| **Típico**      | 4 activos                   | 30         | ~110 $ | ~35 $ | **~145 $** |
+| **Intensivo**   | 8, síntesis diaria con Opus | 100        | ~350 $ | ~60 $ | **~410 $** |
 
 ## 6. Las palancas, por rentabilidad
 
-1. **Filtros previos sin LLM** — ETag, hash, similitud vectorial. *Ya está en el diseño; es el ahorro grande.*
+1. **Filtros previos sin LLM** — ETag, hash, similitud vectorial. _Ya está en el diseño; es el ahorro grande._
 2. **Nivel de modelo por tarea** — clasificar con Opus es tirar dinero por definición.
 3. **Frecuencia de síntesis profunda** — la partida más cara y la más fácil de bajar.
 4. **Caché de prompts** — el bloque de identidad del proyecto se repite en cada llamada; cachearlo recorta la entrada de forma notable.
@@ -80,12 +80,12 @@ Es sorprendentemente barato, y la explicación es el EDL: **los tres formatos no
 
 ```jsonc
 {
-  "limit_cents": 5000,             // 50 $/mes
+  "limit_cents": 5000, // 50 $/mes
   "thresholds": {
-    "80":  { "action": "notify" },
-    "90":  { "action": "pause_priority_gte", "value": 5 },
-    "100": { "action": "pause_priority_gte", "value": 3 }
-  }
+    "80": { "action": "notify" },
+    "90": { "action": "pause_priority_gte", "value": 5 },
+    "100": { "action": "pause_priority_gte", "value": 3 },
+  },
 }
 ```
 

@@ -16,7 +16,7 @@ La recomendación habitual es no construir un motor de ejecución durable, sino 
 
 Tres razones concretas:
 
-**1. La reanudación sale gratis.** Ya necesitamos persistir la salida de cada paso — para observabilidad, para contabilizar coste y para responder *"¿por qué no se publicó este vídeo?"*. Con las salidas guardadas, reanudar es *"saltar los pasos ya completados"*. Eso es exactamente la memoización que hacen los motores comerciales. **La funcionalidad más difícil ya estaba pagada.**
+**1. La reanudación sale gratis.** Ya necesitamos persistir la salida de cada paso — para observabilidad, para contabilizar coste y para responder _"¿por qué no se publicó este vídeo?"_. Con las salidas guardadas, reanudar es _"saltar los pasos ya completados"_. Eso es exactamente la memoización que hacen los motores comerciales. **La funcionalidad más difícil ya estaba pagada.**
 
 **2. Encolado transaccional.** Con `pgmq`, encolar el job y escribir el estado del paso ocurren **en el mismo commit**. Con una cola externa hay dos sistemas que pueden desincronizarse: el job encolado pero la fila sin escribir, o al revés. Ese desajuste es el origen de la mayoría de bugs fantasma en sistemas así, y son bugs muy caros de diagnosticar.
 
@@ -41,10 +41,12 @@ Si alguna vez hace falta algo de la segunda lista, es la señal para implementar
 ## Consecuencias
 
 **A favor**
+
 - Cero dependencias nuevas y cero coste adicional.
 - Sin estado dividido entre dos sistemas.
 - Control total sobre prioridades y equidad entre proyectos.
 
 **En contra**
+
 - Es código nuestro que hay que probar bien: leases, reaper e idempotencia tienen aristas.
-- Los casos límite de un motor comercial llevan años de pulido que nosotros no tenemos. *Mitigado* manteniendo el alcance pequeño y el puerto abierto.
+- Los casos límite de un motor comercial llevan años de pulido que nosotros no tenemos. _Mitigado_ manteniendo el alcance pequeño y el puerto abierto.

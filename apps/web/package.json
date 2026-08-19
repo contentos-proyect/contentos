@@ -1,0 +1,26 @@
+{
+  "name": "@contentos/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3100",
+    "build": "next build",
+    "start": "next start --port 3100",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint app lib"
+  },
+  "dependencies": {
+    "@contentos/agents": "*",
+    "@contentos/core": "*",
+    "@contentos/db": "*",
+    "@contentos/engine": "*",
+    "next": "16.3.1",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ProjectScope } from './scope.js'
-import { createProjectScope } from './internal.js'
-import { asProjectId } from './ids.js'
+import { ProjectScope } from './scope'
+import { createProjectScope } from './internal'
+import { asProjectId } from './ids'
 
 const P = asProjectId('11111111-1111-1111-1111-111111111111')
 
@@ -16,9 +16,9 @@ describe('ProjectScope', () => {
   it('no se puede construir sin la guarda del motor', () => {
     // Un `as any` tampoco sirve: la comprobación es en tiempo de ejecución.
     const fakeGuard = Symbol('impostor') as never
-    expect(() => new ProjectScope(fakeGuard, { projectId: P, capabilities: [], actor: 'x' })).toThrow(
-      /Solo el motor/,
-    )
+    expect(
+      () => new ProjectScope(fakeGuard, { projectId: P, capabilities: [], actor: 'x' }),
+    ).toThrow(/Solo el motor/)
   })
 
   it('el motor sí lo construye', () => {

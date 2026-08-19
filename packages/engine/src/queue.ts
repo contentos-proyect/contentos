@@ -1,7 +1,7 @@
 import { asJobId, asProjectId, type JobId, type JsonObject, type ProjectId } from '@contentos/core'
 import type { ContentOsError } from '@contentos/core'
 import type { Db, Sql } from '@contentos/db'
-import { nextAttemptAt } from './backoff.js'
+import { nextAttemptAt } from './backoff'
 
 export interface EnqueueOptions {
   projectId: ProjectId

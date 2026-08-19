@@ -1,13 +1,13 @@
-import { acquireLock, heartbeat, releaseLock } from './locks.js'
-import { claim, reapExpiredJobs, type LeasedJob } from './queue.js'
+import { acquireLock, heartbeat, releaseLock } from './locks'
+import { claim, reapExpiredJobs, type LeasedJob } from './queue'
 import {
   expireApprovals,
   processCancellations,
   reapExpiredSteps,
   repairStalledRuns,
-} from './reaper.js'
-import { processJob, type EngineDeps } from './runner.js'
-import { runDueSchedules } from './scheduler.js'
+} from './reaper'
+import { processJob, type EngineDeps } from './runner'
+import { runDueSchedules } from './scheduler'
 
 export interface TickOptions {
   worker?: string

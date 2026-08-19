@@ -68,7 +68,8 @@ await check('2+3+4. RLS + FORCE + SET LOCAL + fallo cerrado', async () => {
   await db.exec('begin; set local role app_worker;')
   const sinScope = await db.query('select count(*)::int as n from items')
   await db.exec('rollback;')
-  if (sinScope.rows[0].n !== 0) throw new Error(`sin scope devolvio ${sinScope.rows[0].n} filas, esperaba 0`)
+  if (sinScope.rows[0].n !== 0)
+    throw new Error(`sin scope devolvio ${sinScope.rows[0].n} filas, esperaba 0`)
 
   // Con scope de A → solo ve A
   await db.exec(`begin; set local role app_worker; set local app.project_id = '${A}';`)
