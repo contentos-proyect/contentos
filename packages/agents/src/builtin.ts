@@ -6,6 +6,7 @@ import {
   researchDistill,
   type ResearchDeps,
 } from './research/handlers'
+import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
 
 /**
  * Handlers integrados.
@@ -69,7 +70,7 @@ export const systemPrune: StepHandler = async (ctx) => {
   return borrados
 }
 
-export function createRegistry(research?: ResearchDeps): HandlerRegistry {
+export function createRegistry(research?: ResearchDeps, video?: VideoDeps): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
       handler: systemHeartbeat,
@@ -93,6 +94,18 @@ export function createRegistry(research?: ResearchDeps): HandlerRegistry {
       .register('research.enrich', {
         handler: createResearchEnrich(research),
         description: 'Clasifica los hallazgos con un modelo, si hay alguno',
+      })
+  }
+
+  if (video) {
+    registry
+      .register('video.plan_digest', {
+        handler: createVideoPlanDigest(),
+        description: 'Convierte los hallazgos recientes en un timeline',
+      })
+      .register('video.render', {
+        handler: createVideoRender(video),
+        description: 'Renderiza un timeline a todos sus formatos',
       })
   }
 
@@ -146,4 +159,40 @@ export const RESEARCH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
-export const BUILTIN_WORKFLOWS = [MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW]
+/**
+ * Resumen en vídeo de lo investigado.
+ *
+ * Cierra el bucle de la fase 2: lo que el agente encontró mientras nadie
+ * miraba se convierte en una pieza publicable. El paso de planificación no
+ * gasta ni un token — es una plantilla aplicada a datos que ya están.
+ *
+ * El render va en el carril `local` a propósito: codificar vídeo dura minutos
+ * y no cabe en el presupuesto de una función serverless. Lo drena el worker de
+ * la máquina, que es donde hay CPU de verdad.
+ */
+export const VIDEO_DIGEST_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'video.digest',
+  version: 1,
+  description: 'Convierte los hallazgos recientes en un vídeo multiformato',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'plan',
+      uses: 'video.plan_digest',
+      priority: 5,
+      timeoutS: 60,
+      with: { hours: 24, maxItems: 5, formats: ['9:16'] },
+    },
+    {
+      key: 'render',
+      uses: 'video.render',
+      needs: ['plan'],
+      lane: 'local',
+      priority: 6,
+      timeoutS: 900,
+      retries: 1,
+    },
+  ],
+})
+
+export const BUILTIN_WORKFLOWS = [MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, VIDEO_DIGEST_WORKFLOW]

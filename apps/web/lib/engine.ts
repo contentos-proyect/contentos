@@ -1,18 +1,29 @@
 import 'server-only'
+import { join } from 'node:path'
 import { getDb } from '@contentos/db'
 import { consoleLogger, registerWorkflow, type EngineDeps } from '@contentos/engine'
 import { FetchAdapter, createRouter, type ModelRouter } from '@contentos/adapters'
 import { BUILTIN_WORKFLOWS, DbUsageStore, createRegistry } from '@contentos/agents'
+import {
+  FfmpegRenderer,
+  RemotionRenderer,
+  defaultRemotionPaths,
+  type VideoRenderer,
+} from '@contentos/video'
 
 /**
  * Cableado del proceso: se construye una vez y se reutiliza.
  *
- * El router de modelos se arma desde el entorno con prioridad de coste cero
- * (ADR-0014): si no hay ninguna clave gratuita configurada, el sistema arranca
- * igual y simplemente no enriquece. Investigar, deduplicar y guardar no
- * necesitan modelo.
+ * Todo lo caro va detrás de un puerto y se resuelve aquí. Si falta una pieza
+ * —una clave de modelo, un motor de vídeo— el sistema arranca igual y lo dice
+ * cuando toca, en vez de reventar al importar.
  */
-let cableado: Promise<{ deps: EngineDeps; router: ModelRouter; usage: DbUsageStore }> | null = null
+let cableado: Promise<{
+  deps: EngineDeps
+  router: ModelRouter
+  usage: DbUsageStore
+  renderers: VideoRenderer[]
+}> | null = null
 
 async function construir() {
   const db = await getDb()
@@ -27,7 +38,24 @@ async function construir() {
     timeoutMs: 20_000,
   })
 
-  const registry = createRegistry({ fetcher, router })
+  // Orden = preferencia. Remotion primero por capacidad; FFmpeg detrás como
+  // par sin ataduras de licencia (ADR-0018 y LICENSING.md). La elección real
+  // la hace `chooseRenderer` según lo que pida cada timeline.
+  const paths = await defaultRemotionPaths()
+  const renderers: VideoRenderer[] = [
+    new RemotionRenderer(paths),
+    new FfmpegRenderer({ publicDir: paths.publicDir }),
+  ]
+
+  const registry = createRegistry(
+    { fetcher, router },
+    {
+      renderers,
+      outDir: paths.outDir,
+      publicDir: paths.publicDir,
+      workDir: join(paths.outDir, 'tmp'),
+    },
+  )
 
   try {
     for (const wf of BUILTIN_WORKFLOWS) await registerWorkflow(db, wf)
@@ -47,7 +75,7 @@ async function construir() {
     logger,
     worker: process.env['WORKER_NAME'] ?? 'web',
   }
-  return { deps, router, usage }
+  return { deps, router, usage, renderers }
 }
 
 function cablear() {
@@ -72,6 +100,10 @@ export async function modelRouter(): Promise<ModelRouter> {
 
 export async function usageStore(): Promise<DbUsageStore> {
   return (await cablear())!.usage
+}
+
+export async function videoRenderers(): Promise<VideoRenderer[]> {
+  return (await cablear())!.renderers
 }
 
 export async function db() {

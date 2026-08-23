@@ -4,17 +4,16 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 
 > Las estimaciones de esfuerzo son relativas (S/M/L/XL), no fechas. No sé cuántas horas le vas a dedicar, y una fecha inventada solo sirve para incumplirla.
 
-
 ---
 
 ## Estado a 19 de agosto de 2026
 
-| Fase | Estado | Verificación |
-|---|---|---|
-| 0 · Cimientos | **completa** | 58 pruebas · canarios de aislamiento en CI |
-| 1 · Fundación | **completa** | 32 pruebas · panel y latido verificados en navegador |
-| 2 · Drive + Research | **investigación completa** · Drive pendiente | 75 pruebas · 60 hallazgos reales de un feed público |
-| 3–8 | pendientes | |
+| Fase                 | Estado                                       | Verificación                                         |
+| -------------------- | -------------------------------------------- | ---------------------------------------------------- |
+| 0 · Cimientos        | **completa**                                 | 58 pruebas · canarios de aislamiento en CI           |
+| 1 · Fundación        | **completa**                                 | 32 pruebas · panel y latido verificados en navegador |
+| 2 · Drive + Research | **investigación completa** · Drive pendiente | 75 pruebas · 60 hallazgos reales de un feed público  |
+| 3–8                  | pendientes                                   |                                                      |
 
 **165 pruebas en verde.** Lo verificado de punta a punta, no solo en pruebas:
 

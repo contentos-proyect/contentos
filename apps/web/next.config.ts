@@ -9,11 +9,22 @@ const config: NextConfig = {
     '@contentos/engine',
     '@contentos/agents',
     '@contentos/adapters',
+    '@contentos/video',
   ],
 
   // PGlite carga WASM: debe quedar fuera del bundle. En producción, con
   // DATABASE_URL puesta, ni siquiera se importa (el import es dinámico).
-  serverExternalPackages: ['@electric-sql/pglite', '@electric-sql/pglite-pgvector', 'pg'],
+  // Remotion arranca un navegador y FFmpeg es un binario: nada de eso debe
+  // entrar en el bundle. Se importan de forma dinámica y solo en el worker.
+  serverExternalPackages: [
+    '@electric-sql/pglite',
+    '@electric-sql/pglite-pgvector',
+    'pg',
+    'remotion',
+    '@remotion/bundler',
+    '@remotion/renderer',
+    'ffmpeg-static',
+  ],
 
   typescript: { ignoreBuildErrors: false },
 }

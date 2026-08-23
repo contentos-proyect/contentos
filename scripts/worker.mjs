@@ -8,8 +8,13 @@
 const URL_BASE = process.env.CONTENTOS_URL ?? 'http://127.0.0.1:3100'
 const INTERVALO = Number(process.env.TICK_INTERVAL_MS ?? 15_000)
 const SECRET = process.env.WORKER_SECRET
+// El carril 'local' es el del trabajo pesado (render de vídeo): solo lo drena
+// una máquina de verdad, nunca una función serverless.
+const LANES = process.env.WORKER_LANES ?? 'inline,local'
 
-console.log(`Worker en marcha → ${URL_BASE} cada ${INTERVALO / 1000}s. Ctrl+C para parar.`)
+console.log(
+  `Worker en marcha → ${URL_BASE} · carriles [${LANES}] · cada ${INTERVALO / 1000}s. Ctrl+C para parar.`,
+)
 
 let parando = false
 process.on('SIGINT', () => {
@@ -19,7 +24,7 @@ process.on('SIGINT', () => {
 
 while (!parando) {
   try {
-    const res = await fetch(`${URL_BASE}/api/worker/tick`, {
+    const res = await fetch(`${URL_BASE}/api/worker/tick?lanes=${LANES}&batch=3`, {
       method: 'POST',
       headers: SECRET ? { authorization: `Bearer ${SECRET}` } : {},
     })

@@ -272,6 +272,67 @@ describe('fallos', () => {
   })
 })
 
+describe('mensaje envenenado', () => {
+  /**
+   * Un paso que referencia un `uses` que este worker no registra.
+   *
+   * Antes tumbaba el latido entero: `registry.get` lanzaba fuera del try que
+   * gestiona errores de paso, la excepción subía hasta matar el tick y el
+   * trabajo se quedaba con su lease puesto. Con el límite de concurrencia por
+   * proyecto, eso bloqueaba TODO el proyecto hasta que vencía el lease — y
+   * volvía a tumbarlo en el siguiente intento.
+   */
+  it('un handler ausente hace fallar el paso, no el latido', async () => {
+    const spec = parseWorkflowSpec({
+      key: 'handler_fantasma',
+      version: 1,
+      steps: [{ key: 'fantasma', uses: 'no.existe', retries: 0 }],
+    })
+    const runId = await createRun(h.db, {
+      projectId: A,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
+
+    // El tick NO debe lanzar.
+    await expect(drain(deps())).resolves.toBeGreaterThan(0)
+
+    expect((await statusOf(runId!)).status).toBe('failed')
+    const paso = (await stepStatuses(runId!))[0]
+    expect(paso?.status).toBe('failed')
+  })
+
+  it('no deja el trabajo bloqueando la concurrencia del proyecto', async () => {
+    const roto = parseWorkflowSpec({
+      key: 'roto',
+      version: 1,
+      steps: [{ key: 'x', uses: 'no.existe.tampoco', retries: 0 }],
+    })
+    await createRun(h.db, { projectId: A, spec: roto, trigger: { type: 'manual', detail: {} } })
+    await drain(deps())
+
+    // Ningún trabajo debe quedar retenido con lease.
+    const enVuelo = await h.db.withSystem((sql) =>
+      sql.query(`select 1 from jobs where state = 'running' and lease_until > now()`),
+    )
+    expect(enVuelo).toEqual([])
+
+    // Y un run sano posterior sale adelante sin estorbo.
+    const sano = parseWorkflowSpec({
+      key: 'sano',
+      version: 1,
+      steps: [{ key: 'a', uses: 'demo.n' }],
+    })
+    const idSano = await createRun(h.db, {
+      projectId: A,
+      spec: sano,
+      trigger: { type: 'manual', detail: {} },
+    })
+    await drain(deps())
+    expect((await statusOf(idSano!)).status).toBe('succeeded')
+  })
+})
+
 describe('reanudación', () => {
   /**
    * La reanudación sale gratis porque cada paso persiste su salida: relanzar

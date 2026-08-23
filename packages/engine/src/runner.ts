@@ -301,7 +301,30 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   if ('stale' in prepared) return { kind: 'skipped', reason: 'el paso ya no estaba listo' }
 
   const { stepId, specStep, outputs, trigger, preAprobado } = prepared
-  const definition = registry.get(specStep.uses)
+
+  // Resolver el handler PUEDE fallar: un spec que referencia un `uses` que
+  // este worker no registra. Tiene que fallar como el paso, no como el tick.
+  //
+  // Sin este try, la excepción sube hasta matar el latido entero y el trabajo
+  // se queda con su lease puesto: un solo paso irresoluble bloquea el proyecto
+  // hasta que vence el lease, y vuelve a tumbarlo en el siguiente intento.
+  // Es el clásico mensaje envenenado.
+  let definition: ReturnType<HandlerRegistry['get']>
+  try {
+    definition = registry.get(specStep.uses)
+  } catch (err) {
+    const error = toStepError(err)
+    await db.withProject(job.projectId, async (sql) => {
+      await sql.query(
+        `update run_steps set status = 'failed', error = $2, lease_until = null, finished_at = now()
+          where id = $1`,
+        [stepId, JSON.stringify(error.toShape())],
+      )
+    })
+    await advanceRun(db, job.projectId, runId)
+    return { kind: 'failed', error }
+  }
+
   const capability = specStep.capability ?? definition.capability
 
   const scope = createProjectScope({

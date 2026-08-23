@@ -1,6 +1,6 @@
 # ADR-0006 · EDL como representación intermedia de vídeo
 
-**Estado:** Aceptada · 2026-08-19
+**Estado:** Aceptada · 2026-08-19 · Desarrollada por [ADR-0018](0018-motor-de-video.md)
 
 ## Contexto
 

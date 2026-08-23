@@ -17,7 +17,8 @@
     "@contentos/adapters": "*",
     "@contentos/core": "*",
     "@contentos/db": "*",
-    "@contentos/engine": "*"
+    "@contentos/engine": "*",
+    "@contentos/video": "*"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.5",
