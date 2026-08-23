@@ -79,7 +79,8 @@ await createRun(db, {
 console.log('\nEjecutando...')
 for (let i = 0; i < 30; i++) {
   const r = await tick(deps, { batch: 3, lanes: ['inline', 'local'], concurrencyPerProject: 2 })
-  if (r.processed > 0) console.log(`  ${r.processed} paso(s) · ${r.succeeded} ok · ${r.failed} fallo(s)`)
+  if (r.processed > 0)
+    console.log(`  ${r.processed} paso(s) · ${r.succeeded} ok · ${r.failed} fallo(s)`)
   if (r.processed === 0 && r.runsCreated === 0) break
 }
 

@@ -1,7 +1,6 @@
 # Retomar
 
-> Pausa iniciada el **19 de agosto de 2026**. Nada corriendo, nada a medias,
-> nada sin commitear.
+> Última sesión: **22 de agosto de 2026**. 296 pruebas en verde, todo commiteado.
 
 ## Arrancar otra vez
 
@@ -25,14 +24,15 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 
 ## Dónde se quedó
 
-| Fase                 | Estado                                       |
-| -------------------- | -------------------------------------------- |
-| 0 · Cimientos        | completa                                     |
-| 1 · Fundación        | completa                                     |
-| 2 · Drive + Research | investigación completa · **Drive pendiente** |
-| 3–8                  | sin empezar                                  |
+| Fase                 | Estado                                                          |
+| -------------------- | --------------------------------------------------------------- |
+| 0 · Cimientos        | completa                                                        |
+| 1 · Fundación        | completa                                                        |
+| 2 · Drive + Research | investigación y contradicciones completas · **Drive pendiente** |
+| 4 · Motor de vídeo   | **completo** (adelantado): Remotion + FFmpeg                    |
+| 3, 5–8               | sin empezar                                                     |
 
-**165 pruebas en verde** (`npm test`). Lint y formato limpios.
+**296 pruebas en verde** (`npm test`). Lint y formato limpios.
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
 autónoma activa y 60 hallazgos reales de un RSS público, y _Ropa infantil_,
@@ -44,11 +44,10 @@ vacío, que sirve de testigo del aislamiento.
    de notificación caducan en días y hay que renovarlos con un job programado,
    más un barrido diario de reconciliación por si se pierde un aviso. Confiar
    solo en push es cómo se pierden archivos sin enterarse.
-2. **Detección de contradicciones** — las tablas `claims` y `contradictions`
-   ya existen y están vacías. Falta descomponer los hallazgos en
-   (sujeto, predicado, objeto) y cruzarlos.
-3. **Fase 3 · Ingesta multimedia** — requiere instalar ffmpeg, que no está
-   en la máquina.
+2. ~~Detección de contradicciones~~ — **hecha**. Extracción numérica sin LLM y
+   aviso cuando dos fuentes dan cifras incompatibles.
+3. **Fase 3 · Ingesta multimedia** — transcripción con Whisper local. FFmpeg
+   ya está resuelto vía `ffmpeg-static`, no hace falta instalarlo a mano.
 
 ## Deuda apuntada, con fecha
 

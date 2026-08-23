@@ -294,6 +294,97 @@ describe('robustez', () => {
   })
 })
 
+describe('afirmaciones y contradicciones', () => {
+  /**
+   * El caso de la §29 del documento maestro que más daño hace: dos fuentes
+   * dando cifras incompatibles sobre lo mismo. Se detecta con expresiones
+   * regulares, sin gastar un token.
+   */
+  it('detecta dos cifras que no cuadran sobre el mismo tema', async () => {
+    await addSource(VACAS, URL_A, { label: 'Fuente A' })
+    await addSource(VACAS, URL_B, { label: 'Fuente B' })
+    fetcher.respuestas.set(URL_A, {
+      body: feed([
+        { title: 'Una vaca produce 1.400 litros de leche al año', link: 'https://a.es/1' },
+      ]),
+    })
+    fetcher.respuestas.set(URL_B, {
+      body: feed([
+        {
+          title: 'Un estudio eleva a 2.100 litros la leche anual por vaca',
+          link: 'https://b.es/1',
+        },
+      ]),
+    })
+
+    await ciclo(VACAS)
+
+    const contradicciones = await h.db.withProject(VACAS, (sql) =>
+      sql.query(`select 1 from contradictions where status = 'open'`),
+    )
+    expect(contradicciones.length).toBeGreaterThan(0)
+
+    const aviso = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ summary: string; severity: string }>(
+        `select summary, severity from events where kind = 'research.contradiction' limit 1`,
+      ),
+    )
+    expect(aviso?.severity).toBe('warn')
+    expect(aviso?.summary).toMatch(/1400|2100/)
+  })
+
+  /** NO se sobrescribe: ambas versiones siguen vigentes hasta que alguien decida. */
+  it('las dos afirmaciones enfrentadas siguen vigentes', async () => {
+    await addSource(VACAS, URL_A)
+    await addSource(VACAS, URL_B)
+    fetcher.respuestas.set(URL_A, {
+      body: feed([{ title: 'Una vaca produce 1.400 litros al año', link: 'https://a.es/1' }]),
+    })
+    fetcher.respuestas.set(URL_B, {
+      body: feed([{ title: 'Una vaca produce 2.100 litros al año', link: 'https://b.es/1' }]),
+    })
+
+    await ciclo(VACAS)
+
+    const vigentes = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ object: string }>(`select object from claims where valid_to is null`),
+    )
+    const litros = vigentes.filter((c) => c.object.endsWith('litro')).map((c) => c.object)
+    expect(litros).toContain('1400 litro')
+    expect(litros).toContain('2100 litro')
+  })
+
+  it('cifras compatibles no generan aviso', async () => {
+    await addSource(VACAS, URL_A)
+    fetcher.respuestas.set(URL_A, {
+      body: feed([
+        { title: 'Una vaca produce 1.400 litros al año', link: 'https://a.es/1' },
+        { title: 'Una vaca produce 1.450 litros al año', link: 'https://a.es/2' },
+      ]),
+    })
+
+    await ciclo(VACAS)
+
+    const contradicciones = await h.db.withProject(VACAS, (sql) =>
+      sql.query(`select 1 from contradictions`),
+    )
+    expect(contradicciones).toHaveLength(0)
+  })
+
+  it('el paso no gasta nada: no aparece coste de modelo', async () => {
+    await addSource(VACAS, URL_A)
+    fetcher.respuestas.set(URL_A, {
+      body: feed([{ title: 'Una vaca produce 1.400 litros al año', link: 'https://a.es/1' }]),
+    })
+    await ciclo(VACAS)
+
+    const coste = await h.db.withProject(VACAS, (sql) =>
+      sql.query(`select 1 from cost_ledger where category = 'llm'`),
+    )
+    expect(coste).toHaveLength(0)
+  })
+})
+
 describe('aislamiento de la investigación', () => {
   /** El requisito CRÍTICO: la investigación de una marca no toca a otra. */
   it('lo que encuentra Vacas no lo ve Real Madrid', async () => {

@@ -6,27 +6,28 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 
 ---
 
-## Estado a 19 de agosto de 2026
+## Estado a 22 de agosto de 2026
 
-| Fase                 | Estado                                       | Verificación                                         |
-| -------------------- | -------------------------------------------- | ---------------------------------------------------- |
-| 0 · Cimientos        | **completa**                                 | 58 pruebas · canarios de aislamiento en CI           |
-| 1 · Fundación        | **completa**                                 | 32 pruebas · panel y latido verificados en navegador |
-| 2 · Drive + Research | **investigación completa** · Drive pendiente | 75 pruebas · 60 hallazgos reales de un feed público  |
-| 3–8                  | pendientes                                   |                                                      |
+| Fase                     | Estado                          | Verificación                            |
+| ------------------------ | ------------------------------- | --------------------------------------- |
+| 0 · Cimientos            | **completa**                    | canarios de aislamiento en CI           |
+| 1 · Fundación            | **completa**                    | panel y latido verificados en navegador |
+| 2 · Drive + Research     | **casi completa** · falta Drive | 60 hallazgos reales · contradicciones   |
+| 4 · Edición (adelantada) | **motor completo**              | MP4 reales con Remotion y FFmpeg        |
+| 3, 5–8                   | pendientes                      |                                         |
 
-**165 pruebas en verde.** Lo verificado de punta a punta, no solo en pruebas:
+**296 pruebas en verde.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
-- El latido ejecuta workflows programados y sus pasos terminan solos.
-- Un proceso distinto del que creó una ejecución la termina.
-- Investigación real contra un RSS público: 60 hallazgos con fuente y fecha.
-- Búsqueda por texto sobre lo investigado, con ranking.
-- Aislamiento: dos proyectos en la misma base, cada uno ve solo lo suyo.
-- Todo ello **sin gastar un céntimo y sin Docker**.
+- El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
+- Investigación real contra un RSS público, con fuente y fecha.
+- Cifras incompatibles entre fuentes: se avisa y **no se sobrescribe** ninguna.
+- Los hallazgos se convierten en vídeo 9:16 y 1:1 desde un solo timeline.
+- Aislamiento entre proyectos en datos, investigación y vídeo.
+- Todo **sin gastar un céntimo y sin Docker**.
 
-Lo que falta de la fase 2: el adapter de Google Drive y la detección de
-contradicciones entre afirmaciones.
+El motor de vídeo (fase 4) se adelantó a petición. Lo que falta de la fase 2
+es el adapter de Google Drive, bloqueado en credenciales de Google.
 
 ---
 

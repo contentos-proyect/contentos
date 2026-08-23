@@ -6,6 +6,7 @@ import {
   researchDistill,
   type ResearchDeps,
 } from './research/handlers'
+import { researchClaims } from './research/claims-handler'
 import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
 
 /**
@@ -91,6 +92,10 @@ export function createRegistry(research?: ResearchDeps, video?: VideoDeps): Hand
         handler: researchDistill,
         description: 'Convierte documentos crudos en conocimiento, sin LLM',
       })
+      .register('research.claims', {
+        handler: researchClaims,
+        description: 'Extrae cifras y detecta contradicciones, sin gastar tokens',
+      })
       .register('research.enrich', {
         handler: createResearchEnrich(research),
         description: 'Clasifica los hallazgos con un modelo, si hay alguno',
@@ -127,14 +132,18 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 /**
  * Ciclo de investigación autónoma.
  *
- * Los tres pasos están separados a propósito: `fetch` hace red, `distill` no
- * gasta un token y `enrich` es el único que puede costar dinero. Si el tercero
- * falla o no hay proveedor, los dos primeros ya dejaron valor en la base.
+ * Los pasos están separados a propósito por lo que cuestan: `fetch` hace red,
+ * `distill` y `claims` no gastan un token, y `enrich` es el ÚNICO que puede
+ * costar dinero. Si el último falla o no hay proveedor, los anteriores ya
+ * dejaron valor utilizable en la base.
  */
 export const RESEARCH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'research.cycle',
-  version: 1,
-  description: 'Consulta fuentes, destila conocimiento y lo clasifica',
+  // v2: se añadió el paso de afirmaciones y contradicciones. Se sube la
+  // versión en vez de sobrescribir la 1: las ejecuciones en vuelo llevan su
+  // propia copia del grafo y no deben cambiar a mitad de camino.
+  version: 2,
+  description: 'Consulta fuentes, destila conocimiento, contrasta cifras y clasifica',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
@@ -147,9 +156,17 @@ export const RESEARCH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
     },
     { key: 'distill', uses: 'research.distill', needs: ['fetch'], priority: 5, timeoutS: 120 },
     {
+      key: 'claims',
+      uses: 'research.claims',
+      needs: ['distill'],
+      priority: 5,
+      timeoutS: 120,
+      with: { batchSize: 40 },
+    },
+    {
       key: 'enrich',
       uses: 'research.enrich',
-      needs: ['distill'],
+      needs: ['claims'],
       priority: 6,
       timeoutS: 180,
       retries: 1,

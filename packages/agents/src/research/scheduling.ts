@@ -138,6 +138,31 @@ export function titleContainment(a: string, b: string): number {
 export const UMBRAL_JACCARD = 0.6
 export const UMBRAL_SOLAPAMIENTO = 0.8
 
+/** Cifras que aparecen en un titular, normalizadas (1.400 y 1,400 son la misma). */
+export function cifrasDe(title: string): Set<string> {
+  const encontradas = title.match(/\d[\d.,]*/g) ?? []
+  return new Set(
+    encontradas
+      .map((n) => n.replace(/[.,](?=\d{3}\b)/g, '').replace(/[.,]$/, ''))
+      .filter((n) => n.length > 0),
+  )
+}
+
 export function sameStory(a: string, b: string): boolean {
+  // Si ambos titulares llevan cifras y NO son las mismas, no son la misma
+  // noticia por muy parecido que suene el resto.
+  //
+  // Sin esta comprobación, "produce 1.400 litros" y "produce 2.100 litros"
+  // se fusionaban como duplicados y una de las dos desaparecía en silencio —
+  // borrando precisamente la contradicción que el paso siguiente debe
+  // detectar. El texto alrededor de una cifra suele ser idéntico; lo que
+  // cambia, y lo que importa, es el número.
+  const ca = cifrasDe(a)
+  const cb = cifrasDe(b)
+  if (ca.size > 0 && cb.size > 0) {
+    const compartida = [...ca].some((n) => cb.has(n))
+    if (!compartida) return false
+  }
+
   return titleSimilarity(a, b) >= UMBRAL_JACCARD || titleContainment(a, b) >= UMBRAL_SOLAPAMIENTO
 }

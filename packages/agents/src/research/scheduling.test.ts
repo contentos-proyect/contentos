@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cifrasDe,
   maxBackoffLevel,
   planNextFetch,
   sameStory,
@@ -152,5 +153,34 @@ describe('deduplicación por titular', () => {
   it('ignora acentos y puntuación', () => {
     expect(titleSimilarity('Producción láctea récord', 'produccion lactea record')).toBe(1)
     expect(sameStory('Producción láctea récord', 'produccion lactea record')).toBe(true)
+  })
+
+  /**
+   * El fallo que esto evita es de los caros: dos titulares que solo se
+   * diferencian en la cifra son, por texto, casi idénticos. Fusionarlos borra
+   * en silencio una de las dos versiones — y con ella, la contradicción que el
+   * sistema debería avisar.
+   */
+  it('dos cifras distintas NO son la misma noticia, por parecido que suene', () => {
+    const a = 'Una vaca produce 1.400 litros de leche al año'
+    const b = 'Una vaca produce 2.100 litros de leche al año'
+    // Por texto son casi el mismo titular…
+    expect(titleSimilarity(a, b)).toBeGreaterThan(0.8)
+    // …pero la cifra manda.
+    expect(sameStory(a, b)).toBe(false)
+  })
+
+  it('la misma cifra escrita de otra forma sí fusiona', () => {
+    expect(cifrasDe('1.400 litros')).toEqual(cifrasDe('1,400 litros'))
+    expect(sameStory('Produce 1.400 litros de leche', 'Produce 1,400 litros de leche')).toBe(true)
+  })
+
+  it('si solo uno lleva cifra, decide el texto', () => {
+    expect(
+      sameStory(
+        'Las vacas producen más leche con música clásica',
+        'Las vacas producen 20% más leche con música clásica',
+      ),
+    ).toBe(true)
   })
 })
