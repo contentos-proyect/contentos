@@ -19,6 +19,7 @@
     "@contentos/db": "*",
     "@contentos/engine": "*",
     "@contentos/media": "*",
+    "@contentos/publish": "*",
     "@contentos/video": "*"
   },
   "devDependencies": {

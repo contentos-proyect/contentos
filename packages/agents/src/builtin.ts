@@ -21,6 +21,12 @@ import {
   createContentSocial,
   type ContentDeps,
 } from './content/handlers'
+import {
+  createPublishReconcile,
+  createPublishSend,
+  publishPlan,
+  type PublishDeps,
+} from './publish/handlers'
 
 /**
  * Handlers integrados.
@@ -96,6 +102,7 @@ export interface RegistryDeps {
   video?: VideoDeps
   media?: MediaDeps
   content?: ContentDeps
+  publish?: PublishDeps
 }
 
 export function createRegistry({
@@ -103,6 +110,7 @@ export function createRegistry({
   video,
   media,
   content,
+  publish,
 }: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
@@ -182,18 +190,49 @@ export function createRegistry({
       })
   }
 
+  if (publish) {
+    registry
+      .register('publish.plan', {
+        handler: publishPlan,
+        description: 'Deja el envío escrito y en cola, sin tocar la red',
+      })
+      .register('publish.send', {
+        handler: createPublishSend(publish),
+        // La capacidad va también en el spec del paso; declararla aquí hace que
+        // la puerta se cierre aunque alguien escriba un workflow que la olvide.
+        capability: 'PUBLISH',
+        description: 'Verifica la cuenta y envía, una sola vez',
+      })
+      .register('publish.reconcile', {
+        handler: createPublishReconcile(publish),
+        description: 'Cierra los envíos que quedaron en el aire',
+      })
+  }
+
   return registry
 }
 
 /** Workflow global de mantenimiento. */
 export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'system.maintenance',
-  version: 1,
-  description: 'Latido y limpieza periódica del sistema',
+  // v2: entra la reconciliación de envíos. Vive en el mantenimiento y no en el
+  // workflow de publicación a propósito: el caso que resuelve es justamente
+  // aquel en el que ese workflow murió sin llegar al final, y un mecanismo de
+  // recuperación que vive dentro de lo que puede morir no recupera nada.
+  version: 2,
+  description: 'Latido, limpieza periódica y cierre de envíos en el aire',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     { key: 'heartbeat', uses: 'system.heartbeat', priority: 0, timeoutS: 30 },
     { key: 'prune', uses: 'system.prune', needs: ['heartbeat'], priority: 8, timeoutS: 120 },
+    {
+      key: 'reconcile',
+      uses: 'publish.reconcile',
+      needs: ['heartbeat'],
+      priority: 3,
+      timeoutS: 180,
+      with: { staleMinutes: 10 },
+    },
   ],
 })
 
@@ -376,10 +415,51 @@ export const CONTENT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * Publicación con humano en el bucle.
+ *
+ * `send` lleva `retries: 0`, y no es un descuido. Reintentar automáticamente
+ * una acción irreversible es la forma más rápida de publicar dos veces: un
+ * timeout no dice si la petición llegó, solo que no llegó la respuesta. La
+ * recuperación existe, pero es deliberada y va por otro sitio —
+ * `publish.reconcile` pregunta a la plataforma antes de decidir nada.
+ *
+ * La aprobación tampoco se pide aquí: la exige el motor al ver la capacidad
+ * PUBLISH, que arranca en nivel 1 y solo se automatiza si la rampa de confianza
+ * la sube (ADR-0013) — nunca si la petición nace de contenido no confiable.
+ */
+export const PUBLISH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'publish.cycle',
+  version: 1,
+  description: 'Prepara el envío, pide permiso y publica una sola vez',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'plan',
+      uses: 'publish.plan',
+      priority: 6,
+      timeoutS: 60,
+      with: { visibility: 'private' },
+    },
+    {
+      key: 'send',
+      uses: 'publish.send',
+      needs: ['plan'],
+      capability: 'PUBLISH',
+      // Subir un vídeo dura minutos: no cabe en una función serverless.
+      lane: 'heavy',
+      priority: 6,
+      timeoutS: 1800,
+      retries: 0,
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   CONTENT_WORKFLOW,
+  PUBLISH_WORKFLOW,
 ]

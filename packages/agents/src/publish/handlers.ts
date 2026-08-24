@@ -1,0 +1,410 @@
+import type { StepHandler } from '@contentos/engine'
+import {
+  componerDescripcion,
+  decidirReintento,
+  verificarCuenta,
+  type Publisher,
+} from '@contentos/publish'
+
+/**
+ * Publicar: el único paso irreversible del sistema.
+ *
+ * La aprobación no se pide aquí: la pide el motor, porque el paso declara la
+ * capacidad PUBLISH. Reimplementarlo en el handler habría creado un segundo
+ * camino hacia el envío, y el segundo camino es siempre por el que se cuela lo
+ * que no debía salir.
+ *
+ * PUBLISH arranca en nivel 1 —propone, el usuario ejecuta— y PUEDE subir por la
+ * rampa de confianza hasta automatizarse (ADR-0013). Lo que no puede saltarse
+ * nunca es el origen: una petición nacida de contenido no confiable vuelve al
+ * nivel 0 por mucho historial que haya acumulado (ADR-0009).
+ *
+ * Lo que sí vive aquí son las dos comprobaciones que el motor no puede hacer
+ * por su cuenta:
+ *
+ * - **De quién es esta cuenta**, preguntado a la plataforma en cada envío.
+ * - **Si el intento anterior llegó**, antes de reintentar nada.
+ */
+
+export interface PublishDeps {
+  publishers: Publisher[]
+}
+
+interface FilaPublicacion {
+  id: string
+  channel_id: string
+  platform: string
+  title: string
+  description: string | null
+  hashtags: string[]
+  media_path: string | null
+  visibility: 'public' | 'unlisted' | 'private'
+  state: string
+  idempotency_key: string
+  attempts: number
+  scheduled_for: Date | null
+}
+
+function buscarPublisher(deps: PublishDeps, platform: string): Publisher | null {
+  return deps.publishers.find((p) => p.platform === platform) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// 1 · Planificar el envío
+// ---------------------------------------------------------------------------
+
+/**
+ * Deja el envío escrito y en cola, sin tocar la red.
+ *
+ * La marca de idempotencia se genera AQUÍ, antes de que exista ninguna
+ * posibilidad de mandar nada. Generarla en el momento del envío no serviría de
+ * nada: un reintento generaría otra distinta y las dos publicaciones parecerían
+ * cosas diferentes.
+ */
+export const publishPlan: StepHandler = async (ctx) => {
+  const scriptId = leerId(ctx.params['scriptId'], ctx.outputs, 'scriptId')
+  const guion = await ctx.db.run((sql) =>
+    scriptId
+      ? sql.maybeOne<{ id: string; hook: string; status: string }>(
+          `select id, hook, status from scripts where id = $1`,
+          [scriptId],
+        )
+      : sql.maybeOne<{ id: string; hook: string; status: string }>(
+          `select id, hook, status from scripts
+            where status in ('draft', 'approved') order by created_at desc limit 1`,
+        ),
+  )
+  if (!guion) return VACIO_PLAN('no hay guion que publicar')
+  if (guion.status === 'rejected') return VACIO_PLAN('el guion está rechazado')
+
+  const plataformas = (
+    Array.isArray(ctx.params['platforms']) ? (ctx.params['platforms'] as unknown[]) : []
+  ).filter((p): p is string => typeof p === 'string')
+
+  // Solo canales de ESTE proyecto y en estado utilizable. El aislamiento por
+  // filas ya lo garantiza, pero la consulta lo dice igual: quien lea esto
+  // después no debería tener que ir a mirar la política para saberlo.
+  const canales = await ctx.db.run((sql) =>
+    sql.query<{ id: string; platform: string }>(
+      plataformas.length > 0
+        ? `select id, platform from channels
+            where status = 'connected' and platform = any($1::text[])`
+        : `select id, platform from channels where status = 'connected'`,
+      plataformas.length > 0 ? [plataformas] : [],
+    ),
+  )
+  if (canales.length === 0) return VACIO_PLAN('el proyecto no tiene ningún canal conectado')
+
+  const visibilidad = ['public', 'unlisted', 'private'].includes(String(ctx.params['visibility']))
+    ? String(ctx.params['visibility'])
+    : 'private'
+
+  let creadas = 0
+  for (const canal of canales) {
+    const copia = await ctx.db.run((sql) =>
+      sql.maybeOne<{ title: string; description: string | null; hashtags: string[] }>(
+        `select title, description, hashtags from social_copy
+          where script_id = $1 and platform = $2`,
+        [guion.id, canal.platform],
+      ),
+    )
+
+    // La marca ata guion, canal y ejecución. Reejecutar el mismo run no crea un
+    // envío nuevo: choca contra la restricción única y no hace nada.
+    const marca = `${guion.id}:${canal.id}`
+    const fila = await ctx.db.run((sql) =>
+      sql.maybeOne<{ id: string }>(
+        `insert into publications
+           (project_id, channel_id, script_id, platform, title, description, hashtags,
+            visibility, idempotency_key, state)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'planned')
+         on conflict (project_id, idempotency_key) do nothing
+         returning id`,
+        [
+          ctx.scope.projectId,
+          canal.id,
+          guion.id,
+          canal.platform,
+          (copia?.title ?? guion.hook).slice(0, 300),
+          copia?.description ?? null,
+          copia?.hashtags ?? [],
+          visibilidad,
+          marca,
+        ],
+      ),
+    )
+    if (fila) creadas++
+  }
+
+  return { publicaciones: creadas, motivo: null, scriptId: guion.id }
+}
+
+const VACIO_PLAN = (motivo: string) => ({ publicaciones: 0, motivo, scriptId: null })
+
+// ---------------------------------------------------------------------------
+// 2 · Enviar
+// ---------------------------------------------------------------------------
+
+export function createPublishSend(deps: PublishDeps): StepHandler {
+  return async (ctx) => {
+    const pendientes = await ctx.db.run((sql) =>
+      sql.query<FilaPublicacion>(
+        `select id, channel_id, platform, title, description, hashtags, media_path,
+                visibility, state, idempotency_key, attempts, scheduled_for
+           from publications
+          where state in ('planned', 'approved', 'publishing')
+            and (scheduled_for is null or scheduled_for <= now())
+          order by created_at
+          limit $1`,
+        [Number(ctx.params['batch'] ?? 5)],
+      ),
+    )
+    if (pendientes.length === 0) {
+      return { enviadas: 0, revisar: 0, fallos: [] as string[], motivo: 'nada pendiente' }
+    }
+
+    let enviadas = 0
+    let revisar = 0
+    const fallos: string[] = []
+
+    for (const pub of pendientes) {
+      if (ctx.signal.aborted) break
+      const resultado = await enviarUna(ctx, deps, pub)
+      if (resultado === 'enviada') enviadas++
+      else if (resultado === 'revisar') revisar++
+      else fallos.push(resultado)
+    }
+
+    return { enviadas, revisar, fallos, motivo: null }
+  }
+}
+
+type Desenlace = 'enviada' | 'revisar' | string
+
+async function enviarUna(
+  ctx: Parameters<StepHandler>[0],
+  deps: PublishDeps,
+  pub: FilaPublicacion,
+): Promise<Desenlace> {
+  const canal = await ctx.db.run((sql) =>
+    sql.maybeOne<{ external_account_id: string; handle: string | null; status: string }>(
+      `select external_account_id, handle, status from channels where id = $1`,
+      [pub.channel_id],
+    ),
+  )
+  // Que el canal no aparezca DENTRO del alcance del proyecto es exactamente lo
+  // que debe pasar si pertenece a otro. No se distingue de "no existe", y no
+  // hace falta distinguirlo: las dos cosas paran el envío.
+  if (!canal) {
+    return await marcarFallo(ctx, pub, 'el canal no pertenece a este proyecto o no existe')
+  }
+  if (canal.status !== 'connected') {
+    return await marcarFallo(ctx, pub, `el canal está ${canal.status}`)
+  }
+
+  const publisher = buscarPublisher(deps, pub.platform)
+  if (!publisher) return await marcarFallo(ctx, pub, `sin adaptador para ${pub.platform}`)
+
+  const disponible = await publisher.isAvailable()
+  if (!disponible.ok) {
+    return await marcarFallo(ctx, pub, disponible.reason ?? 'plataforma no disponible')
+  }
+
+  // Se pregunta a la plataforma quién es, en CADA envío. Un token reasignado
+  // sin que nadie lo note publicaría el contenido de una marca en el canal de
+  // otra, y eso no se descubre releyendo lo que tenemos guardado.
+  const quien = await verificarCuenta(publisher, canal.external_account_id)
+  if (!quien.ok) {
+    await ctx.emit({
+      kind: 'publish.account_mismatch',
+      severity: 'error',
+      summary: `Envío abortado: ${quien.motivo}`,
+      data: { publicationId: pub.id, platform: pub.platform },
+    })
+    return await marcarFallo(ctx, pub, quien.motivo)
+  }
+
+  // Un envío que se quedó en vuelo no se repite a ciegas. Publicar dos veces
+  // es peor que no publicar, así que si no se puede averiguar qué pasó, se
+  // para y se pregunta.
+  if (pub.state === 'publishing') {
+    const veredicto = await decidirReintento(publisher, pub.idempotency_key)
+    if (veredicto.accion === 'ya_publicado') {
+      await marcarPublicada(ctx, pub, veredicto.resultado.externalId, veredicto.resultado.url)
+      return 'enviada'
+    }
+    if (veredicto.accion === 'preguntar') {
+      await ctx.db.run((sql) =>
+        sql.query(`update publications set state = 'needs_review', last_error = $2 where id = $1`, [
+          pub.id,
+          JSON.stringify({ motivo: veredicto.motivo }),
+        ]),
+      )
+      await ctx.emit({
+        kind: 'publish.needs_review',
+        severity: 'warn',
+        summary: `Un envío quedó en el aire y no se puede saber si llegó: ${veredicto.motivo}`,
+        data: { publicationId: pub.id, platform: pub.platform },
+      })
+      return 'revisar'
+    }
+  }
+
+  // El estado se mueve ANTES de tocar la red. Si el proceso muere durante el
+  // envío, la fila ya dice "esto estaba en vuelo" y el siguiente intento sabrá
+  // que tiene que reconciliar en vez de reenviar.
+  await ctx.db.run((sql) =>
+    sql.query(
+      `update publications set state = 'publishing', attempts = attempts + 1 where id = $1`,
+      [pub.id],
+    ),
+  )
+
+  try {
+    const res = await publisher.publish({
+      idempotencyKey: pub.idempotency_key,
+      title: pub.title,
+      description: componerDescripcion(pub.description, pub.hashtags),
+      hashtags: pub.hashtags,
+      mediaPath: pub.media_path,
+      visibility: pub.visibility,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    })
+    await marcarPublicada(ctx, pub, res.externalId, res.url)
+    await ctx.emit({
+      kind: 'publish.published',
+      severity: 'info',
+      summary: `Publicado en ${pub.platform}: ${pub.title}`,
+      data: { publicationId: pub.id, externalId: res.externalId, url: res.url ?? null },
+    })
+    return 'enviada'
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    // Se deja en 'publishing', NO en 'failed'. Un error de red no dice si la
+    // petición llegó, y bajarlo a 'failed' invitaría a reenviar sin comprobar.
+    await ctx.db.run((sql) =>
+      sql.query(`update publications set last_error = $2 where id = $1`, [
+        pub.id,
+        JSON.stringify({ motivo: msg }),
+      ]),
+    )
+    return msg
+  }
+}
+
+async function marcarPublicada(
+  ctx: Parameters<StepHandler>[0],
+  pub: FilaPublicacion,
+  externalId: string,
+  url: string | null | undefined,
+): Promise<void> {
+  await ctx.db.run((sql) =>
+    sql.query(
+      `update publications
+          set state = 'published', external_id = $2, external_url = $3,
+              published_at = now(), last_error = null
+        where id = $1`,
+      [pub.id, externalId, url ?? null],
+    ),
+  )
+}
+
+async function marcarFallo(
+  ctx: Parameters<StepHandler>[0],
+  pub: FilaPublicacion,
+  motivo: string,
+): Promise<string> {
+  await ctx.db.run((sql) =>
+    sql.query(`update publications set state = 'failed', last_error = $2 where id = $1`, [
+      pub.id,
+      JSON.stringify({ motivo }),
+    ]),
+  )
+  return motivo
+}
+
+// ---------------------------------------------------------------------------
+// 3 · Reconciliar lo que quedó en el aire
+// ---------------------------------------------------------------------------
+
+/**
+ * Cierra los envíos que se quedaron a medias.
+ *
+ * Va en el mantenimiento periódico y no en el propio workflow de publicación
+ * porque el caso que resuelve es justamente aquel en el que ese workflow murió
+ * sin llegar al final. Un mecanismo de recuperación que vive dentro de lo que
+ * puede morir no recupera nada.
+ */
+export function createPublishReconcile(deps: PublishDeps): StepHandler {
+  return async (ctx) => {
+    const minutos = Number(ctx.params['staleMinutes'] ?? 10)
+    const colgadas = await ctx.db.run((sql) =>
+      sql.query<{ id: string; platform: string; idempotency_key: string }>(
+        `select id, platform, idempotency_key from publications
+          where state = 'publishing'
+            and created_at < now() - make_interval(mins => $1::int)
+          limit 20`,
+        [minutos],
+      ),
+    )
+    if (colgadas.length === 0) return { revisadas: 0, cerradas: 0, aRevisar: 0 }
+
+    let cerradas = 0
+    let aRevisar = 0
+
+    for (const fila of colgadas) {
+      const publisher = buscarPublisher(deps, fila.platform)
+      if (!publisher) continue
+
+      const veredicto = await decidirReintento(publisher, fila.idempotency_key)
+      if (veredicto.accion === 'ya_publicado') {
+        await ctx.db.run((sql) =>
+          sql.query(
+            `update publications
+                set state = 'published', external_id = $2, external_url = $3,
+                    published_at = coalesce(published_at, now())
+              where id = $1`,
+            [fila.id, veredicto.resultado.externalId, veredicto.resultado.url ?? null],
+          ),
+        )
+        cerradas++
+      } else if (veredicto.accion === 'reenviar') {
+        // Se sabe que NO llegó: se devuelve a la cola para que salga otra vez.
+        await ctx.db.run((sql) =>
+          sql.query(`update publications set state = 'approved' where id = $1`, [fila.id]),
+        )
+      } else {
+        await ctx.db.run((sql) =>
+          sql.query(
+            `update publications set state = 'needs_review', last_error = $2 where id = $1`,
+            [fila.id, JSON.stringify({ motivo: veredicto.motivo })],
+          ),
+        )
+        aRevisar++
+      }
+    }
+
+    if (aRevisar > 0) {
+      await ctx.emit({
+        kind: 'publish.needs_review',
+        severity: 'warn',
+        summary: `${aRevisar} envío(s) quedaron en el aire sin poder confirmarse`,
+        data: { aRevisar },
+      })
+    }
+    return { revisadas: colgadas.length, cerradas, aRevisar }
+  }
+}
+
+function leerId(
+  directo: unknown,
+  outputs: Readonly<Record<string, unknown>>,
+  clave: string,
+): string | null {
+  if (typeof directo === 'string' && directo) return directo
+  for (const salida of Object.values(outputs)) {
+    const v = (salida as Record<string, unknown> | null)?.[clave]
+    if (typeof v === 'string' && v) return v
+  }
+  return null
+}

@@ -1,6 +1,6 @@
 import { asProjectId, asRunId } from '@contentos/core'
 import type { Db } from '@contentos/db'
-import { advanceRun } from './runner'
+import { advanceRun, resumeApprovedStep } from './runner'
 
 /**
  * Recupera pasos cuyo lease venció: el worker murió a mitad de ejecución.
@@ -98,4 +98,38 @@ export async function repairStalledRuns(db: Db, limit = 50): Promise<number> {
     await advanceRun(db, asProjectId(r.project_id), asRunId(r.id))
   }
   return stalled.length
+}
+
+/**
+ * Reanuda los pasos cuya aprobación ya se decidió pero que nadie retomó.
+ *
+ * Aprobar y reanudar son dos escrituras distintas: la interfaz marca la
+ * aprobación y después llama a `resumeApprovedStep`. Si se cae entre las dos
+ * —o si alguien aprueba desde fuera de la interfaz— el paso se queda esperando
+ * un permiso que YA tiene, y ahí se queda para siempre.
+ *
+ * Es el mismo motivo por el que existe el resto de este fichero: en un sistema
+ * que trabaja sin nadie mirando, todo lo que puede quedarse a medias necesita
+ * a alguien que pase después a recogerlo. Un permiso concedido que no llega a
+ * ejecutarse es de los fallos más difíciles de notar, porque desde fuera
+ * parece que el sistema está esperándote a ti.
+ */
+export async function resumeDecidedApprovals(db: Db, limite = 50): Promise<number> {
+  const pendientes = await db.withSystem((sql) =>
+    sql.query<{ id: string; project_id: string }>(
+      `select a.id, a.project_id
+         from approvals a
+         join run_steps s on s.id = a.step_id
+        where a.status = 'approved' and s.status = 'awaiting_approval'
+        order by a.decided_at
+        limit $1`,
+      [limite],
+    ),
+  )
+
+  let reanudados = 0
+  for (const fila of pendientes) {
+    if (await resumeApprovedStep(db, asProjectId(fila.project_id), fila.id)) reanudados++
+  }
+  return reanudados
 }

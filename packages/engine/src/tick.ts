@@ -6,6 +6,7 @@ import {
   processCancellations,
   reapExpiredSteps,
   repairStalledRuns,
+  resumeDecidedApprovals,
 } from './reaper'
 import { processJob, type EngineDeps } from './runner'
 import { runDueSchedules } from './scheduler'
@@ -41,6 +42,7 @@ export interface TickReport {
   stepsReaped: number
   approvalsExpired: number
   cancellations: number
+  approvalsResumed: number
   runsRepaired: number
   processed: number
   succeeded: number
@@ -74,6 +76,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
     stepsReaped: 0,
     approvalsExpired: 0,
     cancellations: 0,
+    approvalsResumed: 0,
     runsRepaired: 0,
     processed: 0,
     succeeded: 0,
@@ -93,6 +96,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       report.stepsReaped = await reapExpiredSteps(deps.db)
       report.approvalsExpired = await expireApprovals(deps.db)
       report.cancellations = await processCancellations(deps.db)
+      report.approvalsResumed = await resumeDecidedApprovals(deps.db)
 
       const scheduled = await runDueSchedules(deps)
       report.runsCreated = scheduled.runsCreated

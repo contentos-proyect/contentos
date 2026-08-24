@@ -10,6 +10,7 @@ import {
   type VideoRenderer,
 } from '@contentos/video'
 import { buildMediaStack, type MediaStack } from '@contentos/media'
+import { buildPublishStack, type PublishStack } from '@contentos/publish'
 import { BUILTIN_WORKFLOWS } from './builtin'
 import { createRegistry } from './builtin'
 import { DbUsageStore } from './usage-store'
@@ -41,6 +42,7 @@ export interface Stack {
   usage: DbUsageStore
   renderers: VideoRenderer[]
   media: MediaStack
+  publish: PublishStack
   paths: { entryPoint: string; publicDir: string; outDir: string }
 }
 
@@ -73,6 +75,11 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
   // Capa multimedia: lo que no tenga credencial no aparece como candidato.
   const media = buildMediaStack(env)
 
+  // Destinos de publicación. Sin ninguna cuenta conectada queda el ensayo, que
+  // recorre el circuito entero sin mandar nada: el fallo por defecto es "no se
+  // publicó" y no "se publicó donde no tocaba".
+  const publish = buildPublishStack(env)
+
   // Catálogo COMPLETO siempre, aunque este proceso solo drene un carril: el
   // tick recoge de la cola global y un registro parcial haría fallar con
   // "handler no registrado" pasos que no tienen nada que ver con él.
@@ -89,6 +96,7 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
     },
     media: { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
     content: { router },
+    publish: { publishers: publish.publishers },
   })
 
   const deps: EngineDeps = {
@@ -97,7 +105,7 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
     ...(opts.logger ? { logger: opts.logger } : {}),
     worker: opts.worker ?? env['WORKER_NAME'] ?? 'worker',
   }
-  return { deps, router, usage, renderers, media, paths }
+  return { deps, router, usage, renderers, media, publish, paths }
 }
 
 /** Deja los workflows integrados registrados y al día. */
