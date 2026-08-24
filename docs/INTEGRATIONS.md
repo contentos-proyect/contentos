@@ -124,13 +124,22 @@ drive_watches(project_id, folder_id, channel_id, resource_id, page_token, expire
 
 ## 5. Multimedia
 
-| Necesidad        | Opción principal             | Alternativa                   | Nota                                      |
-| ---------------- | ---------------------------- | ----------------------------- | ----------------------------------------- |
-| Transcripción    | Proveedor de pago por minuto | Whisper en carril local       | Barato y con marcas de tiempo por palabra |
-| Edición de vídeo | **FFmpeg**                   | Remotion para gráficos        | El caballo de batalla                     |
-| Imagen           | `sharp`                      | Modelo generativo vía Gateway | `sharp` cubre el 80% sin IA               |
-| Voz              | Proveedor TTS                | —                             | Solo si hace falta narración              |
-| B-roll           | Bancos con licencia clara    | Generación por IA             | **La licencia importa**                   |
+Todo en la nube y contra niveles gratuitos ([ADR-0019](ADR/0019-multimedia-en-la-nube.md)). Ninguno exige tarjeta.
+
+| Necesidad       | Principal                       | Respaldo                      | Cuota gratuita               |
+| --------------- | ------------------------------- | ----------------------------- | ---------------------------- |
+| Sonda y edición | **FFmpeg** (`ffmpeg-static`)    | —                             | ilimitada, sin clave         |
+| Transcripción   | Groq `whisper-large-v3-turbo`   | Cloudflare Workers AI         | amplia · 10.000 neuronas/día |
+| Comprensión     | Gemini `2.5-flash` (multimodal) | —                             | ~1.400 peticiones/día        |
+| OCR             | Gemini (mismo proyecto)         | —                             | comparte la anterior         |
+| Composición     | **Remotion**                    | FFmpeg + ASS (par completo)   | sin coste                    |
+| Imagen          | Cloudflare FLUX.1 schnell       | `sharp` para lo no generativo | comparte neuronas            |
+| Voz             | Proveedor TTS                   | —                             | pendiente                    |
+| B-roll          | Bancos con licencia clara       | Generación por IA             | **la licencia importa**      |
+
+**Lo que abarata todo esto:** al modelo le llega la transcripción y unos ocho fotogramas, nunca el archivo. Una hora de vídeo viaja como texto más ocho imágenes — el vídeo no sale de la máquina, sale su destilado. Sin eso, subir el archivo entero agotaría cualquier cuota en una tarde.
+
+**Cuotas compartidas.** `gemini` y `gemini-ocr` son la misma clave con la misma bolsa diaria; las dos de Cloudflare comen del mismo saldo de neuronas. Descuentan del mismo contador (`quotaKey`): contarlos por separado haría creer al sistema que tiene el doble de cuota, y el 429 llegaría a mitad de día.
 
 **Sobre el B-roll:** es la vía más rápida a un problema de derechos. Solo bancos con licencia explícita para uso comercial, y se guarda la procedencia y la licencia de cada clip en `assets.meta`. Un vídeo desmonetizado por un clip mal licenciado cuesta más que el clip.
 

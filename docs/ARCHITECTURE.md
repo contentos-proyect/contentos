@@ -123,13 +123,17 @@ Ver [WORKFLOW_ENGINE.md](WORKFLOW_ENGINE.md) para la máquina de estados complet
 
 No todo el trabajo es igual. Un puerto `Executor` con tres implementaciones:
 
-| Carril      | Para qué                                              | Dónde corre                     | Cuándo llega |
-| ----------- | ----------------------------------------------------- | ------------------------------- | ------------ |
-| `inline`    | Pasos cortos: fetch, extraer, clasificar, llamada LLM | Vercel Function (Fluid Compute) | Fase 1       |
-| `container` | Renders, transcripción, ffmpeg largo                  | Contenedor bajo demanda         | Fase 3       |
-| `local`     | GPU del usuario, trabajo que no debe salir de casa    | PC de Alberto, opt-in           | Fase 4       |
+| Carril   | Para qué                                              | Dónde corre                      | Estado       |
+| -------- | ----------------------------------------------------- | -------------------------------- | ------------ |
+| `inline` | Pasos cortos: fetch, extraer, clasificar, llamada LLM | Vercel Function (Fluid Compute)  | Implementado |
+| `heavy`  | Sondar vídeo, extraer audio, renderizar               | GitHub Actions, **bajo demanda** | Implementado |
+| `local`  | Material que no debe salir de la máquina              | PC de Alberto · **opt-in**       | Implementado |
 
-El carril se elige por metadatos del paso (`estimated_duration`, `needs_gpu`, `data_residency`), no por código repartido. Las fases 1 y 2 **solo** necesitan `inline`: investigar es hacer peticiones y pensar, y eso cabe de sobra en el presupuesto de una función.
+Los carriles se nombran por la **naturaleza del trabajo**, no por la tecnología que lo ejecuta: `heavy` puede acabar en Actions, en un contenedor o en una máquina propia sin tocar un solo workflow. El antiguo `container` se renombró por eso.
+
+`local` **no** es el destino del trabajo pesado. Existe solo por privacidad y nada lo usa por defecto: ContentOS trabaja con esa máquina apagada, y un pipeline que necesita el portátil encendido no es autónomo.
+
+**Quién despierta a quién.** Una función serverless no puede hacer el trabajo largo —muere a los 300 s— pero es la única que mira la cola cada minuto. Así que es quien avisa: si hay trabajo en `heavy`, dispara un `repository_dispatch` y GitHub Actions lo drena. Sondear la cola con un cron cada quince minutos costaría ~5.760 min/mes contra un límite de 2.000, sin haber hecho nada útil. Detalle en [ADR-0020](ADR/0020-carriles-de-computo.md).
 
 ## 7. Aislamiento entre proyectos
 

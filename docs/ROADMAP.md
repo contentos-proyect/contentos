@@ -105,7 +105,7 @@ Aquí aparece por primera vez el comportamiento que describías: creas _VACAS_, 
 ## Fase 3 — Ingesta multimedia · L
 
 - Subida + importación desde Drive, deduplicación por checksum
-- Carril `container` (aquí se elige el proveedor, con datos reales)
+- Carril `heavy` drenado por GitHub Actions bajo demanda ([ADR-0020](ADR/0020-carriles-de-computo.md))
 - Transcripción con marcas de tiempo por palabra
 - Análisis: idioma, entidades, temas, afirmaciones, silencios, momentos destacados
 - FactCheck contra la base de conocimiento
