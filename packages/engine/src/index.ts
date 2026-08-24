@@ -1,5 +1,6 @@
 export * from './backoff'
 export * from './context'
+export * from './heavy'
 export * from './locks'
 export * from './queue'
 export * from './reaper'

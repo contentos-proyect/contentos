@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { tick } from '@contentos/engine'
+import { buildHeavyDispatcher, tick } from '@contentos/engine'
 import { db, engineDeps } from '../../../../lib/engine'
 
 export const dynamic = 'force-dynamic'
@@ -40,9 +40,17 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const deps = await engineDeps()
+
+    // Esta función NO puede hacer el trabajo pesado —no cabe en su límite de
+    // tiempo— pero sí es la única que mira la cola cada minuto. Así que es
+    // quien despierta a quien sí puede. Sin configurar, no despierta a nadie
+    // y el carril pesado espera a que lo drene otro.
+    const dispatcher = buildHeavyDispatcher(process.env)
+
     const report = await tick(deps, {
       lanes,
       batch,
+      ...(dispatcher ? { heavy: { dispatcher } } : {}),
       // Margen amplio dentro del límite de la función: el tick debe terminar
       // siempre por su cuenta, nunca por timeout de la plataforma.
       budgetMs: 240_000,

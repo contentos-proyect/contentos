@@ -1,3 +1,4 @@
+import { dispatchHeavy, HEAVY_LANE, type DispatchReport, type HeavyDispatcher } from './heavy'
 import { acquireLock, heartbeat, releaseLock } from './locks'
 import { claim, reapExpiredJobs, type LeasedJob } from './queue'
 import {
@@ -19,6 +20,17 @@ export interface TickOptions {
   lockTtlSeconds?: number
   /** Presupuesto de tiempo del tick. Debe caber holgado en el límite de la función. */
   budgetMs?: number
+  /**
+   * Quién despierta al drenador del carril pesado.
+   *
+   * El latido barato no PUEDE hacer el trabajo largo, pero sí es el único que
+   * mira la cola cada minuto. Así que es quien avisa.
+   */
+  heavy?: {
+    dispatcher: HeavyDispatcher
+    lane?: string
+    minIntervalS?: number
+  }
 }
 
 export interface TickReport {
@@ -36,6 +48,7 @@ export interface TickReport {
   retried: number
   awaitingApproval: number
   durationMs: number
+  heavyDispatch?: DispatchReport
 }
 
 const TICK_LOCK = 'tick'
@@ -86,6 +99,20 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       report.workflowsMissing = scheduled.skippedMissingWorkflow
 
       report.runsRepaired = await repairStalledRuns(deps.db)
+
+      // Se avisa desde DENTRO del cerrojo, y solo si este tick no está
+      // drenando ya el carril pesado. Sin el cerrojo, varios latidos
+      // simultáneos encenderían varias máquinas para la misma cola; sin la
+      // segunda condición, el propio corredor se despertaría a sí mismo.
+      const carrilPesado = opts.heavy?.lane ?? HEAVY_LANE
+      if (opts.heavy && !lanes.includes(carrilPesado)) {
+        report.heavyDispatch = await dispatchHeavy(deps.db, opts.heavy.dispatcher, {
+          lane: carrilPesado,
+          ...(opts.heavy.minIntervalS !== undefined
+            ? { minIntervalS: opts.heavy.minIntervalS }
+            : {}),
+        })
+      }
     } finally {
       await releaseLock(deps.db, TICK_LOCK, worker)
     }

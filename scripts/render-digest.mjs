@@ -9,16 +9,7 @@
 import { createDb } from '@contentos/db'
 import { migrate } from '@contentos/db/migrate'
 import { createRun, tick } from '@contentos/engine'
-import { BUILTIN_WORKFLOWS, VIDEO_DIGEST_WORKFLOW, createRegistry } from '@contentos/agents'
-import { registerWorkflow } from '@contentos/engine'
-import {
-  FfmpegRenderer,
-  RemotionRenderer,
-  chooseRenderer,
-  defaultRemotionPaths,
-} from '@contentos/video'
-import { FetchAdapter, createRouter } from '@contentos/adapters'
-import { join } from 'node:path'
+import { VIDEO_DIGEST_WORKFLOW, buildStack, registerBuiltins } from '@contentos/agents'
 
 const slug = process.argv[2] ?? 'vacas'
 const formats = (process.argv[3] ?? '9:16').split(',')
@@ -34,8 +25,9 @@ if (!proyecto) {
   process.exit(1)
 }
 
-const paths = await defaultRemotionPaths()
-const renderers = [new RemotionRenderer(paths), new FfmpegRenderer({ publicDir: paths.publicDir })]
+// Mismo cableado que usan la web y el corredor pesado: un solo sitio donde
+// registrar una capa nueva.
+const { deps, renderers } = await buildStack({ db, worker: 'cli' })
 
 console.log(`Proyecto: ${proyecto.name}`)
 for (const r of renderers) {
@@ -43,24 +35,7 @@ for (const r of renderers) {
   console.log(`  motor ${r.name}: ${d.ok ? `disponible ${d.version ?? ''}` : `NO (${d.reason})`}`)
 }
 
-for (const wf of BUILTIN_WORKFLOWS) await registerWorkflow(db, wf)
-
-const deps = {
-  db,
-  // Catálogo COMPLETO: el tick drena la cola global, así que puede recoger
-  // también la investigación programada de otros ciclos. Un worker parcial
-  // haría fallar esos pasos con "handler no registrado".
-  registry: createRegistry(
-    { fetcher: new FetchAdapter({ timeoutMs: 20_000 }), router: createRouter() },
-    {
-      renderers,
-      outDir: paths.outDir,
-      publicDir: paths.publicDir,
-      workDir: join(paths.outDir, 'tmp'),
-    },
-  ),
-  worker: 'cli',
-}
+await registerBuiltins(db)
 
 const spec = {
   ...VIDEO_DIGEST_WORKFLOW,

@@ -1,0 +1,115 @@
+import { join } from 'node:path'
+import type { Logger } from '@contentos/core'
+import type { Db } from '@contentos/db'
+import { registerWorkflow, type EngineDeps } from '@contentos/engine'
+import { FetchAdapter, createRouter, type ModelRouter } from '@contentos/adapters'
+import {
+  FfmpegRenderer,
+  RemotionRenderer,
+  defaultRemotionPaths,
+  type VideoRenderer,
+} from '@contentos/video'
+import { buildMediaStack, type MediaStack } from '@contentos/media'
+import { BUILTIN_WORKFLOWS } from './builtin'
+import { createRegistry } from './builtin'
+import { DbUsageStore } from './usage-store'
+
+/**
+ * El cableado del proceso, en un solo sitio.
+ *
+ * Estaba duplicado entre la aplicación web y los scripts de línea de comandos,
+ * y al aparecer un tercer consumidor —el corredor del carril pesado— la copia
+ * dejó de ser un detalle: son tres sitios donde olvidarse de registrar una
+ * capa nueva, y el síntoma de ese olvido es un "handler no registrado" en
+ * producción a las tres de la mañana.
+ *
+ * Todo lo caro va detrás de un puerto y se resuelve aquí. Si falta una pieza
+ * —una clave de modelo, un motor de vídeo, un binario— el sistema arranca
+ * igual y lo dice cuando toca, en vez de reventar al importar.
+ */
+
+export interface StackOptions {
+  db: Db
+  logger?: Logger
+  worker?: string
+  env?: Record<string, string | undefined>
+}
+
+export interface Stack {
+  deps: EngineDeps
+  router: ModelRouter
+  usage: DbUsageStore
+  renderers: VideoRenderer[]
+  media: MediaStack
+  paths: { entryPoint: string; publicDir: string; outDir: string }
+}
+
+export async function buildStack(opts: StackOptions): Promise<Stack> {
+  const { db } = opts
+  const env = opts.env ?? process.env
+  const usage = new DbUsageStore(db)
+  const router = createRouter({
+    usage,
+    ...(opts.logger ? { logger: opts.logger } : {}),
+    env,
+  })
+
+  const fetcher = new FetchAdapter({
+    // Sin lista blanca por defecto: la investigación necesita alcanzar
+    // dominios que el usuario añade sobre la marcha. La protección que sí
+    // aplica siempre es el bloqueo de destinos privados (anti-SSRF).
+    timeoutMs: 20_000,
+  })
+
+  // Orden = preferencia. Remotion primero por capacidad; FFmpeg detrás como
+  // par sin ataduras de licencia (ADR-0018 y LICENSING.md). La elección real
+  // la hace `chooseRenderer` según lo que pida cada timeline.
+  const paths = await defaultRemotionPaths()
+  const renderers: VideoRenderer[] = [
+    new RemotionRenderer(paths),
+    new FfmpegRenderer({ publicDir: paths.publicDir }),
+  ]
+
+  // Capa multimedia: lo que no tenga credencial no aparece como candidato.
+  const media = buildMediaStack(env)
+
+  // Catálogo COMPLETO siempre, aunque este proceso solo drene un carril: el
+  // tick recoge de la cola global y un registro parcial haría fallar con
+  // "handler no registrado" pasos que no tienen nada que ver con él.
+  //
+  // La cuota diaria de multimedia va al MISMO libro que la de los modelos: es
+  // la cuenta la que tiene el límite, no cada adaptador por su lado.
+  const registry = createRegistry(
+    { fetcher, router },
+    {
+      renderers,
+      outDir: paths.outDir,
+      publicDir: paths.publicDir,
+      workDir: join(paths.outDir, 'tmp'),
+    },
+    { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
+  )
+
+  const deps: EngineDeps = {
+    db,
+    registry,
+    ...(opts.logger ? { logger: opts.logger } : {}),
+    worker: opts.worker ?? env['WORKER_NAME'] ?? 'worker',
+  }
+  return { deps, router, usage, renderers, media, paths }
+}
+
+/** Deja los workflows integrados registrados y al día. */
+export async function registerBuiltins(db: Db): Promise<void> {
+  try {
+    for (const wf of BUILTIN_WORKFLOWS) await registerWorkflow(db, wf)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (/relation .* does not exist|no existe la relación/i.test(msg)) {
+      throw new Error(
+        'La base de datos no está migrada. Ejecuta `npm run db:migrate` y vuelve a arrancar.',
+      )
+    }
+    throw err
+  }
+}

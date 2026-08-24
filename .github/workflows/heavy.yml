@@ -1,0 +1,72 @@
+# Corredor del carril pesado.
+#
+# Sondar un vídeo, extraer su audio o codificar un render dura minutos y no
+# cabe en el presupuesto de una función serverless. Aquí es donde vive ese
+# trabajo: una máquina con CPU de verdad, en la nube, gratis dentro de la cuota
+# mensual — y sobre todo, sin depender de que ningún ordenador esté encendido.
+#
+# El disparo es BAJO DEMANDA (`repository_dispatch`): el latido de cada minuto
+# mira si hay cola y solo entonces despierta a esta máquina. Sondar la cola
+# desde un cron cada quince minutos costaría cerca de seis mil minutos al mes
+# contra un límite de dos mil, sin haber hecho nada útil.
+name: Carril pesado
+
+on:
+  repository_dispatch:
+    types: [contentos-heavy]
+  # Para lanzarlo a mano desde la pestaña Actions cuando haga falta.
+  workflow_dispatch:
+  schedule:
+    # Red de seguridad, no el mecanismo principal: si un disparo se pierde,
+    # esto recoge la cola cuatro veces al día en vez de dejarla ahí para
+    # siempre. Cuatro ejecuciones diarias caben de sobra en la cuota.
+    - cron: '17 */6 * * *'
+
+# Una máquina a la vez. Sin esto, tres disparos seguidos encenderían tres
+# corredores para la misma cola: el `SKIP LOCKED` los haría seguros, pero
+# pagaríamos tres veces por el trabajo de uno.
+concurrency:
+  group: contentos-heavy
+  cancel-in-progress: false
+
+jobs:
+  drenar:
+    runs-on: ubuntu-latest
+    # Tope duro. El presupuesto del script es menor a propósito: se quiere que
+    # termine él y deje registro, no que Actions lo mate a mitad de un paso.
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Drenar el carril pesado
+        env:
+          # Supabase SIEMPRE por el pooler en modo transacción (puerto 6543):
+          # el modo sesión tiene techo de clientes y rompe el aislamiento por
+          # RLS, que depende de que SET LOCAL muera con la transacción.
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CONTENTOS_KEK: ${{ secrets.CONTENTOS_KEK }}
+
+          # Capa multimedia. Lo que no esté configurado simplemente no aparece
+          # como candidato; no rompe nada.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_AI_API_KEY: ${{ secrets.GOOGLE_AI_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+          # El pestillo del dinero también aquí: tener una clave configurada no
+          # basta para gastar. Se deja explícito para que quede por escrito.
+          ALLOW_PAID_MODELS: 'false'
+
+          WORKER_NAME: gha-${{ github.run_id }}
+          WORKER_LANES: heavy
+        run: node scripts/heavy-worker.mjs

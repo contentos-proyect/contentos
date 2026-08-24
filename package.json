@@ -21,7 +21,8 @@
     "format": "prettier --write \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore",
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore",
     "worker": "node scripts/worker.mjs",
-    "db:migrate": "npm run migrate --workspace=@contentos/db"
+    "db:migrate": "npm run migrate --workspace=@contentos/db",
+    "worker:heavy": "node scripts/heavy-worker.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.5",
