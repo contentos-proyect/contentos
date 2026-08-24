@@ -8,6 +8,13 @@ import {
 } from './research/handlers'
 import { researchClaims } from './research/claims-handler'
 import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
+import {
+  createMediaIngest,
+  createMediaTranscribe,
+  createMediaUnderstand,
+  mediaFactcheck,
+  type MediaDeps,
+} from './media/handlers'
 
 /**
  * Handlers integrados.
@@ -71,7 +78,11 @@ export const systemPrune: StepHandler = async (ctx) => {
   return borrados
 }
 
-export function createRegistry(research?: ResearchDeps, video?: VideoDeps): HandlerRegistry {
+export function createRegistry(
+  research?: ResearchDeps,
+  video?: VideoDeps,
+  media?: MediaDeps,
+): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
       handler: systemHeartbeat,
@@ -111,6 +122,26 @@ export function createRegistry(research?: ResearchDeps, video?: VideoDeps): Hand
       .register('video.render', {
         handler: createVideoRender(video),
         description: 'Renderiza un timeline a todos sus formatos',
+      })
+  }
+
+  if (media) {
+    registry
+      .register('media.ingest', {
+        handler: createMediaIngest(media),
+        description: 'Registra el activo y lo sonda con FFmpeg, sin coste',
+      })
+      .register('media.transcribe', {
+        handler: createMediaTranscribe(media),
+        description: 'Extrae audio y transcribe con la capa gratuita de nube',
+      })
+      .register('media.understand', {
+        handler: createMediaUnderstand(media),
+        description: 'Comprende el material: temas, entidades, momentos y afirmaciones',
+      })
+      .register('media.factcheck', {
+        handler: mediaFactcheck,
+        description: 'Contrasta lo dicho en el vídeo con lo investigado, sin modelo',
       })
   }
 
@@ -183,9 +214,10 @@ export const RESEARCH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
  * miraba se convierte en una pieza publicable. El paso de planificación no
  * gasta ni un token — es una plantilla aplicada a datos que ya están.
  *
- * El render va en el carril `local` a propósito: codificar vídeo dura minutos
- * y no cabe en el presupuesto de una función serverless. Lo drena el worker de
- * la máquina, que es donde hay CPU de verdad.
+ * El render va en el carril `heavy`: codificar vídeo dura minutos y no cabe en
+ * el presupuesto de una función serverless. Lo drena quien tenga CPU de verdad
+ * —GitHub Actions, un contenedor o una máquina propia— sin que el workflow
+ * tenga que saber cuál.
  */
 export const VIDEO_DIGEST_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'video.digest',
@@ -204,7 +236,7 @@ export const VIDEO_DIGEST_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       key: 'render',
       uses: 'video.render',
       needs: ['plan'],
-      lane: 'local',
+      lane: 'heavy',
       priority: 6,
       timeoutS: 900,
       retries: 1,
@@ -212,4 +244,57 @@ export const VIDEO_DIGEST_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
-export const BUILTIN_WORKFLOWS = [MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, VIDEO_DIGEST_WORKFLOW]
+/**
+ * Comprensión de un vídeo propio.
+ *
+ * Los pasos van ordenados por COSTE, no por importancia: la sonda no cuesta
+ * nada, la transcripción va contra capa gratuita, y solo el tercero consume
+ * cuota de modelo. Si el tercero falla o no hay clave, los dos primeros ya
+ * dejaron valor utilizable en la base.
+ *
+ * `ingest` y `transcribe` van en el carril `heavy` porque leer, sondar y
+ * extraer el audio de un vídeo largo dura minutos y no cabe en el presupuesto
+ * de una función serverless. `understand` sí: para entonces el vídeo ya se ha
+ * reducido a texto y un puñado de imágenes.
+ */
+export const MEDIA_UNDERSTAND_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'media.understand',
+  version: 1,
+  description: 'Sonda, transcribe, comprende y contrasta un vídeo propio',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    { key: 'ingest', uses: 'media.ingest', lane: 'heavy', priority: 5, timeoutS: 900, retries: 1 },
+    {
+      key: 'transcribe',
+      uses: 'media.transcribe',
+      needs: ['ingest'],
+      lane: 'heavy',
+      priority: 5,
+      timeoutS: 900,
+      retries: 2,
+    },
+    {
+      key: 'understand',
+      uses: 'media.understand',
+      needs: ['ingest', 'transcribe'],
+      priority: 6,
+      timeoutS: 300,
+      retries: 1,
+      costEstimateCents: 1,
+    },
+    {
+      key: 'factcheck',
+      uses: 'media.factcheck',
+      needs: ['ingest', 'understand'],
+      priority: 6,
+      timeoutS: 120,
+    },
+  ],
+})
+
+export const BUILTIN_WORKFLOWS = [
+  MAINTENANCE_WORKFLOW,
+  RESEARCH_WORKFLOW,
+  VIDEO_DIGEST_WORKFLOW,
+  MEDIA_UNDERSTAND_WORKFLOW,
+]

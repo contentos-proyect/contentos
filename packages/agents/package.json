@@ -18,6 +18,7 @@
     "@contentos/core": "*",
     "@contentos/db": "*",
     "@contentos/engine": "*",
+    "@contentos/media": "*",
     "@contentos/video": "*"
   },
   "devDependencies": {

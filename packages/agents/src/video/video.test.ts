@@ -91,7 +91,11 @@ async function ejecutar(projectId: ProjectId): Promise<void> {
   })
   for (let i = 0; i < 10; i++) {
     // El render vive en el carril `local`: hay que drenar ambos.
-    const r = await tick(deps(), { batch: 5, lanes: ['inline', 'local'], concurrencyPerProject: 4 })
+    const r = await tick(deps(), {
+      batch: 5,
+      lanes: ['inline', 'heavy', 'local'],
+      concurrencyPerProject: 4,
+    })
     if (r.processed === 0 && r.runsCreated === 0) break
   }
 }
@@ -212,7 +216,7 @@ describe('multiformato', () => {
     for (let i = 0; i < 10; i++) {
       const r = await tick(deps(), {
         batch: 5,
-        lanes: ['inline', 'local'],
+        lanes: ['inline', 'heavy', 'local'],
         concurrencyPerProject: 4,
       })
       if (r.processed === 0 && r.runsCreated === 0) break
@@ -250,7 +254,7 @@ describe('multiformato', () => {
     for (let i = 0; i < 10; i++) {
       const r = await tick(deps(), {
         batch: 5,
-        lanes: ['inline', 'local'],
+        lanes: ['inline', 'heavy', 'local'],
         concurrencyPerProject: 4,
       })
       if (r.processed === 0 && r.runsCreated === 0) break

@@ -7,7 +7,18 @@ import type { JsonObject, JsonValue } from './json'
  * del grafo: si dos pasos no dependen entre sí, corren a la vez sin pedirlo.
  */
 
-export const LANES = ['inline', 'container', 'local'] as const
+/**
+ * Carriles de ejecución.
+ *
+ * `heavy` sustituye al antiguo `container`: el nombre describe la NATURALEZA
+ * del trabajo (largo, con CPU real) y no dónde acaba corriendo, que puede ser
+ * GitHub Actions, un contenedor o una máquina propia según lo configurado.
+ *
+ * `local` es explícitamente la máquina del usuario. Existe por privacidad —
+ * material que no debe salir— y es **opt-in**, nunca el camino por defecto:
+ * ContentOS trabaja con ese ordenador apagado.
+ */
+export const LANES = ['inline', 'heavy', 'local'] as const
 export type Lane = (typeof LANES)[number]
 
 export const STEP_STATUSES = [
@@ -39,7 +50,7 @@ const StepSpecSchema = z.object({
     .regex(/^[a-z0-9_]+$/, 'La clave del paso va en minúsculas, dígitos y guión bajo'),
   uses: z.string().min(1),
   needs: z.array(z.string()).default([]),
-  lane: z.enum(['inline', 'container', 'local']).default('inline'),
+  lane: z.enum(['inline', 'heavy', 'local']).default('inline'),
   timeoutS: z.number().int().positive().max(86_400).default(300),
   retries: z.number().int().min(0).max(10).default(3),
   priority: z.number().int().min(0).max(9).default(5),

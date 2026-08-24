@@ -10,6 +10,7 @@ const config: NextConfig = {
     '@contentos/agents',
     '@contentos/adapters',
     '@contentos/video',
+    '@contentos/media',
   ],
 
   // PGlite carga WASM: debe quedar fuera del bundle. En producción, con

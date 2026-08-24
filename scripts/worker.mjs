@@ -10,7 +10,7 @@ const INTERVALO = Number(process.env.TICK_INTERVAL_MS ?? 15_000)
 const SECRET = process.env.WORKER_SECRET
 // El carril 'local' es el del trabajo pesado (render de vídeo): solo lo drena
 // una máquina de verdad, nunca una función serverless.
-const LANES = process.env.WORKER_LANES ?? 'inline,local'
+const LANES = process.env.WORKER_LANES ?? 'inline,heavy,local'
 
 console.log(
   `Worker en marcha → ${URL_BASE} · carriles [${LANES}] · cada ${INTERVALO / 1000}s. Ctrl+C para parar.`,
