@@ -147,6 +147,9 @@ La fase más grande y la más arriesgada.
 
 ## Fase 5 — Contenido y estrategia · M
 
+> **Estado:** completa salvo el Trend Agent. Cada afirmación con cifra de un
+> guion apunta a un `knowledge_item` del proyecto o el guion se rechaza.
+
 - Trend Agent con momentum y caducidad
 - Strategy Agent: ideas, calendario, formatos
 - Script Agent: hooks, estructura, CTA
@@ -163,6 +166,11 @@ La fase más grande y la más arriesgada.
 ---
 
 ## Fase 6 — Publicación · L
+
+> **Estado:** el motor está completo y probado sin credenciales
+> ([ADR-0021](ADR/0021-publicar-sin-duplicar.md)): aprobación, verificación de
+> cuenta en cada envío, idempotencia y reconciliación en dos fases. Lo que
+> falta de cada plataforma es su OAuth y su auditoría, no código de motor.
 
 Orden deliberado: de menos a más fricción.
 
