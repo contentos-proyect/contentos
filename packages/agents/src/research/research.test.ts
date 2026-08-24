@@ -70,7 +70,7 @@ const URL_B = 'https://otra.es/ganaderia.rss'
 function deps(): EngineDeps {
   return {
     db: h.db,
-    registry: createRegistry({ fetcher, router: null }),
+    registry: createRegistry({ research: { fetcher, router: null } }),
     worker: 'test',
   }
 }

@@ -15,6 +15,12 @@ import {
   mediaFactcheck,
   type MediaDeps,
 } from './media/handlers'
+import {
+  createContentIdeas,
+  createContentScript,
+  createContentSocial,
+  type ContentDeps,
+} from './content/handlers'
 
 /**
  * Handlers integrados.
@@ -78,11 +84,26 @@ export const systemPrune: StepHandler = async (ctx) => {
   return borrados
 }
 
-export function createRegistry(
-  research?: ResearchDeps,
-  video?: VideoDeps,
-  media?: MediaDeps,
-): HandlerRegistry {
+/**
+ * Capacidades que se le dan al registro.
+ *
+ * Un objeto y no una lista de parámetros: son cuatro capas hoy y crecerán, y
+ * `createRegistry(undefined, undefined, algo)` es la clase de llamada que
+ * acaba pasando el argumento en la posición equivocada sin que nada avise.
+ */
+export interface RegistryDeps {
+  research?: ResearchDeps
+  video?: VideoDeps
+  media?: MediaDeps
+  content?: ContentDeps
+}
+
+export function createRegistry({
+  research,
+  video,
+  media,
+  content,
+}: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
       handler: systemHeartbeat,
@@ -142,6 +163,22 @@ export function createRegistry(
       .register('media.factcheck', {
         handler: mediaFactcheck,
         description: 'Contrasta lo dicho en el vídeo con lo investigado, sin modelo',
+      })
+  }
+
+  if (content) {
+    registry
+      .register('content.ideas', {
+        handler: createContentIdeas(content),
+        description: 'Propone ideas apoyadas en lo que este proyecto investigó',
+      })
+      .register('content.script', {
+        handler: createContentScript(content),
+        description: 'Escribe el guion y comprueba que cada cifra tenga respaldo',
+      })
+      .register('content.social', {
+        handler: createContentSocial(content),
+        description: 'Redacta títulos, descripciones y etiquetas por plataforma',
       })
   }
 
@@ -292,9 +329,57 @@ export const MEDIA_UNDERSTAND_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * De lo investigado a algo publicable.
+ *
+ * Los tres pasos gastan modelo, así que el orden importa por otra razón que en
+ * los demás workflows: cada uno **estrecha** lo que el siguiente puede decir.
+ * `ideas` solo ve hallazgos de este proyecto; `script` solo ve los hallazgos de
+ * SU idea; `social` solo ve el guion. Estrechar en cada salto es más barato y
+ * más seguro que pedirle al modelo que se limite.
+ */
+export const CONTENT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'content.cycle',
+  version: 1,
+  description: 'Propone ideas, escribe el guion y redacta los textos de publicación',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'ideas',
+      uses: 'content.ideas',
+      priority: 6,
+      timeoutS: 180,
+      retries: 1,
+      with: { hours: 72, maxIdeas: 5 },
+      costEstimateCents: 2,
+    },
+    {
+      key: 'script',
+      uses: 'content.script',
+      needs: ['ideas'],
+      priority: 6,
+      timeoutS: 240,
+      retries: 1,
+      with: { durationS: 60 },
+      costEstimateCents: 3,
+    },
+    {
+      key: 'social',
+      uses: 'content.social',
+      needs: ['script'],
+      priority: 7,
+      timeoutS: 240,
+      retries: 1,
+      with: { platforms: ['youtube', 'instagram', 'tiktok'] },
+      costEstimateCents: 2,
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  CONTENT_WORKFLOW,
 ]

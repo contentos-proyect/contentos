@@ -73,11 +73,8 @@ let outDir: string
 function deps(): EngineDeps {
   return {
     db: h.db,
-    registry: createRegistry(undefined, {
-      renderers: [renderer],
-      outDir,
-      publicDir: outDir,
-      workDir: outDir,
+    registry: createRegistry({
+      video: { renderers: [renderer], outDir, publicDir: outDir, workDir: outDir },
     }),
     worker: 'test',
   }

@@ -186,10 +186,8 @@ function stack(): MediaStack {
 function deps(): EngineDeps {
   return {
     db: h.db,
-    registry: createRegistry(undefined, undefined, {
-      stack: stack(),
-      workDir,
-      quota: cuotaMemoria(),
+    registry: createRegistry({
+      media: { stack: stack(), workDir, quota: cuotaMemoria() },
     }),
     worker: 'test',
   }

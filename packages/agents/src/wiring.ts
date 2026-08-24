@@ -79,16 +79,17 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
   //
   // La cuota diaria de multimedia va al MISMO libro que la de los modelos: es
   // la cuenta la que tiene el límite, no cada adaptador por su lado.
-  const registry = createRegistry(
-    { fetcher, router },
-    {
+  const registry = createRegistry({
+    research: { fetcher, router },
+    video: {
       renderers,
       outDir: paths.outDir,
       publicDir: paths.publicDir,
       workDir: join(paths.outDir, 'tmp'),
     },
-    { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
-  )
+    media: { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
+    content: { router },
+  })
 
   const deps: EngineDeps = {
     db,
