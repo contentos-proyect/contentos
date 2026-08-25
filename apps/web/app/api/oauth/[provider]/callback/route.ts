@@ -1,0 +1,98 @@
+import { cookies } from 'next/headers'
+import { NextResponse } from 'next/server'
+import { asProjectId, igualSeguro } from '@contentos/core'
+import {
+  COOKIE_ESTADO,
+  canjearCodigo,
+  guardarCredencial,
+  leerEstado,
+  PROVEEDORES,
+} from '../../../../../lib/oauth'
+import { db } from '../../../../../lib/engine'
+
+export const dynamic = 'force-dynamic'
+
+/** Vuelve a la pantalla de conexiones con un mensaje entendible. */
+function volver(origen: string, slug: string, params: Record<string, string>): NextResponse {
+  const u = new URL(`${origen}/projects/${slug || ''}/conexiones`)
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v)
+  return NextResponse.redirect(u.toString())
+}
+
+/**
+ * La vuelta de la plataforma.
+ *
+ * Orden deliberado: primero se comprueba el estado, y solo después se toca el
+ * código. Canjear antes de validar significaría que cualquiera que fabrique una
+ * vuelta consigue que el sistema haga una petición con las credenciales de la
+ * app — y en el peor caso, que se guarde en este proyecto un token de una
+ * cuenta que no es de nadie de aquí.
+ */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ provider: string }> },
+): Promise<NextResponse> {
+  const { provider } = await params
+  const url = new URL(request.url)
+  const origen = url.origin
+
+  const tarro = await cookies()
+  const guardado = tarro.get(COOKIE_ESTADO)?.value ?? ''
+  // La cookie se quema pase lo que pase: un estado de un solo uso que sobrevive
+  // al primer intento deja de ser de un solo uso.
+  tarro.delete(COOKIE_ESTADO)
+
+  const info = leerEstado(guardado)
+  const slug = info?.slug ?? ''
+
+  if (!PROVEEDORES[provider]) {
+    return volver(origen, slug, { error: 'proveedor-desconocido' })
+  }
+
+  // El usuario dijo que no, o la plataforma se quejó.
+  const rechazo = url.searchParams.get('error')
+  if (rechazo) {
+    return volver(origen, slug, { error: 'rechazado', detalle: rechazo.slice(0, 80) })
+  }
+
+  const recibido = url.searchParams.get('state') ?? ''
+  if (!guardado || !info || !igualSeguro(guardado, recibido)) {
+    return volver(origen, slug, { error: 'estado-invalido' })
+  }
+
+  const code = url.searchParams.get('code') ?? ''
+  if (!code) return volver(origen, slug, { error: 'sin-codigo' })
+
+  const projectId = asProjectId(info.projectId)
+
+  try {
+    const token = await canjearCodigo(provider, code)
+    if (!token.accessToken) return volver(origen, slug, { error: 'sin-token' })
+
+    await guardarCredencial(projectId, provider, token)
+
+    const database = await db()
+    await database.withProject(projectId, (sql) =>
+      sql.query(
+        `insert into events (project_id, kind, severity, actor, summary, data)
+         values ($1, 'oauth.connected', 'info', 'user:alberto', $2, $3)`,
+        [
+          projectId,
+          `Cuenta de ${PROVEEDORES[provider]!.nombre} conectada`,
+          JSON.stringify({ provider, scopes: token.scope, renovable: Boolean(token.refreshToken) }),
+        ],
+      ),
+    )
+
+    // Sin refresh token el acceso caduca en una hora y el sistema deja de poder
+    // trabajar de noche. Se avisa aquí porque el síntoma —«dejó de publicar»—
+    // aparecería mucho después y sin pista de por qué.
+    return volver(origen, slug, {
+      ok: provider,
+      ...(token.refreshToken ? {} : { aviso: 'sin-refresco' }),
+    })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return volver(origen, slug, { error: 'canje-fallido', detalle: msg.slice(0, 120) })
+  }
+}

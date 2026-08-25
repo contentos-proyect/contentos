@@ -523,3 +523,70 @@ export async function cancelarPublicacionAction(formData: FormData): Promise<voi
 export async function analizarAction(formData: FormData): Promise<void> {
   await lanzarCiclo(formData, LEARNING_WORKFLOW, 'aprendizaje')
 }
+
+// ---------------------------------------------------------------------------
+// Conexiones
+// ---------------------------------------------------------------------------
+
+/**
+ * Olvida una credencial guardada.
+ *
+ * Importa decir lo que NO hace: el token sigue vivo en la plataforma. Revocarlo
+ * de verdad hay que hacerlo en la cuenta de Google o Meta, y la pantalla lo
+ * dice en vez de dar a entender que aquí se ha cortado todo.
+ */
+export async function desconectarAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const provider = String(formData.get('provider') ?? '')
+  if (!provider) return
+
+  const { borrarCredencial } = await import('../lib/oauth')
+  await borrarCredencial(projectId, provider)
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into events (project_id, kind, severity, actor, summary)
+       values ($1, 'oauth.disconnected', 'info', 'user:alberto', $2)`,
+      [projectId, `Cuenta de ${provider} desconectada de este proyecto`],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Empieza a vigilar una carpeta de Drive. */
+export async function añadirCarpetaAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const folderId = String(formData.get('folderId') ?? '').trim()
+  const folderName = String(formData.get('folderName') ?? '').trim() || 'Carpeta de Drive'
+  const onNew = String(formData.get('onNew') ?? 'understand')
+  if (!folderId) return
+  if (!['ignore', 'ingest', 'understand'].includes(onNew)) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into drive_folders (project_id, folder_id, folder_name, on_new)
+       values ($1,$2,$3,$4)
+       on conflict (project_id, folder_id) do update
+          set folder_name = excluded.folder_name, on_new = excluded.on_new, enabled = true`,
+      [projectId, folderId, folderName, onNew],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+export async function quitarCarpetaAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('folderId') ?? '')
+  if (!id) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(`delete from drive_folders where id = $1`, [id]),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}

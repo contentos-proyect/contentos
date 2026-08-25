@@ -1,10 +1,4 @@
-import type {
-  Availability,
-  Cuenta,
-  PublishRequest,
-  PublishResult,
-  Publisher,
-} from './ports'
+import type { Availability, Cuenta, PublishRequest, PublishResult, Publisher } from './ports'
 
 /**
  * Publica en ninguna parte, y lo hace bien.

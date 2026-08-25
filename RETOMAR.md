@@ -14,9 +14,20 @@ npm run dev
 Y abrir http://localhost:3100. No hace falta Docker, ni cuentas, ni claves.
 La base local persiste en `.data/contentos` con lo que ya se investigó.
 
-**Trampa que cuesta media hora:** PGlite bloquea el directorio de datos.
-Hay que **parar el servidor antes de migrar**. Y si el puerto queda ocupado,
-liberarlo por puerto, no por nombre de proceso:
+**Trampa que cuesta media hora, y es peor de lo que parece:** PGlite es una
+base EN PROCESO. Si el servidor de desarrollo la tiene abierta mientras la CLI
+migra, cada uno trabaja sobre su copia en memoria y el último en volcar pisa al
+otro. El síntoma desconcierta: la migración dice «aplicada», el registro queda
+escrito, y la tabla **no existe**.
+
+Así que: **parar el servidor SIEMPRE antes de migrar**. Si ya ha pasado, la
+salida es reaplicar —las migraciones son idempotentes:
+
+```bash
+node scripts/reaplicar-migracion.mjs 0010_drive && npm run db:migrate
+```
+
+Y si el puerto queda ocupado, liberarlo por puerto, no por nombre de proceso:
 
 ```bash
 powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }"

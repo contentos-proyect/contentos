@@ -777,3 +777,26 @@ export async function aprendizajesProyecto(projectId: ProjectId): Promise<Aprend
     ),
   )
 }
+
+export interface CarpetaDrive {
+  id: string
+  folder_id: string
+  folder_name: string
+  folder_path: string | null
+  enabled: boolean
+  on_new: string
+  last_sync_at: string | null
+  last_error: { motivo?: string } | null
+  created_at: string
+}
+
+export async function carpetasDrive(projectId: ProjectId): Promise<CarpetaDrive[]> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.query<CarpetaDrive>(
+      `select id, folder_id, folder_name, folder_path, enabled, on_new,
+              last_sync_at, last_error, created_at
+         from drive_folders order by created_at`,
+    ),
+  )
+}

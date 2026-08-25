@@ -112,7 +112,8 @@ export const MODULOS_PROYECTO: Modulo[] = [
     descripcion: 'Redes sociales y Google Drive',
     icono: 'enchufe',
     estado: 'requiere-conexion',
-    pendiente: 'Hace falta autorizar cada cuenta con OAuth. El motor ya está listo.',
+    pendiente:
+      'El circuito de OAuth está entero y las credenciales se guardan cifradas. Falta que crees la app en cada plataforma: la pantalla dice cómo.',
   },
   {
     slug: 'analitica',

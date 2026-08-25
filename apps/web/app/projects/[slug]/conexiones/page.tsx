@@ -1,172 +1,153 @@
+import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
-import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { canalesProyecto } from '../../../../lib/queries'
-import { conectarEnsayoAction } from '../../../acciones'
+import { cargarProyecto } from '../../../../lib/proyecto'
+import { canalesProyecto, carpetasDrive } from '../../../../lib/queries'
+import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
+import {
+  añadirCarpetaAction,
+  conectarEnsayoAction,
+  desconectarAction,
+  quitarCarpetaAction,
+} from '../../../acciones'
 
 export const dynamic = 'force-dynamic'
 
-/**
- * Qué hace falta para conectar cada sitio.
- *
- * Esta pantalla no puede conectar nada por su cuenta: OAuth exige que Alberto
- * autorice en el sitio de cada plataforma, y varias además exigen que la app
- * pase una revisión antes de poder publicar. Así que lo que hace es explicar
- * exactamente qué falta, cuánto cuesta y en qué orden conviene hacerlo, en vez
- * de enseñar un botón «Conectar» que abra un error.
- *
- * Lo que sí se puede hacer hoy es conectar un canal de ENSAYO, que recorre el
- * circuito entero sin mandar nada a ninguna parte. Sirve para ver el flujo
- * completo funcionando antes de arriesgar una cuenta de verdad.
- */
-
-interface Plataforma {
-  clave: string
-  nombre: string
-  quePasa: string
-  pasos: string[]
-  gratis: boolean
+const MENSAJES: Record<string, { cls: string; texto: string }> = {
+  'estado-invalido': {
+    cls: 'err',
+    texto:
+      'La vuelta de la plataforma no coincidía con lo que se había mandado. No se ha conectado nada. Si acabas de intentarlo, vuelve a empezar: el permiso caduca a los diez minutos.',
+  },
+  rechazado: { cls: 'warn', texto: 'La autorización se canceló. No se ha guardado nada.' },
+  'sin-codigo': { cls: 'err', texto: 'La plataforma no devolvió el código de autorización.' },
+  'sin-token': { cls: 'err', texto: 'La plataforma no devolvió ningún token utilizable.' },
+  'canje-fallido': { cls: 'err', texto: 'No se pudo canjear el código por un token.' },
+  'proveedor-desconocido': { cls: 'err', texto: 'Ese proveedor no existe.' },
 }
 
-const PLATAFORMAS: Plataforma[] = [
-  {
-    clave: 'youtube',
-    nombre: 'YouTube',
-    quePasa:
-      'Es la primera que conviene conectar: la API es estable, la cuota gratuita da de sobra y no exige revisión previa para subir a tu propio canal.',
-    pasos: [
-      'Crear un proyecto en Google Cloud Console (gratis).',
-      'Activar la YouTube Data API v3 y crear credenciales OAuth de tipo aplicación web.',
-      'Añadir http://localhost:3100/api/oauth/youtube como URI de redirección.',
-      'Pegar el ID y el secreto en la configuración de ContentOS.',
-    ],
-    gratis: true,
-  },
-  {
-    clave: 'instagram',
-    nombre: 'Instagram',
-    quePasa:
-      'Va por la API de Meta y exige una cuenta profesional vinculada a una página de Facebook. Publicar requiere que la app pase la revisión de Meta.',
-    pasos: [
-      'Convertir la cuenta a profesional y vincularla a una página de Facebook.',
-      'Crear una app en developers.facebook.com.',
-      'Pedir los permisos instagram_content_publish y pages_read_engagement.',
-      'Pasar la revisión de Meta antes de poder publicar de verdad.',
-    ],
-    gratis: true,
-  },
-  {
-    clave: 'facebook',
-    nombre: 'Facebook',
-    quePasa: 'Misma app de Meta que Instagram. Si conectas una, la otra sale casi gratis.',
-    pasos: ['Reutilizar la app de Meta.', 'Pedir el permiso pages_manage_posts.'],
-    gratis: true,
-  },
-  {
-    clave: 'tiktok',
-    nombre: 'TikTok',
-    quePasa:
-      'Hasta pasar su auditoría, todo lo que se suba queda en privado o como borrador. Es una limitación suya, no nuestra.',
-    pasos: [
-      'Registrarse en developers.tiktok.com.',
-      'Crear una app y pedir el scope video.publish.',
-      'Pasar la auditoría de contenido de TikTok para poder publicar en público.',
-    ],
-    gratis: true,
-  },
-  {
-    clave: 'x',
-    nombre: 'X',
-    quePasa:
-      'El nivel gratuito de su API está muy limitado y el de pago cuesta bastante al mes. Conviene decidir si compensa antes de invertir tiempo aquí.',
-    pasos: [
-      'Valorar si el alcance en X justifica el coste de su API.',
-      'Si compensa, crear un proyecto en developer.x.com.',
-    ],
-    gratis: false,
-  },
-]
-
-export default async function Conexiones({ params }: ParamsProyecto) {
+/**
+ * Dónde puede trabajar este proyecto.
+ *
+ * El circuito de OAuth está entero: pedir permiso, volver comprobando el
+ * estado, canjear el código, guardar el token cifrado y desconectar. Lo único
+ * que falta de cada plataforma es que Alberto cree la app y pegue dos variables
+ * en `.env.local`, y esta pantalla dice exactamente cuáles y dónde sacarlas.
+ *
+ * Cuando faltan, el botón no desaparece: se convierte en las instrucciones.
+ * Un botón que no está deja al usuario sin saber qué hacer; uno que abre un
+ * error de Google es peor.
+ */
+export default async function Conexiones({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const { slug } = await params
+  const sp = await searchParams
   const { proyecto } = await cargarProyecto(slug)
-  const canales = await canalesProyecto(proyecto.id)
-  const porPlataforma = new Map(canales.map((c) => [c.platform, c]))
-  const ensayo = porPlataforma.get('dry-run')
+
+  const [canales, conectadas, carpetas] = await Promise.all([
+    canalesProyecto(proyecto.id),
+    conexionesDe(proyecto.id).catch(() => []),
+    carpetasDrive(proyecto.id),
+  ])
+
+  const proveedores = todosLosProveedores()
+  const porProveedor = new Map(conectadas.map((c) => [c.provider, c]))
+  const ensayo = canales.find((c) => c.platform === 'dry-run')
+  const google = porProveedor.get('google')
+
+  const err = typeof sp['error'] === 'string' ? sp['error'] : null
+  const ok = typeof sp['ok'] === 'string' ? sp['ok'] : null
+  const detalle = typeof sp['detalle'] === 'string' ? sp['detalle'] : null
+  const sinRefresco = sp['aviso'] === 'sin-refresco'
+  const falta = typeof sp['falta'] === 'string' ? sp['falta'] : null
+  const hayKek = Boolean(process.env['CONTENTOS_KEK'])
 
   return (
     <main>
       <Cabecera
         titulo="Conexiones"
         migas={proyecto.name}
-        lede="Dónde puede publicar este proyecto. Cada cuenta pertenece a este proyecto y solo a este."
+        lede="Dónde puede publicar y de dónde puede leer este proyecto. Cada cuenta pertenece a este proyecto y solo a este."
       />
 
-      <div className="aviso">
-        <b>El motor de publicación ya está terminado y probado.</b>
-        <p>
-          Verifica la cuenta antes de cada envío, no publica dos veces aunque se caiga la red a
-          mitad, y nunca manda nada sin permiso. Lo único que falta de cada plataforma es que tú
-          autorices la cuenta: eso no lo puede hacer el sistema por ti.
-        </p>
-      </div>
-
-      <section className="seccion">
-        <h2>Ensayo</h2>
-        <div className="card">
-          <div className="between">
-            <div style={{ flex: 1 }}>
-              <b>Canal de ensayo</b>
-              <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-                Recorre el circuito completo —preparar, pedir permiso, verificar cuenta, enviar,
-                reconciliar— sin mandar nada a ninguna parte. Es la forma de ver todo funcionando
-                hoy, sin arriesgar una cuenta real.
-              </p>
-            </div>
-            {ensayo ? (
-              <span className="tag ok">conectado</span>
-            ) : (
-              <form action={conectarEnsayoAction}>
-                <input type="hidden" name="projectId" value={proyecto.id} />
-                <input type="hidden" name="slug" value={slug} />
-                <button className="ghost" type="submit">
-                  Activar ensayo
-                </button>
-              </form>
-            )}
-          </div>
-          {ensayo && (
-            <p className="muted mono" style={{ margin: '8px 0 0', fontSize: 12 }}>
-              {ensayo.handle} · desde {hace(ensayo.created_at)}
-            </p>
-          )}
+      {ok && (
+        <div className="aviso ok">
+          <b>Cuenta conectada.</b>
+          <p>
+            {sinRefresco
+              ? 'Ojo: la plataforma no devolvió permiso de larga duración, así que el acceso caducará en una hora. Desconecta y vuelve a conectar aceptando el acceso permanente.'
+              : 'El token se ha guardado cifrado y atado a este proyecto.'}
+          </p>
         </div>
-      </section>
+      )}
+
+      {err && (
+        <div className={`aviso ${MENSAJES[err]?.cls ?? 'err'}`}>
+          <b>No se ha conectado.</b>
+          <p>
+            {MENSAJES[err]?.texto ?? err}
+            {detalle && <span className="mono"> · {detalle}</span>}
+          </p>
+        </div>
+      )}
+
+      {falta && (
+        <div className="aviso warn">
+          <b>Esa plataforma todavía no tiene credenciales de aplicación.</b>
+          <p>Abajo están los pasos exactos para conseguirlas. Son gratis.</p>
+        </div>
+      )}
+
+      {!hayKek && (
+        <div className="aviso warn">
+          <b>Falta la clave maestra.</b>
+          <p>
+            Sin <code>CONTENTOS_KEK</code> no se puede guardar ninguna credencial: dejarlas en claro
+            «de momento» es exactamente cómo se filtran. Genérala con{' '}
+            <code>
+              node -e
+              "console.log(require(&apos;crypto&apos;).randomBytes(32).toString(&apos;hex&apos;))"
+            </code>{' '}
+            y ponla en <code>.env.local</code>. Guárdala también en tu gestor de contraseñas: si se
+            pierde, hay que reconectar todas las cuentas.
+          </p>
+        </div>
+      )}
 
       <section className="seccion">
-        <h2>Redes sociales</h2>
-        {PLATAFORMAS.map((p) => {
-          const canal = porPlataforma.get(p.clave)
+        <h2>Cuentas</h2>
+        {proveedores.map((p) => {
+          const conectada = porProveedor.get(p.proveedor.clave)
           return (
-            <div className="card" key={p.clave} style={{ marginBottom: 10 }}>
+            <div className="card" key={p.proveedor.clave} style={{ marginBottom: 10 }}>
               <div className="between" style={{ alignItems: 'flex-start' }}>
                 <span style={{ color: 'var(--muted)', paddingTop: 2, marginRight: 10 }}>
                   <Icon name="enchufe" size={18} />
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="between">
-                    <b>{p.nombre}</b>
-                    {canal ? (
-                      <span className="tag ok">{canal.handle ?? 'conectado'}</span>
+                    <b>{p.proveedor.nombre}</b>
+                    {conectada ? (
+                      <span className="tag ok">conectada</span>
+                    ) : p.configurado ? (
+                      <span className="tag">listo para conectar</span>
                     ) : (
                       <span className="tag warn">te toca a ti</span>
                     )}
-                    {!p.gratis && <span className="tag err">de pago</span>}
                   </div>
-                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-                    {p.quePasa}
-                  </p>
-                  {!canal && (
+
+                  {conectada ? (
+                    <p className="muted mono" style={{ margin: '6px 0 0', fontSize: 12 }}>
+                      desde {hace(conectada.createdAt)}
+                      {conectada.expiresAt ? ` · caduca ${hace(conectada.expiresAt)}` : ''}
+                      {conectada.scopes.length > 0 ? ` · ${conectada.scopes.length} permisos` : ''}
+                    </p>
+                  ) : !p.configurado ? (
                     <ol
                       style={{
                         margin: '10px 0 0',
@@ -181,6 +162,39 @@ export default async function Conexiones({ params }: ParamsProyecto) {
                         </li>
                       ))}
                     </ol>
+                  ) : (
+                    <p className="muted" style={{ margin: '6px 0 0', fontSize: 13.5 }}>
+                      Te llevará a {p.proveedor.nombre} para que autorices. El token se guarda
+                      cifrado y solo sirve en este proyecto.
+                    </p>
+                  )}
+                </div>
+
+                <div style={{ flex: 'none', display: 'flex', gap: 8 }}>
+                  {conectada ? (
+                    <form action={desconectarAction}>
+                      <input type="hidden" name="projectId" value={proyecto.id} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="provider" value={p.proveedor.clave} />
+                      <button type="submit" className="ghost peligro">
+                        Desconectar
+                      </button>
+                    </form>
+                  ) : (
+                    p.configurado &&
+                    hayKek && (
+                      <a
+                        className="ghost principal"
+                        href={`/api/oauth/${p.proveedor.clave}/start?proyecto=${slug}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '7px 14px',
+                        }}
+                      >
+                        Conectar
+                      </a>
+                    )
                   )}
                 </div>
               </div>
@@ -191,27 +205,115 @@ export default async function Conexiones({ params }: ParamsProyecto) {
 
       <section className="seccion">
         <h2>Google Drive</h2>
+        {!google ? (
+          <div className="card">
+            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+              Apunta una carpeta de Drive a este proyecto y, cuando aparezca un archivo nuevo,
+              ContentOS lo detecta y arranca el trabajo solo. Necesita la misma cuenta de Google que
+              YouTube — conecta arriba y vuelve aquí.
+            </p>
+          </div>
+        ) : (
+          <>
+            <form action={añadirCarpetaAction} className="card" style={{ marginBottom: 10 }}>
+              <input type="hidden" name="projectId" value={proyecto.id} />
+              <input type="hidden" name="slug" value={slug} />
+              <div className="campo-doble">
+                <div className="campo">
+                  <label htmlFor="folderId">Identificador de la carpeta</label>
+                  <input id="folderId" name="folderId" type="text" placeholder="1a2B3c..." />
+                  <p className="ayuda">
+                    Está en la dirección de la carpeta en Drive, después de <code>/folders/</code>.
+                  </p>
+                </div>
+                <div className="campo">
+                  <label htmlFor="folderName">Cómo llamarla aquí</label>
+                  <input id="folderName" name="folderName" type="text" placeholder="Contenido" />
+                </div>
+              </div>
+              <div className="campo">
+                <label htmlFor="onNew">Qué hacer con lo que aparezca</label>
+                <select id="onNew" name="onNew" defaultValue="understand">
+                  <option value="understand">Procesarlo entero: transcribir y entender</option>
+                  <option value="ingest">Solo registrarlo en la biblioteca</option>
+                  <option value="ignore">Nada por ahora</option>
+                </select>
+              </div>
+              <button type="submit" className="ghost">
+                Vigilar esta carpeta
+              </button>
+            </form>
+
+            {carpetas.length > 0 && (
+              <div className="lista">
+                {carpetas.map((c) => (
+                  <div className="fila" key={c.id}>
+                    <span style={{ color: 'var(--muted)' }}>
+                      <Icon name="nube" size={16} />
+                    </span>
+                    <div className="cuerpo">
+                      <b>{c.folder_name}</b>
+                      <p className="mono">
+                        {c.folder_id} ·{' '}
+                        {c.last_sync_at ? `revisada ${hace(c.last_sync_at)}` : 'sin revisar aún'}
+                      </p>
+                    </div>
+                    <span className={`tag ${c.enabled ? 'ok' : ''}`}>
+                      {c.enabled ? c.on_new : 'pausada'}
+                    </span>
+                    <form action={quitarCarpetaAction}>
+                      <input type="hidden" name="projectId" value={proyecto.id} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="folderId" value={c.id} />
+                      <button type="submit" className="ghost peligro">
+                        Quitar
+                      </button>
+                    </form>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="seccion">
+        <h2>Ensayo</h2>
         <div className="card">
           <div className="between">
-            <b>Sincronizar una carpeta</b>
-            <span className="tag warn">te toca a ti</span>
+            <div style={{ flex: 1 }}>
+              <b>Canal de ensayo</b>
+              <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+                Recorre el circuito completo —preparar, pedir permiso, verificar cuenta, enviar,
+                reconciliar— sin mandar nada a ninguna parte. Sirve para ver todo funcionando hoy
+                sin arriesgar una cuenta real. No inventa métricas: lo que no se publicó, no se
+                midió.
+              </p>
+            </div>
+            {ensayo ? (
+              <span className="tag ok">activo</span>
+            ) : (
+              <form action={conectarEnsayoAction}>
+                <input type="hidden" name="projectId" value={proyecto.id} />
+                <input type="hidden" name="slug" value={slug} />
+                <button className="ghost" type="submit">
+                  Activar ensayo
+                </button>
+              </form>
+            )}
           </div>
-          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-            La idea: apuntas una carpeta de Drive a este proyecto y, cuando aparece un archivo
-            nuevo, ContentOS lo detecta y arranca el trabajo solo. Necesita las mismas credenciales
-            de Google Cloud que YouTube, así que conviene hacer los dos de una sentada.
-          </p>
-          <ol style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13, color: 'var(--muted)' }}>
-            <li style={{ marginBottom: 3 }}>
-              Activar la Google Drive API en el mismo proyecto de Google Cloud.
-            </li>
-            <li style={{ marginBottom: 3 }}>
-              Pedir el permiso drive.readonly, que es el mínimo que sirve.
-            </li>
-            <li>Elegir aquí qué carpeta corresponde a este proyecto.</li>
-          </ol>
         </div>
       </section>
+
+      <div className="aviso">
+        <b>Cómo se guardan las credenciales.</b>
+        <p>
+          Cifradas con AES-256-GCM y atadas a este proyecto: aunque alguien con acceso a la base de
+          datos copiara la fila a otro proyecto, no descifraría. El aislamiento entre marcas no
+          depende solo de que las consultas estén bien escritas.{' '}
+          <Link href="/ajustes">Ver el estado del sistema →</Link>
+        </p>
+      </div>
     </main>
   )
 }
