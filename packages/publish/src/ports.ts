@@ -76,6 +76,43 @@ export interface Publisher {
    * - `undefined`     → NO SE PUEDE SABER. Ni reenviar ni descartar: preguntar.
    */
   findByIdempotency(key: string): Promise<PublishResult | null | undefined>
+  /**
+   * Cómo le está yendo a algo ya publicado.
+   *
+   * Misma disciplina de tres estados que `findByIdempotency`:
+   * - `Metricas` → esto es lo que hay.
+   * - `null`     → la plataforma responde pero no tiene datos todavía.
+   * - `undefined`→ esta plataforma NO sabe decirlo.
+   *
+   * La diferencia importa para el aprendizaje: "cero visitas" es un dato del
+   * que se aprende, "no lo sé" es una fila que no debe entrar en ninguna media.
+   */
+  metrics?(externalId: string): Promise<Metricas | null | undefined>
+}
+
+/**
+ * Lo que una plataforma sabe decir de una publicación ya subida.
+ *
+ * Todo opcional porque cada plataforma da lo suyo: YouTube no tiene "saves",
+ * Instagram no da retención por segundo, y X no da casi nada. Inventar un cero
+ * donde la plataforma no informa haría que el análisis aprendiera que esa
+ * métrica es siempre mala.
+ */
+export interface Metricas {
+  views?: number
+  reach?: number
+  likes?: number
+  comments?: number
+  shares?: number
+  saves?: number
+  /** Segundos vistos de media. */
+  avgWatchS?: number
+  /** Porción del vídeo vista de media, 0..1. */
+  retention?: number
+  ctr?: number
+  followersDelta?: number
+  /** La respuesta cruda, para no tener que migrar antes de saber qué importa. */
+  raw?: Record<string, unknown>
 }
 
 export type VeredictoReintento =

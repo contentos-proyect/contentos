@@ -95,8 +95,9 @@ export const MODULOS_PROYECTO: Modulo[] = [
     nombre: 'Calendario',
     descripcion: 'Qué sale y cuándo',
     icono: 'calendario',
-    estado: 'proximamente',
-    pendiente: 'La programación existe en el motor; falta la vista de calendario.',
+    estado: 'parcial',
+    pendiente:
+      'Es una agenda por días. La parrilla de mes con arrastre llegará cuando haya volumen que lo justifique.',
   },
   {
     slug: 'publicaciones',
@@ -119,15 +120,15 @@ export const MODULOS_PROYECTO: Modulo[] = [
     descripcion: 'Cómo funcionó lo publicado',
     icono: 'grafico',
     estado: 'requiere-conexion',
-    pendiente: 'Las métricas vienen de las plataformas; sin cuentas conectadas no hay de dónde.',
+    pendiente:
+      'El circuito de medición está hecho y probado. Los números los da cada plataforma, así que hasta conectar una cuenta no hay de dónde sacarlos.',
   },
   {
     slug: 'aprendizaje',
     nombre: 'Aprendizaje',
     descripcion: 'Qué ha aprendido el sistema y por qué',
     icono: 'cerebro',
-    estado: 'proximamente',
-    pendiente: 'Depende de tener métricas reales de las que aprender.',
+    estado: 'listo',
   },
   {
     slug: 'ajustes',

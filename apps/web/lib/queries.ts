@@ -438,6 +438,7 @@ export interface PublicacionesProyecto {
     visibility: string
     external_url: string | null
     last_error: { motivo?: string } | null
+    scheduled_for: string | null
     published_at: string | null
     created_at: string
   }[]
@@ -449,8 +450,8 @@ export async function publicacionesProyecto(projectId: ProjectId): Promise<Publi
   return database.withProject(projectId, async (sql) => {
     const publicaciones = await sql.query<PublicacionesProyecto['publicaciones'][number]>(
       `select id, platform, title, state, visibility, external_url, last_error,
-              published_at, created_at
-         from publications order by created_at desc limit 60`,
+              scheduled_for, published_at, created_at
+         from publications order by coalesce(scheduled_for, created_at) desc limit 60`,
     )
     const canales = await sql.one<{ n: string }>(
       `select count(*)::text as n from channels where status = 'connected'`,
@@ -522,6 +523,257 @@ export async function historialConfig(projectId: ProjectId): Promise<RevisionCon
     sql.query<RevisionConfig>(
       `select revision, reason, changed_by, created_at
          from project_config_revisions order by revision desc limit 30`,
+    ),
+  )
+}
+
+export interface GuionDetalle {
+  id: string
+  hook: string
+  cta: string | null
+  lang: string
+  status: string
+  duration_s: number | null
+  sections: { heading?: string; text: string }[]
+  citations: { text: string; knowledgeItemId: string }[]
+  created_at: string
+  idea: { id: string; title: string; angle: string | null } | null
+  respaldo: { id: string; title: string; url: string | null }[]
+  copias: {
+    id: string
+    platform: string
+    title: string | null
+    description: string | null
+    hashtags: string[]
+  }[]
+}
+
+/**
+ * Un guion con todo lo que hay detrás.
+ *
+ * El respaldo se resuelve con una consulta aparte contra `knowledge_items` en
+ * vez de confiar en el texto que el modelo guardó en la cita: así, si un
+ * hallazgo se borró o nunca existió, la pantalla lo enseña vacío en vez de
+ * mostrar una referencia que no lleva a ninguna parte.
+ */
+export async function guionDetalle(
+  projectId: ProjectId,
+  scriptId: string,
+): Promise<GuionDetalle | null> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const g = await sql.maybeOne<{
+      id: string
+      hook: string
+      cta: string | null
+      lang: string
+      status: string
+      duration_s: number | null
+      sections: GuionDetalle['sections']
+      citations: GuionDetalle['citations']
+      created_at: string
+      idea_id: string | null
+    }>(
+      `select id, hook, cta, lang, status, duration_s, sections, citations, created_at, idea_id
+         from scripts where id = $1`,
+      [scriptId],
+    )
+    if (!g) return null
+
+    const idea = g.idea_id
+      ? await sql.maybeOne<{ id: string; title: string; angle: string | null }>(
+          `select id, title, angle from content_ideas where id = $1`,
+          [g.idea_id],
+        )
+      : null
+
+    const ids = (Array.isArray(g.citations) ? g.citations : [])
+      .map((c) => c.knowledgeItemId)
+      .filter(Boolean)
+    const respaldo =
+      ids.length > 0
+        ? await sql.query<{ id: string; title: string; url: string | null }>(
+            `select id, title, url from knowledge_items where id = any($1::uuid[])`,
+            [ids],
+          )
+        : []
+
+    const copias = await sql.query<GuionDetalle['copias'][number]>(
+      `select id, platform, title, description, hashtags from social_copy
+        where script_id = $1 order by platform`,
+      [scriptId],
+    )
+
+    return {
+      ...g,
+      sections: Array.isArray(g.sections) ? g.sections : [],
+      citations: Array.isArray(g.citations) ? g.citations : [],
+      idea,
+      respaldo,
+      copias,
+    }
+  })
+}
+
+export interface IdeaDetalle {
+  id: string
+  title: string
+  angle: string | null
+  rationale: string | null
+  format: string
+  status: string
+  score: number | null
+  created_at: string
+  respaldo: { id: string; title: string; url: string | null; summary: string | null }[]
+  guiones: { id: string; hook: string; status: string }[]
+}
+
+export async function ideaDetalle(
+  projectId: ProjectId,
+  ideaId: string,
+): Promise<IdeaDetalle | null> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const i = await sql.maybeOne<{
+      id: string
+      title: string
+      angle: string | null
+      rationale: string | null
+      format: string
+      status: string
+      score: number | null
+      created_at: string
+      evidence: string[]
+    }>(
+      `select id, title, angle, rationale, format, status, score, created_at, evidence
+         from content_ideas where id = $1`,
+      [ideaId],
+    )
+    if (!i) return null
+
+    const respaldo =
+      i.evidence.length > 0
+        ? await sql.query<IdeaDetalle['respaldo'][number]>(
+            `select id, title, url, summary from knowledge_items where id = any($1::uuid[])`,
+            [i.evidence],
+          )
+        : []
+
+    const guiones = await sql.query<{ id: string; hook: string; status: string }>(
+      `select id, hook, status from scripts where idea_id = $1 order by created_at desc`,
+      [ideaId],
+    )
+
+    return { ...i, respaldo, guiones }
+  })
+}
+
+export interface FilaAnalitica {
+  publicationId: string
+  platform: string
+  title: string
+  publishedAt: string | null
+  views: number | null
+  reach: number | null
+  likes: number | null
+  comments: number | null
+  shares: number | null
+  retention: number | null
+  medidoAt: string | null
+}
+
+export interface Analitica {
+  filas: FilaAnalitica[]
+  publicadas: number
+  medidas: number
+  totales: { views: number; reach: number; interacciones: number }
+}
+
+/**
+ * Lo publicado con su última medición.
+ *
+ * `left join` a propósito: una publicación sin métricas tiene que aparecer
+ * igualmente, con los huecos vacíos. Esconderla daría la impresión de que se
+ * publicó menos de lo que se publicó, que es justo el número que hay que ver
+ * para saber si merece la pena conectar la analítica.
+ */
+export async function analiticaProyecto(projectId: ProjectId): Promise<Analitica> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const filas = await sql.query<{
+      publication_id: string
+      platform: string
+      title: string
+      published_at: string | null
+      views: string | null
+      reach: string | null
+      likes: string | null
+      comments: string | null
+      shares: string | null
+      retention: string | null
+      medido_at: string | null
+    }>(
+      `select p.id as publication_id, p.platform, p.title, p.published_at,
+              m.views::text, m.reach::text, m.likes::text, m.comments::text,
+              m.shares::text, m.retention::text, m.at as medido_at
+         from publications p
+         left join lateral (
+           select * from publication_metrics pm
+            where pm.publication_id = p.id order by pm.at desc limit 1
+         ) m on true
+        where p.state = 'published'
+        order by p.published_at desc nulls last
+        limit 60`,
+    )
+
+    const n = (v: string | null) => (v === null ? null : Number(v))
+    const salida = filas.map((f) => ({
+      publicationId: f.publication_id,
+      platform: f.platform,
+      title: f.title,
+      publishedAt: f.published_at,
+      views: n(f.views),
+      reach: n(f.reach),
+      likes: n(f.likes),
+      comments: n(f.comments),
+      shares: n(f.shares),
+      retention: n(f.retention),
+      medidoAt: f.medido_at,
+    }))
+
+    return {
+      filas: salida,
+      publicadas: salida.length,
+      medidas: salida.filter((f) => f.medidoAt !== null).length,
+      totales: {
+        views: salida.reduce((a, f) => a + (f.views ?? 0), 0),
+        reach: salida.reduce((a, f) => a + (f.reach ?? 0), 0),
+        interacciones: salida.reduce(
+          (a, f) => a + (f.likes ?? 0) + (f.comments ?? 0) + (f.shares ?? 0),
+          0,
+        ),
+      },
+    }
+  })
+}
+
+export interface Aprendizaje {
+  id: string
+  kind: string
+  statement: string
+  evidence: { grupos?: { etiqueta: string; n: number; media: number }[]; mejora?: number }
+  sample_size: number
+  confidence: string
+  applied: boolean
+  created_at: string
+}
+
+export async function aprendizajesProyecto(projectId: ProjectId): Promise<Aprendizaje[]> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.query<Aprendizaje>(
+      `select id, kind, statement, evidence, sample_size, confidence, applied, created_at
+         from learnings order by confidence desc, created_at desc limit 40`,
     ),
   )
 }

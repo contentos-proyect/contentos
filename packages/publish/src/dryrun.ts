@@ -1,4 +1,10 @@
-import type { Availability, Cuenta, PublishRequest, PublishResult, Publisher } from './ports'
+import type {
+  Availability,
+  Cuenta,
+  PublishRequest,
+  PublishResult,
+  Publisher,
+} from './ports'
 
 /**
  * Publica en ninguna parte, y lo hace bien.
@@ -60,6 +66,19 @@ export class DryRunPublisher implements Publisher {
     return this.enviados.get(key) ?? null
   }
 
+  /**
+   * El ensayo no inventa métricas.
+   *
+   * Sería trivial devolver números bonitos y haría la demo más lucida. También
+   * haría que el motor de aprendizaje sacara conclusiones de datos falsos, y
+   * esas conclusiones acabarían cambiando cómo escribe el sistema de verdad.
+   * `null` es la respuesta honesta: publicado en ninguna parte, visto por
+   * nadie.
+   */
+  async metrics(): Promise<null> {
+    return null
+  }
+
   /** Lo enviado en este proceso, para poder mirarlo desde fuera. */
   get historial(): readonly PublishResult[] {
     return [...this.enviados.values()]
@@ -97,6 +116,10 @@ export class NoConectado implements Publisher {
   }
 
   async findByIdempotency(): Promise<undefined> {
+    return undefined
+  }
+
+  async metrics(): Promise<undefined> {
     return undefined
   }
 }

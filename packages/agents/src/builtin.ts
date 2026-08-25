@@ -27,6 +27,7 @@ import {
   publishPlan,
   type PublishDeps,
 } from './publish/handlers'
+import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
 
 /**
  * Handlers integrados.
@@ -103,6 +104,7 @@ export interface RegistryDeps {
   media?: MediaDeps
   content?: ContentDeps
   publish?: PublishDeps
+  learning?: LearningDeps
 }
 
 export function createRegistry({
@@ -111,6 +113,7 @@ export function createRegistry({
   media,
   content,
   publish,
+  learning,
 }: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
@@ -206,6 +209,18 @@ export function createRegistry({
       .register('publish.reconcile', {
         handler: createPublishReconcile(publish),
         description: 'Cierra los envíos que quedaron en el aire',
+      })
+  }
+
+  if (learning) {
+    registry
+      .register('analytics.collect', {
+        handler: createAnalyticsCollect(learning),
+        description: 'Pregunta a cada plataforma cómo le va a lo publicado',
+      })
+      .register('learning.analyze', {
+        handler: learningAnalyze,
+        description: 'Saca patrones de lo medido, o dice por qué todavía no puede',
       })
   }
 
@@ -455,6 +470,40 @@ export const PUBLISH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * Medir y aprender.
+ *
+ * Diario por defecto, y no más a menudo: una pieza tarda días en enseñar de qué
+ * es capaz, así que recoger cada hora gastaría cuota para ver el mismo número.
+ *
+ * `analyze` corre siempre, aunque `collect` no haya traído nada nuevo. Es
+ * barato —no gasta ni un token— y así el día que se cruce el umbral de muestra
+ * el patrón aparece solo, sin esperar a la siguiente publicación.
+ */
+export const LEARNING_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'learning.cycle',
+  version: 1,
+  description: 'Recoge métricas de lo publicado y saca conclusiones',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'collect',
+      uses: 'analytics.collect',
+      priority: 7,
+      timeoutS: 600,
+      retries: 2,
+      with: { batch: 40 },
+    },
+    {
+      key: 'analyze',
+      uses: 'learning.analyze',
+      needs: ['collect'],
+      priority: 7,
+      timeoutS: 120,
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -462,4 +511,5 @@ export const BUILTIN_WORKFLOWS = [
   MEDIA_UNDERSTAND_WORKFLOW,
   CONTENT_WORKFLOW,
   PUBLISH_WORKFLOW,
+  LEARNING_WORKFLOW,
 ]

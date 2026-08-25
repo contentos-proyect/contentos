@@ -97,6 +97,7 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
     media: { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
     content: { router },
     publish: { publishers: publish.publishers },
+    learning: { publishers: publish.publishers },
   })
 
   const deps: EngineDeps = {

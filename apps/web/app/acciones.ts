@@ -7,6 +7,7 @@ import {
   CONTENT_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
+  LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   PUBLISH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
@@ -130,6 +131,7 @@ export async function agenteAction(formData: FormData): Promise<void> {
     [CONTENT_WORKFLOW.key]: CONTENT_WORKFLOW.key,
     [VIDEO_DIGEST_WORKFLOW.key]: VIDEO_DIGEST_WORKFLOW.key,
     [MAINTENANCE_WORKFLOW.key]: MAINTENANCE_WORKFLOW.key,
+    [LEARNING_WORKFLOW.key]: LEARNING_WORKFLOW.key,
   }
   // Lista blanca: el formulario no puede pedir que se programe cualquier cosa.
   if (!key || !WORKFLOWS[workflowKey]) return
@@ -383,4 +385,141 @@ export async function decidirAction(formData: FormData): Promise<void> {
   }
 
   revalidatePath('/', 'layout')
+}
+
+// ---------------------------------------------------------------------------
+// Decidir sobre lo que el sistema propone
+// ---------------------------------------------------------------------------
+
+/**
+ * Aprueba o descarta una idea.
+ *
+ * Aprobar una idea NO escribe el guion: son dos decisiones distintas y se
+ * toman en momentos distintos. Marcarla como aprobada es decirle al redactor
+ * "de estas, esta"; el guion se escribe cuando toque, con el ciclo normal o a
+ * mano. Juntarlas obligaría a esperar delante de la pantalla cada vez.
+ */
+export async function decidirIdeaAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const ideaId = String(formData.get('ideaId') ?? '')
+  const decision = String(formData.get('decision') ?? '')
+  if (!ideaId || !['approved', 'rejected', 'proposed'].includes(decision)) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(`update content_ideas set status = $2 where id = $1`, [ideaId, decision]),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Aprueba o rechaza un guion ya escrito. */
+export async function decidirGuionAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const scriptId = String(formData.get('scriptId') ?? '')
+  const decision = String(formData.get('decision') ?? '')
+  if (!scriptId || !['approved', 'rejected', 'draft'].includes(decision)) return
+
+  const database = await db()
+  await database.withProject(projectId, async (sql) => {
+    // Un guion RECHAZADO POR LOS GUARDARRAÍLES no se puede aprobar a mano desde
+    // aquí. Si se pudiera, el guardarraíl sería una sugerencia — y el que
+    // existe comprueba que ninguna cifra del guion esté inventada.
+    const actual = await sql.maybeOne<{ status: string }>(
+      `select status from scripts where id = $1`,
+      [scriptId],
+    )
+    if (!actual) return
+    if (actual.status === 'rejected' && decision === 'approved') return
+
+    await sql.query(`update scripts set status = $2 where id = $1`, [scriptId, decision])
+  })
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Escribe el guion de una idea concreta, ahora. */
+export async function escribirDesdeIdeaAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const ideaId = String(formData.get('ideaId') ?? '')
+  if (!ideaId) return
+
+  const database = await db()
+  await createRun(database, {
+    projectId,
+    spec: {
+      ...CONTENT_WORKFLOW,
+      // Se salta el paso de proponer ideas: ya hay una elegida. Volver a
+      // proponer gastaría cuota de modelo para ignorar el resultado.
+      steps: CONTENT_WORKFLOW.steps
+        .filter((p) => p.key !== 'ideas')
+        .map((p) =>
+          p.key === 'script' ? { ...p, needs: [], with: { ...(p.with ?? {}), ideaId } } : p,
+        ),
+    },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `guion:${ideaId}:${Date.now()}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, { batch: 8, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+// ---------------------------------------------------------------------------
+// Programar
+// ---------------------------------------------------------------------------
+
+/**
+ * Fija cuándo sale una publicación.
+ *
+ * Una fecha en el pasado se trata como "ahora": el motor ya filtra por
+ * `scheduled_for <= now()`, así que no hace falta un caso especial y no
+ * conviene inventarse uno que discrepe.
+ */
+export async function programarAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('publicationId') ?? '')
+  const cuando = String(formData.get('cuando') ?? '').trim()
+  if (!id) return
+
+  const fecha = cuando ? new Date(cuando) : null
+  if (cuando && Number.isNaN(fecha?.getTime())) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `update publications set scheduled_for = $2
+        where id = $1 and state in ('planned', 'approved')`,
+      [id, fecha],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Cancela un envío que todavía no ha salido. */
+export async function cancelarPublicacionAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('publicationId') ?? '')
+  if (!id) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      // Solo se cancela lo que aún no ha salido. 'publishing' NO entra: ahí no
+      // se sabe si llegó, y marcarlo cancelado sería afirmar que no.
+      `update publications set state = 'cancelled'
+        where id = $1 and state in ('planned', 'approved', 'awaiting_approval')`,
+      [id],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Recoge métricas y busca patrones, ahora. */
+export async function analizarAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, LEARNING_WORKFLOW, 'aprendizaje')
 }

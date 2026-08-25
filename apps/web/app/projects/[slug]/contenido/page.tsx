@@ -69,7 +69,12 @@ export default async function Contenido({ params }: ParamsProyecto) {
           <h2>Ideas</h2>
           <div className="lista">
             {ideas.map((i) => (
-              <div className="fila" key={i.id}>
+              <Link
+                className="fila"
+                key={i.id}
+                href={`/projects/${slug}/contenido/idea/${i.id}`}
+                style={{ textDecoration: 'none' }}
+              >
                 <div className="cuerpo">
                   <b>{i.title}</b>
                   <p>
@@ -79,7 +84,7 @@ export default async function Contenido({ params }: ParamsProyecto) {
                 </div>
                 <span className={`tag ${i.status === 'used' ? 'ok' : ''}`}>{i.status}</span>
                 <span className="cuando">{hace(i.created_at)}</span>
-              </div>
+              </Link>
             ))}
           </div>
         </section>
@@ -92,7 +97,12 @@ export default async function Contenido({ params }: ParamsProyecto) {
             {guiones.map((g) => {
               const e = ESTADO_GUION[g.status] ?? { txt: g.status, cls: '' }
               return (
-                <div className="fila" key={g.id}>
+                <Link
+                  className="fila"
+                  key={g.id}
+                  href={`/projects/${slug}/contenido/guion/${g.id}`}
+                  style={{ textDecoration: 'none' }}
+                >
                   <div className="cuerpo">
                     <b>{g.hook}</b>
                     <p>
@@ -102,7 +112,7 @@ export default async function Contenido({ params }: ParamsProyecto) {
                   </div>
                   <span className={`tag ${e.cls}`}>{e.txt}</span>
                   <span className="cuando">{hace(g.created_at)}</span>
-                </div>
+                </Link>
               )
             })}
           </div>

@@ -1,6 +1,7 @@
 import {
   CONTENT_WORKFLOW,
   MAINTENANCE_WORKFLOW,
+  LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   PUBLISH_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -140,23 +141,16 @@ export const AGENTES: Agente[] = [
     falta: 'La limpieza y el nivelado ya existen en el motor; falta exponerlos como paso propio.',
   },
   {
-    clave: 'analitica',
-    nombre: 'Analítica',
-    hace: 'Recoger cómo funcionó cada publicación y compararlas entre sí.',
+    clave: 'analista',
+    nombre: 'Analista',
+    hace: 'Recoge cómo va lo publicado y busca patrones: qué gancho, qué tema y qué hora funcionan mejor. Si la muestra no da, se calla.',
     icono: 'grafico',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta:
-      'Las métricas vienen de las plataformas. Sin cuentas conectadas no hay de dónde sacarlas.',
-  },
-  {
-    clave: 'aprendizaje',
-    nombre: 'Aprendizaje',
-    hace: 'Sacar conclusiones de los resultados y ajustar la estrategia, dejando siempre por qué.',
-    icono: 'cerebro',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta: 'Aprender de cero datos no es aprender. Espera a que haya analítica real.',
+    cadencia: 'programable',
+    workflowKey: LEARNING_WORKFLOW.key,
+    scheduleKey: 'aprendizaje',
+    // Diario y no más: una pieza tarda días en enseñar de qué es capaz, así que
+    // preguntar cada hora gastaría cuota para ver el mismo número.
+    sugerido: 24 * 3600,
   },
 ]
 
