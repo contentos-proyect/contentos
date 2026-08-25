@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **24 de agosto de 2026**. 425 pruebas en verde, todo commiteado.
+> Última sesión: **25 de agosto de 2026**. 457 pruebas en verde, todo commiteado.
 
 ## Arrancar otra vez
 
@@ -24,7 +24,7 @@ Así que: **parar el servidor SIEMPRE antes de migrar**. Si ya ha pasado, la
 salida es reaplicar —las migraciones son idempotentes:
 
 ```bash
-node scripts/reaplicar-migracion.mjs 0010_drive && npm run db:migrate
+npx tsx scripts/reaplicar-migracion.mjs 0010_drive && npm run db:migrate
 ```
 
 Y si el puerto queda ocupado, liberarlo por puerto, no por nombre de proceso:
@@ -35,65 +35,69 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 
 ## Dónde se quedó
 
-| Fase                   | Estado                                                          |
-| ---------------------- | --------------------------------------------------------------- |
-| 0 · Cimientos          | completa                                                        |
-| 1 · Fundación          | completa                                                        |
-| 2 · Drive + Research   | investigación y contradicciones completas · **Drive pendiente** |
-| 3 · Ingesta multimedia | **completa** · Drive aparte                                     |
-| 4 · Motor de vídeo     | **completa**: Remotion + FFmpeg                                 |
-| 5 · Contenido          | **completa**: ideas, guion y textos, con guardarraíles          |
-| 6 · Publicación        | motor **completo** y probado · faltan las cuentas reales        |
-| 7–8                    | sin empezar                                                     |
+| Fase                   | Estado                                                    |
+| ---------------------- | --------------------------------------------------------- |
+| 0 · Cimientos          | completa                                                  |
+| 1 · Fundación          | completa                                                  |
+| 2 · Investigación      | completa · **Drive: arquitectura lista, falta autorizar** |
+| 3 · Ingesta multimedia | completa                                                  |
+| 4 · Motor de vídeo     | completa: Remotion + FFmpeg                               |
+| 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles      |
+| 6 · Publicación        | motor completo · faltan las cuentas reales                |
+| 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar |
+| **Producto (web)**     | **13 pantallas conectadas al motor**                      |
 
-**425 pruebas en verde** (`npm test`). Lint, formato y build limpios.
+**457 pruebas en verde** (`npm test`). Lint, formato y build limpios.
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
 autónoma activa y 60 hallazgos reales de un RSS público, y _Ropa infantil_,
 vacío, que sirve de testigo del aislamiento.
 
-## El cambio de rumbo de esta sesión
+## Qué se puede hacer hoy, sin conectar nada
 
-Había empezado a montar la capa multimedia **en el ordenador de Alberto**
-—Whisper local, modelos en disco— y eso estaba mal por una razón que no es de
-coste: ContentOS existe para trabajar con esa máquina apagada. Un pipeline que
-necesita el portátil encendido no es autónomo.
+Abre http://localhost:3100 y hay una aplicación, no un prototipo. El circuito
+entero es recorrible con el **canal de ensayo**, que pasa por aprobar,
+verificar cuenta, enviar y reconciliar sin mandar nada a ninguna parte.
 
-Todo el cómputo pesado vive ahora en la nube y contra niveles gratuitos:
+| Pantalla       | Qué hace de verdad                                               |
+| -------------- | ---------------------------------------------------------------- |
+| Panel          | Estado de todos los proyectos y lo que necesita tu atención      |
+| Crear proyecto | Asistente de 4 etapas con los 16 datos; escribe la ficha real    |
+| Resumen        | Puesta en marcha calculada del estado real, no casillas manuales |
+| Investigación  | Fuentes, búsqueda y «¿qué encontraste en las últimas N horas?»   |
+| Agentes        | 11 agentes; los 6 construidos se encienden y programan de verdad |
+| Contenido      | Ideas y guiones con su respaldo, cada cifra trazada a su fuente  |
+| Biblioteca     | Vídeos con su estado de transcripción y comprensión              |
+| Calendario     | Agenda por días; programar y cancelar envíos                     |
+| Publicaciones  | Historial con estados reales, incluido «en el aire»              |
+| Conexiones     | OAuth entero + pasos exactos de cada plataforma + Drive          |
+| Analítica      | Lo publicado con su última medición                              |
+| Aprendizaje    | Patrones con su evidencia, o por qué todavía no hay ninguno      |
+| Ajustes        | La ficha completa, editable, con historial de cambios            |
 
-- **Transcripción** · Groq Whisper, con Cloudflare de respaldo.
-- **Comprensión** · Gemini 2.5 Flash.
-- **Sonda y edición** · FFmpeg, sin clave y sin cuota.
-- **Trabajo largo** · GitHub Actions, despertado **bajo demanda** por el latido.
+**Decisiones que conviene conocer antes de tocar nada:**
 
-Lo que hace que esto salga gratis no es el proveedor, es qué se le manda: al
-modelo le llega la transcripción y ocho fotogramas, nunca el archivo. **El
-vídeo no sale de la máquina; sale su destilado.**
-
-Registrado en [ADR-0019](docs/ADR/0019-multimedia-en-la-nube.md) y
-[ADR-0020](docs/ADR/0020-carriles-de-computo.md). El carril `local` sigue ahí,
-pero solo por privacidad y siempre opt-in.
+- **El registro de módulos manda.** `apps/web/lib/modules.ts` es la única fuente
+  sobre qué existe y en qué estado. Un módulo no puede presentarse como
+  terminado si ahí pone otra cosa.
+- **El aprendizaje no usa modelo.** Es estadística con tres umbrales, y se
+  calla cuando la muestra no da. Un LLM siempre encontraría un patrón.
+- **El ensayo no inventa métricas.** Devuelve `null`. Números falsos acabarían
+  cambiando cómo escribe el sistema de verdad.
+- **Las credenciales se cifran atadas al proyecto.** Copiar la fila a otro
+  proyecto no sirve: no descifra.
 
 ## Lo siguiente, en orden
 
-1. **Fase 7 · Aprendizaje por métricas** — cerrar el bucle desde lo publicado.
-   Ojo: su valor depende de que haya publicaciones reales de las que aprender.
-   La lógica sí puede escribirse y probarse con métricas sintéticas.
-2. **Adaptadores de plataforma reales** — YouTube primero. El motor ya está
-   hecho y probado; lo que falta de cada uno es su OAuth y una implementación
-   honesta de `findByIdempotency` ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
-3. **Adapter de Google Drive** — cierra la fase 2, y era lo que Alberto pidió
-   dejar para el final. Lo importante: los canales de notificación caducan en
-   días y hay que renovarlos con un job programado, más un barrido diario de
-   reconciliación por si se pierde un aviso. Confiar solo en push es cómo se
-   pierden archivos sin enterarse. Necesita credenciales OAuth suyas.
-
-## Lo que se puede probar hoy sin conectar nada
-
-El destino de publicación por defecto es un **ensayo**: recorre el circuito
-entero —aprobar, verificar la cuenta, enviar, reconciliar— y no manda nada a
-ninguna parte. Sirve para ver el flujo completo funcionando antes de arriesgar
-una cuenta de verdad.
+1. **Adaptador real de YouTube.** El motor de publicación está probado; falta
+   la implementación contra su API, y sobre todo decidir honestamente si puede
+   implementar `findByIdempotency` ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
+2. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
+   el agente que barra la carpeta y arranque el trabajo al ver algo nuevo.
+3. **Subida de archivos desde el navegador.** Necesita almacenamiento de
+   objetos; hoy la biblioteca ingiere por ruta de archivo.
+4. **Agentes de tendencias, estrategia, imagen y audio.** Los cuatro dependen
+   de piezas que ya existen a medias; el centro de agentes dice cuál a cada uno.
 
 ## Deuda apuntada, con fecha
 
