@@ -1,0 +1,174 @@
+import {
+  CONTENT_WORKFLOW,
+  MAINTENANCE_WORKFLOW,
+  MEDIA_UNDERSTAND_WORKFLOW,
+  PUBLISH_WORKFLOW,
+  RESEARCH_WORKFLOW,
+  VIDEO_DIGEST_WORKFLOW,
+} from '@contentos/agents'
+import type { IconName } from './modules'
+
+/**
+ * Los agentes, tal y como existen de verdad.
+ *
+ * Un «agente» en ContentOS no es un proceso con nombre propio: es un workflow
+ * que el motor sabe ejecutar. Esta tabla es la traducción entre lo que Alberto
+ * ve —«el investigador», «el redactor»— y lo que hay debajo, y es donde se
+ * nota si algo existe o no.
+ *
+ * Los que aún no están construidos aparecen igualmente, con lo que les falta.
+ * Esconderlos daría la impresión de que el producto es más pequeño de lo que
+ * pretende ser; enseñarlos como si funcionaran sería mentir. Se enseñan
+ * apagados y con su motivo.
+ */
+
+export type Cadencia =
+  /** Se puede programar para que corra solo cada X. */
+  | 'programable'
+  /** Solo tiene sentido cuando tú lo lanzas (subes un vídeo, mandas publicar). */
+  | 'a-demanda'
+  /** No construido todavía. */
+  | 'pendiente'
+
+export interface Agente {
+  clave: string
+  nombre: string
+  hace: string
+  icono: IconName
+  cadencia: Cadencia
+  /** Workflow del motor. Vacío si todavía no existe. */
+  workflowKey: string
+  /** Clave del horario en la tabla `schedules`. */
+  scheduleKey?: string
+  /** Intervalo sugerido si se enciende, en segundos. */
+  sugerido?: number
+  falta?: string
+}
+
+export const AGENTES: Agente[] = [
+  {
+    clave: 'investigador',
+    nombre: 'Investigador',
+    hace: 'Consulta las fuentes, destila lo que encuentra y detecta cifras que se contradicen.',
+    icono: 'lupa',
+    cadencia: 'programable',
+    workflowKey: RESEARCH_WORKFLOW.key,
+    scheduleKey: 'investigacion',
+    sugerido: 900,
+  },
+  {
+    clave: 'redactor',
+    nombre: 'Redactor',
+    hace: 'Propone ideas apoyadas en lo investigado, escribe el guion y los textos de cada plataforma.',
+    icono: 'crear',
+    cadencia: 'programable',
+    workflowKey: CONTENT_WORKFLOW.key,
+    scheduleKey: 'contenido',
+    sugerido: 6 * 3600,
+  },
+  {
+    clave: 'editor-video',
+    nombre: 'Editor de vídeo',
+    hace: 'Convierte lo investigado en un vídeo resumen, en todos los formatos.',
+    icono: 'biblioteca',
+    cadencia: 'programable',
+    workflowKey: VIDEO_DIGEST_WORKFLOW.key,
+    scheduleKey: 'video',
+    sugerido: 24 * 3600,
+  },
+  {
+    clave: 'comprension',
+    nombre: 'Comprensión de vídeo',
+    hace: 'Transcribe tu vídeo, entiende de qué habla, saca los momentos buenos y contrasta lo que dices.',
+    icono: 'cerebro',
+    cadencia: 'a-demanda',
+    workflowKey: MEDIA_UNDERSTAND_WORKFLOW.key,
+  },
+  {
+    clave: 'publicador',
+    nombre: 'Publicador',
+    hace: 'Prepara el envío, verifica la cuenta y publica. Nunca dos veces.',
+    icono: 'enviar',
+    cadencia: 'a-demanda',
+    workflowKey: PUBLISH_WORKFLOW.key,
+  },
+  {
+    clave: 'mantenimiento',
+    nombre: 'Mantenimiento',
+    hace: 'Da señal de vida, poda lo caducado y cierra los envíos que quedaron en el aire.',
+    icono: 'ajustes',
+    cadencia: 'programable',
+    workflowKey: MAINTENANCE_WORKFLOW.key,
+    scheduleKey: 'mantenimiento',
+    sugerido: 900,
+  },
+  {
+    clave: 'tendencias',
+    nombre: 'Tendencias',
+    hace: 'Detectar qué sube, qué formatos funcionan y qué sonidos se están usando.',
+    icono: 'grafico',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta: 'Necesita acceso a las APIs de tendencias de cada plataforma, que van con la cuenta.',
+  },
+  {
+    clave: 'estrategia',
+    nombre: 'Estrategia',
+    hace: 'Decidir de qué hablar y cuándo, con un calendario que se ajusta solo.',
+    icono: 'calendario',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta: 'Depende de tener métricas reales para saber qué funciona en este proyecto.',
+  },
+  {
+    clave: 'imagen',
+    nombre: 'Imagen',
+    hace: 'Generar y retocar miniaturas, carruseles y gráficos.',
+    icono: 'biblioteca',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta:
+      'El generador gratuito ya está integrado; falta el flujo que lo use dentro de una pieza.',
+  },
+  {
+    clave: 'audio',
+    nombre: 'Audio',
+    hace: 'Limpiar la voz, nivelar el volumen y poner música.',
+    icono: 'actividad',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta: 'La limpieza y el nivelado ya existen en el motor; falta exponerlos como paso propio.',
+  },
+  {
+    clave: 'analitica',
+    nombre: 'Analítica',
+    hace: 'Recoger cómo funcionó cada publicación y compararlas entre sí.',
+    icono: 'grafico',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta:
+      'Las métricas vienen de las plataformas. Sin cuentas conectadas no hay de dónde sacarlas.',
+  },
+  {
+    clave: 'aprendizaje',
+    nombre: 'Aprendizaje',
+    hace: 'Sacar conclusiones de los resultados y ajustar la estrategia, dejando siempre por qué.',
+    icono: 'cerebro',
+    cadencia: 'pendiente',
+    workflowKey: '',
+    falta: 'Aprender de cero datos no es aprender. Espera a que haya analítica real.',
+  },
+]
+
+export const OPCIONES_INTERVALO: { valor: number; texto: string }[] = [
+  { valor: 0, texto: 'Apagado' },
+  { valor: 300, texto: 'Cada 5 minutos' },
+  { valor: 600, texto: 'Cada 10 minutos' },
+  { valor: 900, texto: 'Cada 15 minutos' },
+  { valor: 1800, texto: 'Cada 30 minutos' },
+  { valor: 3600, texto: 'Cada hora' },
+  { valor: 10800, texto: 'Cada 3 horas' },
+  { valor: 21600, texto: 'Cada 6 horas' },
+  { valor: 43200, texto: 'Dos veces al día' },
+  { valor: 86400, texto: 'Una vez al día' },
+]

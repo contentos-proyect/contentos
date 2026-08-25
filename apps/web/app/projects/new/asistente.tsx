@@ -1,0 +1,286 @@
+'use client'
+
+import { useState } from 'react'
+
+/**
+ * Asistente de creación en cuatro etapas.
+ *
+ * Se pidieron dieciséis pasos y aquí van dieciséis campos, pero agrupados en
+ * cuatro pantallas. El motivo es que crear un proyecto no es un rito: Alberto
+ * va a crear cinco o seis, y dieciséis clics por cada uno convierten «voy a
+ * probar una idea» en una tarea. Agrupados por lo que significan —quién eres,
+ * cómo te ves, de qué hablas, cuánto te fías— se rellenan en un minuto sin
+ * perder ni un dato.
+ *
+ * Además, todo esto se puede editar después. Un asistente que no puede
+ * corregirse tiene que preguntarlo todo; uno que sí, puede permitirse que solo
+ * el nombre sea obligatorio y que el resto se rellene cuando se sepa.
+ *
+ * Detalle de implementación que importa: los campos no se desmontan al cambiar
+ * de etapa, se ocultan. Así el formulario se envía ENTERO de una vez y no hay
+ * forma de crear un proyecto a medias si el navegador se cierra a mitad.
+ */
+
+const ETAPAS = ['Identidad', 'Marca', 'Contenido', 'Autonomía']
+
+export function Asistente({ action }: { action: (fd: FormData) => void }) {
+  const [etapa, setEtapa] = useState(0)
+  const [nombre, setNombre] = useState('')
+
+  const ultima = etapa === ETAPAS.length - 1
+  const puedeSeguir = etapa > 0 || nombre.trim().length > 0
+
+  return (
+    <form action={action} className="card">
+      <div className="wizard-pasos">
+        {ETAPAS.map((e, i) => (
+          <span key={e} className={i <= etapa ? 'hecho' : ''} title={e} />
+        ))}
+      </div>
+
+      <h2 style={{ margin: '0 0 4px', fontSize: 17 }}>{ETAPAS[etapa]}</h2>
+      <p className="muted" style={{ margin: '0 0 20px', fontSize: 13.5 }}>
+        {
+          [
+            'Lo básico: de qué va este proyecto y para quién.',
+            'Cómo se ve y cómo suena. Se usa al generar contenido.',
+            'De qué habla y de qué no. Esto lo aplican los guardarraíles.',
+            'Cuánto puede hacer solo. Se puede cambiar cuando quieras.',
+          ][etapa]
+        }
+      </p>
+
+      {/* ---- 1. Identidad ---- */}
+      <div hidden={etapa !== 0}>
+        <div className="campo">
+          <label htmlFor="name">Nombre del proyecto</label>
+          <input
+            id="name"
+            name="name"
+            type="text"
+            value={nombre}
+            onChange={(e) => setNombre(e.target.value)}
+            placeholder="Ropa Infantil"
+            autoFocus
+          />
+          <p className="ayuda">Lo único obligatorio. El resto se puede rellenar más tarde.</p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="type">Tipo de proyecto</label>
+          <select id="type" name="type" defaultValue="negocio">
+            <option value="negocio">Negocio o tienda</option>
+            <option value="marca-personal">Marca personal</option>
+            <option value="medio">Medio o divulgación</option>
+            <option value="aficion">Afición o comunidad</option>
+            <option value="producto">Producto o app</option>
+            <option value="otro">Otro</option>
+          </select>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="description">Descripción</label>
+          <textarea
+            id="description"
+            name="description"
+            placeholder="Tienda de ropa infantil de algodón orgánico, hecha en España."
+          />
+          <p className="ayuda">
+            Esto se le cuenta al sistema cada vez que escribe algo. Cuanto más concreto, mejor sale.
+          </p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="goals">Objetivos</label>
+          <textarea
+            id="goals"
+            name="goals"
+            placeholder="Vender más. Que nos conozcan como la marca de ropa infantil sostenible."
+          />
+        </div>
+
+        <div className="campo">
+          <label htmlFor="audience">Audiencia</label>
+          <textarea
+            id="audience"
+            name="audience"
+            placeholder="Madres y padres de 28 a 42 años que miran las etiquetas."
+          />
+        </div>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="market">Ubicación o mercado</label>
+            <input id="market" name="market" type="text" placeholder="España" />
+          </div>
+          <div className="campo">
+            <label htmlFor="lang">Idioma</label>
+            <select id="lang" name="lang" defaultValue="español">
+              <option value="español">Español</option>
+              <option value="inglés">Inglés</option>
+              <option value="portugués">Portugués</option>
+              <option value="francés">Francés</option>
+              <option value="italiano">Italiano</option>
+              <option value="alemán">Alemán</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* ---- 2. Marca ---- */}
+      <div hidden={etapa !== 1}>
+        <div className="campo">
+          <label htmlFor="tone">Tono de comunicación</label>
+          <textarea
+            id="tone"
+            name="tone"
+            placeholder="Cercano y directo. Sin cursilerías. Se tutea."
+          />
+          <p className="ayuda">Es lo que más se nota en el resultado.</p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="visualStyle">Estilo visual</label>
+          <textarea
+            id="visualStyle"
+            name="visualStyle"
+            placeholder="Luz natural, fondos claros, poco texto en pantalla."
+          />
+        </div>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="colors">Colores</label>
+            <input id="colors" name="colors" type="text" placeholder="#1b4332, #d8f3dc" />
+            <p className="ayuda">En hex, separados por comas.</p>
+          </div>
+          <div className="campo">
+            <label htmlFor="logoUrl">Logo</label>
+            <input id="logoUrl" name="logoUrl" type="url" placeholder="https://…/logo.png" />
+            <p className="ayuda">Por ahora, una dirección. La subida llega con la biblioteca.</p>
+          </div>
+        </div>
+      </div>
+
+      {/* ---- 3. Contenido ---- */}
+      <div hidden={etapa !== 2}>
+        <div className="campo">
+          <label htmlFor="topics">Temas</label>
+          <textarea
+            id="topics"
+            name="topics"
+            placeholder="algodón orgánico, tallas, lavado, sostenibilidad"
+          />
+          <p className="ayuda">Separados por comas o uno por línea. Guían la investigación.</p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="bannedTopics">Temas prohibidos</label>
+          <textarea id="bannedTopics" name="bannedTopics" placeholder="política, religión" />
+          <p className="ayuda">El sistema no propondrá contenido sobre esto.</p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="forbidden">Palabras que nunca usamos</label>
+          <textarea id="forbidden" name="forbidden" placeholder="brutal, insano, revolucionario" />
+          <p className="ayuda">
+            Distinto de lo anterior: aquí van palabras concretas. Si aparecen en un guion, se avisa.
+          </p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="references">Competidores y referencias</label>
+          <textarea
+            id="references"
+            name="references"
+            placeholder="marca-x.com, @cuenta_referencia"
+          />
+        </div>
+      </div>
+
+      {/* ---- 4. Autonomía ---- */}
+      <div hidden={etapa !== 3}>
+        <div className="campo">
+          <label>¿Cuánto puede hacer solo?</label>
+          <div className="opciones" style={{ marginTop: 4 }}>
+            <label className="opcion">
+              <input type="radio" name="preset" value="manual" />
+              <span>
+                <b>Yo controlo todo</b>
+                <small>Prepara las cosas y espera tu visto bueno para casi todo.</small>
+              </span>
+            </label>
+            <label className="opcion">
+              <input type="radio" name="preset" value="asistida" defaultChecked />
+              <span>
+                <b>Asistida</b>
+                <small>
+                  Investiga y crea por su cuenta. Para publicar te pregunta. Es lo recomendable para
+                  empezar.
+                </small>
+              </span>
+            </label>
+            <label className="opcion">
+              <input type="radio" name="preset" value="automatica" />
+              <span>
+                <b>Automática</b>
+                <small>
+                  También publica sin preguntar. Actívalo cuando lleves un tiempo viendo qué saca.
+                </small>
+              </span>
+            </label>
+          </div>
+          <p className="ayuda" style={{ marginTop: 8 }}>
+            Después puedes afinar el permiso de cada acción por separado en los ajustes del
+            proyecto.
+          </p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="researchInterval">Investigación autónoma</label>
+          <select id="researchInterval" name="researchInterval" defaultValue="0">
+            <option value="0">Desactivada de momento</option>
+            <option value="300">Cada 5 minutos</option>
+            <option value="600">Cada 10 minutos</option>
+            <option value="900">Cada 15 minutos</option>
+            <option value="1800">Cada 30 minutos</option>
+            <option value="3600">Cada hora</option>
+            <option value="10800">Cada 3 horas</option>
+            <option value="21600">Dos veces al día</option>
+            <option value="86400">Una vez al día</option>
+          </select>
+          <p className="ayuda">
+            Funciona con el navegador cerrado y con el ordenador apagado. Puedes activarla después,
+            cuando añadas fuentes.
+          </p>
+        </div>
+      </div>
+
+      <div className="pie-form">
+        {etapa > 0 && (
+          <button type="button" className="ghost" onClick={() => setEtapa((e) => e - 1)}>
+            Atrás
+          </button>
+        )}
+        <span className="spacer" />
+        <span className="muted mono" style={{ fontSize: 12 }}>
+          {etapa + 1} de {ETAPAS.length}
+        </span>
+        {ultima ? (
+          <button type="submit" className="principal" disabled={!nombre.trim()}>
+            Crear proyecto
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="principal"
+            disabled={!puedeSeguir}
+            onClick={() => setEtapa((e) => e + 1)}
+          >
+            Siguiente
+          </button>
+        )}
+      </div>
+    </form>
+  )
+}

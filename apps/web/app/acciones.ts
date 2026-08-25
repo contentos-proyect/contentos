@@ -1,0 +1,386 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { asProjectId } from '@contentos/core'
+import { createRun, resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
+import {
+  CONTENT_WORKFLOW,
+  MAINTENANCE_WORKFLOW,
+  RESEARCH_WORKFLOW,
+  MEDIA_UNDERSTAND_WORKFLOW,
+  PUBLISH_WORKFLOW,
+  VIDEO_DIGEST_WORKFLOW,
+} from '@contentos/agents'
+import { db, engineDeps } from '../lib/engine'
+import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
+
+/**
+ * Las acciones del producto.
+ *
+ * Todas reciben un `projectId` por formulario y lo primero que hacen es
+ * convertirlo con `asProjectId`, que valida. Ninguna acepta un identificador
+ * que venga de otro sitio, y ninguna acepta un slug: el aislamiento se sostiene
+ * porque el id viaja explícito y validado, no porque nadie se equivoque.
+ */
+
+function idDe(formData: FormData) {
+  const bruto = String(formData.get('projectId') ?? '')
+  if (!bruto) throw new Error('falta el proyecto')
+  return asProjectId(bruto)
+}
+
+/** Drena la cola ahora mismo. En producción lo hace el reloj cada minuto. */
+export async function trabajarProyectoAction(formData: FormData): Promise<void> {
+  const deps = await engineDeps()
+  await tick(deps, { batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  revalidatePath('/', 'layout')
+  void formData
+}
+
+/**
+ * El modo «encárgate de esto».
+ *
+ * Enciende TODOS los ciclos recurrentes que el proyecto puede ejecutar, y
+ * deliberadamente **no toca los permisos**. Si publicar está en «pide permiso»,
+ * sigue pidiéndolo: este botón dice «trabaja sin que yo te empuje», no «haz lo
+ * que quieras». Confundir las dos cosas convertiría un botón cómodo en la
+ * forma más rápida de que algo salga a internet sin querer.
+ *
+ * Lo que enciende depende de lo que el proyecto tenga: sin fuentes no programa
+ * investigación, porque un ciclo que no puede encontrar nada solo genera ruido
+ * en el registro.
+ */
+export async function encargateAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const database = await db()
+  const config = await leerConfig(projectId)
+
+  const fuentes = await database.withProject(projectId, (sql) =>
+    sql.one<{ n: string }>(`select count(*)::text as n from sources where enabled`),
+  )
+  const hayFuentes = Number(fuentes.n) > 0
+
+  const intervalo = config.research.baseIntervalSeconds || 900
+
+  await upsertSchedule(database, {
+    projectId,
+    key: 'mantenimiento',
+    workflowKey: MAINTENANCE_WORKFLOW.key,
+    intervalSeconds: 900,
+    jitterSeconds: 60,
+    priority: 8,
+  })
+
+  if (hayFuentes) {
+    await upsertSchedule(database, {
+      projectId,
+      key: 'investigacion',
+      workflowKey: RESEARCH_WORKFLOW.key,
+      intervalSeconds: intervalo,
+      jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
+      priority: 5,
+    })
+    // El ciclo de contenido va MÁS ESPACIADO que la investigación a propósito:
+    // proponer ideas cada diez minutos sobre los mismos hallazgos gasta cuota
+    // de modelo para repetirse. Seis horas da tiempo a que haya material nuevo.
+    await upsertSchedule(database, {
+      projectId,
+      key: 'contenido',
+      workflowKey: CONTENT_WORKFLOW.key,
+      intervalSeconds: 6 * 3600,
+      jitterSeconds: 600,
+      priority: 6,
+    })
+  }
+
+  await database.withProject(projectId, async (sql) => {
+    await sql.query(
+      `insert into events (project_id, kind, severity, actor, summary, data)
+       values ($1, 'project.autopilot', 'info', 'user:alberto', $2, $3)`,
+      [
+        projectId,
+        hayFuentes
+          ? 'Modo autónomo activado: investigación y contenido en marcha'
+          : 'Modo autónomo activado, pero faltan fuentes que consultar',
+        JSON.stringify({ hayFuentes, intervalo }),
+      ],
+    )
+  })
+
+  await guardarConfig(
+    projectId,
+    { ...config, research: { ...config.research, enabled: hayFuentes } },
+    'modo autónomo activado',
+  )
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Enciende o apaga un ciclo recurrente. */
+export async function agenteAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const key = String(formData.get('key') ?? '')
+  const workflowKey = String(formData.get('workflowKey') ?? '')
+  const intervalo = Number(formData.get('interval') ?? 0)
+
+  const WORKFLOWS: Record<string, string> = {
+    [RESEARCH_WORKFLOW.key]: RESEARCH_WORKFLOW.key,
+    [CONTENT_WORKFLOW.key]: CONTENT_WORKFLOW.key,
+    [VIDEO_DIGEST_WORKFLOW.key]: VIDEO_DIGEST_WORKFLOW.key,
+    [MAINTENANCE_WORKFLOW.key]: MAINTENANCE_WORKFLOW.key,
+  }
+  // Lista blanca: el formulario no puede pedir que se programe cualquier cosa.
+  if (!key || !WORKFLOWS[workflowKey]) return
+
+  const database = await db()
+  await upsertSchedule(database, {
+    projectId,
+    key,
+    workflowKey,
+    intervalSeconds: intervalo > 0 ? intervalo : 3600,
+    jitterSeconds: intervalo > 0 ? Math.min(120, Math.round(intervalo / 10)) : 0,
+    priority: 5,
+    enabled: intervalo > 0,
+  })
+
+  // La investigación además se refleja en la ficha, porque otras pantallas
+  // preguntan por ella y no deben tener que deducirla de la tabla de horarios.
+  if (workflowKey === RESEARCH_WORKFLOW.key) {
+    const config = await leerConfig(projectId)
+    await guardarConfig(
+      projectId,
+      {
+        ...config,
+        research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 900 },
+      },
+      intervalo > 0
+        ? `investigación cada ${Math.round(intervalo / 60)} min`
+        : 'investigación apagada',
+    )
+  }
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Guarda la ficha completa del proyecto. */
+export async function guardarAjustesAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const anterior = await leerConfig(projectId)
+  const txt = (k: string) => String(formData.get(k) ?? '').trim()
+  const num = (k: string, def: number) => {
+    const v = Number(formData.get(k))
+    return Number.isFinite(v) && v >= 0 ? v : def
+  }
+
+  const autonomy: Record<string, number> = { ...anterior.autonomy }
+  for (const clave of ['READ', 'WRITE', 'PUBLISH']) {
+    const v = Number(formData.get(`autonomy.${clave}`))
+    if (Number.isFinite(v) && v >= 0 && v <= 3) autonomy[clave] = v
+  }
+
+  const config: ProjectConfig = {
+    identity: {
+      name: txt('name') || anterior.identity.name,
+      type: txt('type') || anterior.identity.type,
+      description: txt('description'),
+      goals: txt('goals'),
+      audience: txt('audience'),
+      market: txt('market'),
+      lang: txt('lang') || 'español',
+    },
+    brand: {
+      logoUrl: txt('logoUrl'),
+      colors: aLista(formData.get('colors')),
+      visualStyle: txt('visualStyle'),
+      tone: txt('tone'),
+    },
+    content: {
+      topics: aLista(formData.get('topics')),
+      bannedTopics: aLista(formData.get('bannedTopics')),
+      references: aLista(formData.get('references')),
+    },
+    voice: {
+      forbidden: aLista(formData.get('forbidden')),
+      maxHookChars: num('maxHookChars', anterior.voice.maxHookChars),
+      lang: txt('lang') || 'español',
+    },
+    research: anterior.research,
+    autonomy,
+  }
+
+  await guardarConfig(projectId, config, txt('motivo') || 'cambio manual desde la interfaz')
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into events (project_id, kind, severity, actor, summary)
+       values ($1, 'project.config_changed', 'info', 'user:alberto', 'Ficha del proyecto actualizada')`,
+      [projectId],
+    ),
+  )
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Fija el límite de gasto mensual del proyecto. */
+export async function guardarPresupuestoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const euros = Number(formData.get('limitEuros') ?? 0)
+  const cents = Number.isFinite(euros) && euros >= 0 ? Math.round(euros * 100) : 0
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into budgets (project_id, limit_cents, policy) values ($1, $2, $3)
+       on conflict (project_id) do update set limit_cents = excluded.limit_cents`,
+      [
+        projectId,
+        cents,
+        JSON.stringify({ thresholds: { '80': 'notify', '90': 'pause', '100': 'stop' } }),
+      ],
+    ),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Lanza un ciclo AHORA, sin esperar al reloj.
+ *
+ * Es el equivalente a "hazlo ya". La clave de idempotencia lleva la marca de
+ * tiempo a propósito: pulsar dos veces debe encolar dos ejecuciones, porque el
+ * usuario lo está pidiendo dos veces. Lo que no puede duplicarse es el trabajo
+ * automático, y ese va por otra clave.
+ */
+async function lanzarCiclo(
+  formData: FormData,
+  spec: { key: string; version: number; steps: unknown[] },
+  etiqueta: string,
+): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const database = await db()
+
+  await createRun(database, {
+    projectId,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    spec: spec as any,
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `${etiqueta}:manual:${Date.now()}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, { batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+export async function crearContenidoAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, CONTENT_WORKFLOW, 'contenido')
+}
+
+export async function crearVideoAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, VIDEO_DIGEST_WORKFLOW, 'video')
+}
+
+export async function publicarAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, PUBLISH_WORKFLOW, 'publicacion')
+}
+
+/**
+ * Ingiere un vídeo por ruta de archivo.
+ *
+ * Todavía no hay subida desde el navegador —hace falta almacenamiento de
+ * objetos y eso es la siguiente pieza—, así que de momento se apunta a un
+ * archivo que ya esté en la máquina que ejecuta el trabajo. Es limitado y la
+ * pantalla lo dice; lo que no hace es fingir que subió algo.
+ */
+export async function ingerirVideoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const filePath = String(formData.get('filePath') ?? '').trim()
+  if (!filePath) return
+
+  const database = await db()
+  await createRun(database, {
+    projectId,
+    spec: {
+      ...MEDIA_UNDERSTAND_WORKFLOW,
+      steps: MEDIA_UNDERSTAND_WORKFLOW.steps.map((paso) =>
+        paso.key === 'ingest' ? { ...paso, with: { filePath } } : paso,
+      ),
+    },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `medios:${filePath}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, { batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Conecta el canal de ensayo.
+ *
+ * Es el único destino que se puede dar de alta sin salir de la aplicación,
+ * porque es el único que no representa una cuenta de nadie. Los demás exigen
+ * que Alberto autorice en el sitio de la plataforma, y eso no se puede
+ * simular sin mentir.
+ */
+export async function conectarEnsayoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const database = await db()
+
+  await database.withProject(projectId, async (sql) => {
+    await sql.query(
+      `insert into channels (project_id, platform, external_account_id, handle, display_name, verified_at)
+       values ($1, 'dry-run', 'dry-run-account', '@ensayo', 'Canal de ensayo', now())
+       on conflict (project_id, platform, external_account_id) do nothing`,
+      [projectId],
+    )
+    await sql.query(
+      `insert into events (project_id, kind, severity, actor, summary)
+       values ($1, 'channel.connected', 'info', 'user:alberto',
+               'Canal de ensayo activado: el circuito de publicación se puede probar entero')`,
+      [projectId],
+    )
+  })
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Decide una aprobación y reanuda el paso en el mismo gesto.
+ *
+ * Se llama a `resumeApprovedStep` aquí aunque el latido también lo barra: así
+ * el efecto es inmediato al pulsar, en vez de tardar hasta un minuto. El
+ * barrido sigue existiendo como red por si esta llamada se cae a mitad.
+ */
+export async function decidirAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const id = String(formData.get('approvalId') ?? '')
+  const decision = String(formData.get('decision') ?? '')
+  const nota = String(formData.get('nota') ?? '').trim()
+  if (!id || !['approved', 'rejected'].includes(decision)) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `update approvals
+          set status = $2, decided_at = now(), decided_by = 'user:alberto', decision_note = $3
+        where id = $1 and status = 'pending'`,
+      [id, decision, nota || null],
+    ),
+  )
+
+  if (decision === 'approved') {
+    await resumeApprovedStep(database, projectId, id)
+    const deps = await engineDeps()
+    await tick(deps, { batch: 5, lanes: ['inline', 'heavy'], budgetMs: 20_000 })
+  }
+
+  revalidatePath('/', 'layout')
+}

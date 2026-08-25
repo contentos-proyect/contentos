@@ -1,0 +1,256 @@
+import { guardarAjustesAction, guardarPresupuestoAction } from '../../../acciones'
+import { Cabecera } from '../../../ui/piezas'
+import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
+import { ACCIONES_AUTONOMIA, NIVELES_AUTONOMIA } from '../../../../lib/config'
+
+export const dynamic = 'force-dynamic'
+
+/**
+ * La ficha del proyecto.
+ *
+ * Todo lo que se rellenó al crearlo, editable. Y no es un formulario de
+ * adorno: `identity.description`, `voice.forbidden` y `content.bannedTopics`
+ * son exactamente lo que leen los agentes al escribir. Cambiar el tono aquí
+ * cambia el tono del próximo guion.
+ *
+ * Cada guardado crea una revisión nueva con su motivo. El día que el sistema
+ * empiece a ajustarse la voz solo, la pregunta importante no será qué dice la
+ * configuración, sino quién la cambió y por qué.
+ */
+export default async function Ajustes({ params }: ParamsProyecto) {
+  const { slug } = await params
+  const { proyecto, config } = await cargarProyecto(slug)
+
+  return (
+    <main>
+      <Cabecera
+        titulo="Ajustes"
+        migas={proyecto.name}
+        lede="Esto es lo que el sistema sabe de tu proyecto. Es lo que usa para decidir de qué hablar y cómo escribirlo."
+      />
+
+      <form action={guardarAjustesAction} className="card">
+        <input type="hidden" name="projectId" value={proyecto.id} />
+        <input type="hidden" name="slug" value={slug} />
+
+        <h2 style={{ fontSize: 15, margin: '0 0 14px' }}>Identidad</h2>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="name">Nombre</label>
+            <input
+              id="name"
+              name="name"
+              type="text"
+              defaultValue={config.identity.name || proyecto.name}
+            />
+          </div>
+          <div className="campo">
+            <label htmlFor="type">Tipo</label>
+            <select id="type" name="type" defaultValue={config.identity.type || 'otro'}>
+              <option value="negocio">Negocio o tienda</option>
+              <option value="marca-personal">Marca personal</option>
+              <option value="medio">Medio o divulgación</option>
+              <option value="aficion">Afición o comunidad</option>
+              <option value="producto">Producto o app</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="description">Descripción</label>
+          <textarea
+            id="description"
+            name="description"
+            defaultValue={config.identity.description}
+          />
+          <p className="ayuda">Se le cuenta al sistema cada vez que escribe algo.</p>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="goals">Objetivos</label>
+          <textarea id="goals" name="goals" defaultValue={config.identity.goals} />
+        </div>
+
+        <div className="campo">
+          <label htmlFor="audience">Audiencia</label>
+          <textarea id="audience" name="audience" defaultValue={config.identity.audience} />
+        </div>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="market">Mercado</label>
+            <input id="market" name="market" type="text" defaultValue={config.identity.market} />
+          </div>
+          <div className="campo">
+            <label htmlFor="lang">Idioma</label>
+            <select id="lang" name="lang" defaultValue={config.identity.lang || 'español'}>
+              <option value="español">Español</option>
+              <option value="inglés">Inglés</option>
+              <option value="portugués">Portugués</option>
+              <option value="francés">Francés</option>
+              <option value="italiano">Italiano</option>
+              <option value="alemán">Alemán</option>
+            </select>
+          </div>
+        </div>
+
+        <h2 style={{ fontSize: 15, margin: '26px 0 14px' }}>Marca y voz</h2>
+
+        <div className="campo">
+          <label htmlFor="tone">Tono</label>
+          <textarea id="tone" name="tone" defaultValue={config.brand.tone} />
+        </div>
+
+        <div className="campo">
+          <label htmlFor="visualStyle">Estilo visual</label>
+          <textarea id="visualStyle" name="visualStyle" defaultValue={config.brand.visualStyle} />
+        </div>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="colors">Colores</label>
+            <input
+              id="colors"
+              name="colors"
+              type="text"
+              defaultValue={config.brand.colors.join(', ')}
+            />
+          </div>
+          <div className="campo">
+            <label htmlFor="logoUrl">Logo</label>
+            <input id="logoUrl" name="logoUrl" type="url" defaultValue={config.brand.logoUrl} />
+          </div>
+        </div>
+
+        <h2 style={{ fontSize: 15, margin: '26px 0 14px' }}>De qué se habla</h2>
+
+        <div className="campo">
+          <label htmlFor="topics">Temas</label>
+          <textarea id="topics" name="topics" defaultValue={config.content.topics.join(', ')} />
+        </div>
+
+        <div className="campo">
+          <label htmlFor="bannedTopics">Temas prohibidos</label>
+          <textarea
+            id="bannedTopics"
+            name="bannedTopics"
+            defaultValue={config.content.bannedTopics.join(', ')}
+          />
+        </div>
+
+        <div className="campo-doble">
+          <div className="campo">
+            <label htmlFor="forbidden">Palabras que nunca usamos</label>
+            <textarea
+              id="forbidden"
+              name="forbidden"
+              defaultValue={config.voice.forbidden.join(', ')}
+            />
+            <p className="ayuda">Si aparecen en un guion, el sistema avisa antes de que salga.</p>
+          </div>
+          <div className="campo">
+            <label htmlFor="maxHookChars">Largo máximo del gancho</label>
+            <input
+              id="maxHookChars"
+              name="maxHookChars"
+              type="number"
+              min={20}
+              max={300}
+              defaultValue={config.voice.maxHookChars}
+            />
+            <p className="ayuda">En caracteres. La primera frase de cada pieza.</p>
+          </div>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="references">Competidores y referencias</label>
+          <textarea
+            id="references"
+            name="references"
+            defaultValue={config.content.references.join(', ')}
+          />
+        </div>
+
+        <h2 style={{ fontSize: 15, margin: '26px 0 6px' }}>Qué puede hacer solo</h2>
+        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+          Cada acción por separado. Investigar puede ir solo mientras publicar sigue pidiendo
+          permiso — es justo lo que permite dejarlo trabajando de noche sin miedo.
+        </p>
+
+        {ACCIONES_AUTONOMIA.map((accion) => (
+          <div className="campo" key={accion.clave}>
+            <label htmlFor={`autonomy.${accion.clave}`}>
+              {accion.nombre}
+              <span className="muted" style={{ fontWeight: 400 }}>
+                {' '}
+                — {accion.explica}
+              </span>
+            </label>
+            <select
+              id={`autonomy.${accion.clave}`}
+              name={`autonomy.${accion.clave}`}
+              defaultValue={String(config.autonomy[accion.clave] ?? 1)}
+            >
+              {NIVELES_AUTONOMIA.map((n) => (
+                <option key={n.valor} value={n.valor}>
+                  {n.nombre} — {n.explica}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+
+        <div className="campo">
+          <label htmlFor="motivo">Motivo del cambio</label>
+          <input
+            id="motivo"
+            name="motivo"
+            type="text"
+            placeholder="Por ejemplo: el tono sonaba demasiado formal"
+          />
+          <p className="ayuda">
+            Opcional, pero queda en el historial. Dentro de seis meses agradecerás haberlo puesto.
+          </p>
+        </div>
+
+        <div className="pie-form">
+          <span className="spacer" />
+          <button type="submit" className="principal">
+            Guardar cambios
+          </button>
+        </div>
+      </form>
+
+      <form action={guardarPresupuestoAction} className="card" style={{ marginTop: 20 }}>
+        <input type="hidden" name="projectId" value={proyecto.id} />
+        <input type="hidden" name="slug" value={slug} />
+        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Presupuesto</h2>
+        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+          Ahora mismo este proyecto gasta <b>{(proyecto.spentCents / 100).toFixed(2)} €</b> este
+          mes. Todo lo que hace por defecto cabe en niveles gratuitos; el límite existe por si algún
+          día se autoriza algo de pago.
+        </p>
+        <div className="campo" style={{ maxWidth: 240 }}>
+          <label htmlFor="limitEuros">Límite mensual (€)</label>
+          <input
+            id="limitEuros"
+            name="limitEuros"
+            type="number"
+            min={0}
+            step="0.5"
+            defaultValue={(proyecto.limitCents / 100).toFixed(2)}
+          />
+          <p className="ayuda">0 = sin límite fijado.</p>
+        </div>
+        <div className="pie-form">
+          <span className="spacer" />
+          <button type="submit" className="ghost">
+            Guardar presupuesto
+          </button>
+        </div>
+      </form>
+    </main>
+  )
+}

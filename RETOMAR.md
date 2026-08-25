@@ -128,5 +128,8 @@ ninguna con tarjeta:
   con la cadena exacta `"true"`.
 - El ordenador de Alberto **no** es el sustrato de cómputo. Si una solución lo
   necesita encendido, es la solución equivocada: hay que buscarla en la nube.
-- ContentOS no toca nada de DinerControl: ni carpeta, ni base de datos, ni
-  `.env`, ni su `.claude/launch.json`.
+- **Vecindad sin dependencia** ([ADR-0022](docs/ADR/0022-vecindad-sin-dependencia.md)):
+  ContentOS no toca nada de DinerControl —carpeta, base de datos, `.env`,
+  `launch.json`, dependencias— y tampoco depende de él para nada. Si una
+  herramienta de desarrollo apunta por error a la configuración del vecino, se
+  mueve la herramienta, no se modifica al vecino.

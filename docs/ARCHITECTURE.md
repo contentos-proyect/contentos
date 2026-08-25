@@ -1,7 +1,16 @@
 # ContentOS — Arquitectura
 
-> Estado: **propuesta para revisión**. Nada de esto está implementado todavía.
-> Fecha: 2026-08-19 · Autor: Claude (Opus 5) para Alberto
+> **Vecindad sin dependencia.** ContentOS y DinerControl son sistemas
+> independientes que pueden coexistir en el mismo entorno, pero ninguno
+> depende funcional ni operativamente del otro: no comparten código, base de
+> datos, credenciales, configuración ni despliegue. Cada uno puede
+> desarrollarse, ejecutarse, probarse y desplegarse aunque el otro esté
+> apagado o ausente. Es un requisito permanente, detallado en
+> [ADR-0022](ADR/0022-vecindad-sin-dependencia.md).
+
+> Estado: **implementada** en su mayor parte. Escrita el 19 de agosto de 2026 como
+> propuesta; desde entonces las decisiones que cambiaron están recogidas en los
+> [ADR](ADR/README.md), que mandan sobre este documento cuando discrepen.
 
 ---
 

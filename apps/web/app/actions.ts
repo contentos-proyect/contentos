@@ -1,10 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { asProjectId } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
 import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
 import { db, engineDeps } from '../lib/engine'
+import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '../lib/config'
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -216,4 +218,139 @@ export async function researchNowAction(formData: FormData): Promise<void> {
   const deps = await engineDeps()
   await tick(deps, { batch: 10, budgetMs: 30_000 })
   revalidatePath(`/projects/${slug}`)
+}
+
+/**
+ * Presets de autonomía.
+ *
+ * Tres nombres que un humano entiende, traducidos a los niveles por acción que
+ * entiende el motor. La traducción vive aquí y no en la interfaz porque es una
+ * decisión de política, no de presentación: si mañana cambia lo que significa
+ * "asistida", cambia en un sitio.
+ *
+ * Ojo con "yo controlo todo": investigar se queda en nivel 2 igualmente. Leer
+ * fuentes públicas y guardarlas no tiene vuelta atrás que dar, y bajarlo
+ * dejaría el sistema sin hacer absolutamente nada — que no es lo que pide
+ * quien elige esa opción.
+ */
+const PRESETS: Record<string, Record<string, number>> = {
+  manual: { READ: 2, WRITE: 1, PUBLISH: 0 },
+  asistida: { READ: 3, WRITE: 3, PUBLISH: 1 },
+  automatica: { READ: 3, WRITE: 3, PUBLISH: 2 },
+}
+
+function slugificar(nombre: string): string {
+  return nombre
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60)
+}
+
+/** Crea el proyecto con toda su ficha de una sola vez. */
+export async function crearProyectoCompleto(formData: FormData): Promise<void> {
+  const name = String(formData.get('name') ?? '').trim()
+  if (!name) return
+
+  const base = slugificar(name)
+  if (!SLUG_RE.test(base)) return
+
+  const database = await db()
+
+  // Si el nombre choca, se numera en vez de fallar en silencio. Que "Vacas" ya
+  // exista no es motivo para que la pantalla se quede muda.
+  let slug = base
+  let creado: { id: string } | null = null
+  for (let i = 0; i < 20 && !creado; i++) {
+    creado = await database.withSystem((sql) =>
+      sql.maybeOne<{ id: string }>(
+        `insert into projects (slug, name) values ($1, $2)
+         on conflict (slug) do nothing returning id`,
+        [slug, name],
+      ),
+    )
+    if (!creado) slug = `${base}-${i + 2}`
+  }
+  if (!creado) return
+  const projectId = asProjectId(creado.id)
+
+  const txt = (k: string) => String(formData.get(k) ?? '').trim()
+  const intervalo = Number(formData.get('researchInterval') ?? 0)
+  const preset = String(formData.get('preset') ?? 'asistida')
+
+  const config: ProjectConfig = {
+    identity: {
+      name,
+      type: txt('type') || 'otro',
+      description: txt('description'),
+      goals: txt('goals'),
+      audience: txt('audience'),
+      market: txt('market'),
+      lang: txt('lang') || 'español',
+    },
+    brand: {
+      logoUrl: txt('logoUrl'),
+      colors: aLista(formData.get('colors')),
+      visualStyle: txt('visualStyle'),
+      tone: txt('tone'),
+    },
+    content: {
+      topics: aLista(formData.get('topics')),
+      bannedTopics: aLista(formData.get('bannedTopics')),
+      references: aLista(formData.get('references')),
+    },
+    voice: {
+      forbidden: aLista(formData.get('forbidden')),
+      maxHookChars: CONFIG_POR_DEFECTO.voice.maxHookChars,
+      lang: txt('lang') || 'español',
+    },
+    research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 900 },
+    autonomy: PRESETS[preset] ?? PRESETS['asistida']!,
+  }
+
+  await guardarConfig(projectId, config, 'creación del proyecto')
+
+  await database.withProject(projectId, async (sql) => {
+    await sql.query(
+      `insert into budgets (project_id, limit_cents, policy) values ($1, $2, $3)
+       on conflict (project_id) do nothing`,
+      [
+        projectId,
+        0,
+        JSON.stringify({ thresholds: { '80': 'notify', '90': 'pause', '100': 'stop' } }),
+      ],
+    )
+    await sql.query(
+      `insert into events (project_id, kind, severity, actor, summary)
+       values ($1, 'project.created', 'info', 'user:alberto', $2)`,
+      [projectId, `Proyecto "${name}" creado`],
+    )
+  })
+
+  // Mantenimiento desde el minuto cero: da señal de vida por proyecto aunque
+  // no haya nada más configurado.
+  await upsertSchedule(database, {
+    projectId,
+    key: 'mantenimiento',
+    workflowKey: MAINTENANCE_WORKFLOW.key,
+    intervalSeconds: 900,
+    jitterSeconds: 60,
+    priority: 8,
+  })
+
+  if (intervalo > 0) {
+    await upsertSchedule(database, {
+      projectId,
+      key: 'investigacion',
+      workflowKey: RESEARCH_WORKFLOW.key,
+      intervalSeconds: intervalo,
+      jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
+      priority: 5,
+    })
+  }
+
+  revalidatePath('/')
+  redirect(`/projects/${slug}`)
 }

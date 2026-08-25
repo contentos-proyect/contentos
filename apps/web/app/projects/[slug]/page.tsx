@@ -1,249 +1,148 @@
-import { notFound } from 'next/navigation'
-import { ResearchPanel } from './research'
-import { decideApproval } from '../../actions'
-import { db } from '../../../lib/engine'
-import {
-  absenceDigest,
-  findProjectBySlug,
-  projectRuns,
-  projectSchedules,
-  projectTimeline,
-} from '../../../lib/queries'
+import Link from 'next/link'
+import { Cabecera, Kpi, cadaCuanto, euros, hace } from '../../ui/piezas'
+import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
+import { projectTimeline, pulsoProyecto } from '../../../lib/queries'
+import { encargateAction, trabajarProyectoAction } from '../../acciones'
 
 export const dynamic = 'force-dynamic'
 
-const STATUS_TAG: Record<string, string> = {
-  succeeded: 'ok',
-  failed: 'err',
-  cancelled: 'err',
-  awaiting_approval: 'warn',
-  running: '',
-  pending: '',
-}
-
-function cuando(iso: string): string {
-  const d = new Date(iso)
-  const mins = Math.round((Date.now() - d.getTime()) / 60000)
-  if (mins < 1) return 'ahora'
-  if (mins < 60) return `hace ${mins} min`
-  if (mins < 1440) return `hace ${Math.round(mins / 60)} h`
-  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
-}
-
-export default async function ProjectPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ slug: string }>
-  searchParams: Promise<Record<string, string | string[] | undefined>>
-}) {
+/**
+ * El resumen de un proyecto.
+ *
+ * Contesta «¿esto está vivo y qué ha hecho?» sin obligar a entrar en ninguna
+ * sección. Los números salen todos de contar filas reales: si pone que hay 60
+ * hallazgos, hay 60 filas en la base de este proyecto y de ningún otro.
+ */
+export default async function ResumenProyecto({ params }: ParamsProyecto) {
   const { slug } = await params
-  const sp = await searchParams
-  const consulta = typeof sp['q'] === 'string' ? sp['q'] : ''
-  const ventanaHoras = Math.min(720, Math.max(1, Number(sp['h'] ?? 24) || 24))
-  const project = await findProjectBySlug(slug)
-  if (!project) notFound()
-
-  const database = await db()
-  const [digest, schedules, runs, timeline, approvals] = await Promise.all([
-    absenceDigest(project.id),
-    projectSchedules(project.id),
-    projectRuns(project.id),
-    projectTimeline(project.id, 40),
-    database.withProject(project.id, (sql) =>
-      sql.query<{
-        id: string
-        action: string
-        capability: string
-        reason: string
-        requested_at: string
-      }>(
-        `select id, action, capability, reason, requested_at from approvals
-          where status = 'pending' order by requested_at desc`,
-      ),
-    ),
+  const { proyecto, config } = await cargarProyecto(slug)
+  const [pulso, timeline] = await Promise.all([
+    pulsoProyecto(proyecto.id),
+    projectTimeline(proyecto.id, 15),
   ])
+
+  const investigando = config.research.enabled
+  const sinConfigurar = !config.identity.description && config.content.topics.length === 0
 
   return (
     <main>
-      <h1>{project.name}</h1>
-      <p className="lede">
-        <span className="mono">{project.slug}</span> · creado el{' '}
-        {new Date(project.createdAt).toLocaleDateString('es-ES')}
-      </p>
-
-      <h2>Durante tu ausencia · últimas 24 h</h2>
-      <div className="card">
-        {digest.total === 0 ? (
-          <div className="empty">
-            Nada todavía. Cuando la investigación autónoma esté activa (fase 2), aquí aparecerá lo
-            que el sistema hizo mientras no estabas.
-          </div>
-        ) : (
+      <Cabecera
+        titulo={proyecto.name}
+        migas="Proyecto"
+        lede={config.identity.description || 'Este proyecto todavía no tiene descripción.'}
+        acciones={
           <>
-            <div className="metrics" style={{ borderTop: 'none', paddingTop: 0, marginTop: 0 }}>
-              <div className="metric">
-                <div className="v">{digest.total}</div>
-                <div className="k">eventos</div>
-              </div>
-              <div className={`metric ${digest.errors > 0 ? 'bad' : ''}`}>
-                <div className="v">{digest.errors}</div>
-                <div className="k">errores</div>
-              </div>
-              {digest.byKind.slice(0, 4).map((k) => (
-                <div className="metric" key={k.kind}>
-                  <div className="v">{k.n}</div>
-                  <div className="k">{k.kind.replace(/^[a-z]+\./, '')}</div>
-                </div>
-              ))}
-            </div>
+            <form action={trabajarProyectoAction}>
+              <input type="hidden" name="projectId" value={proyecto.id} />
+              <button className="ghost" type="submit">
+                Trabajar ahora
+              </button>
+            </form>
+            <form action={encargateAction}>
+              <input type="hidden" name="projectId" value={proyecto.id} />
+              <input type="hidden" name="slug" value={slug} />
+              <button className="principal" type="submit">
+                Encárgate de esto
+              </button>
+            </form>
           </>
-        )}
+        }
+      />
+
+      {sinConfigurar && (
+        <div className="aviso warn">
+          <b>A este proyecto le falta contexto.</b>
+          <p>
+            Sin descripción ni temas, el sistema no sabe de qué buscar ni cómo escribir.{' '}
+            <Link href={`/projects/${slug}/ajustes`}>Rellenar su ficha →</Link>
+          </p>
+        </div>
+      )}
+
+      {!investigando && pulso.fuentesActivas === 0 && (
+        <div className="aviso">
+          <b>La investigación autónoma está apagada.</b>
+          <p>
+            Es lo que hace que el proyecto trabaje solo mientras tú no estás.{' '}
+            <Link href={`/projects/${slug}/investigacion`}>Añadir fuentes y encenderla →</Link>
+          </p>
+        </div>
+      )}
+
+      <div className="kpis">
+        <Kpi n={pulso.hallazgos24h} et="hallazgos en 24 h" />
+        <Kpi n={pulso.ideas} et="ideas propuestas" />
+        <Kpi n={pulso.guiones} et="guiones escritos" />
+        <Kpi n={pulso.activos} et="archivos en biblioteca" />
+        <Kpi n={pulso.publicaciones} et="publicaciones" />
+        <Kpi
+          n={pulso.contradicciones}
+          et="contradicciones sin resolver"
+          alerta={pulso.contradicciones > 0}
+        />
       </div>
 
-      {approvals.length > 0 && (
-        <>
-          <h2>Esperando tu decisión</h2>
-          <div className="stack">
-            {approvals.map((a) => (
-              <div className="card between" key={a.id}>
-                <div>
-                  <div>
-                    <span className="tag warn">{a.capability}</span>{' '}
-                    <span className="mono">{a.action}</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 13, marginTop: 5 }}>
-                    {a.reason}
-                  </div>
+      <section className="seccion">
+        <h2>Cómo está configurado</h2>
+        <div className="grid">
+          <div className="card">
+            <div className="between">
+              <b>Investigación</b>
+              <span className={`tag ${investigando ? 'ok' : ''}`}>
+                {investigando ? cadaCuanto(config.research.baseIntervalSeconds) : 'apagada'}
+              </span>
+            </div>
+            <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+              {pulso.fuentesActivas} de {pulso.fuentes} fuentes encendidas.
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="between">
+              <b>Publicar</b>
+              <span className={`tag ${(config.autonomy['PUBLISH'] ?? 1) >= 2 ? 'warn' : ''}`}>
+                {(config.autonomy['PUBLISH'] ?? 1) >= 2 ? 'sin preguntar' : 'pide permiso'}
+              </span>
+            </div>
+            <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+              {(config.autonomy['PUBLISH'] ?? 1) >= 2
+                ? 'El sistema puede publicar por su cuenta.'
+                : 'Nada sale sin tu visto bueno.'}
+            </p>
+          </div>
+
+          <div className="card">
+            <div className="between">
+              <b>Gasto este mes</b>
+              <span className="tag ok">{euros(proyecto.spentCents)}</span>
+            </div>
+            <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+              {proyecto.spentCents === 0
+                ? 'Todo lo que hace cabe en niveles gratuitos.'
+                : `Límite: ${proyecto.limitCents > 0 ? euros(proyecto.limitCents) : 'sin fijar'}.`}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="seccion">
+        <h2>Lo que ha hecho</h2>
+        {timeline.length === 0 ? (
+          <p className="empty">Todavía nada. En cuanto tenga trabajo que hacer, aparecerá aquí.</p>
+        ) : (
+          <div className="lista linea-tiempo">
+            {timeline.map((e) => (
+              <div key={e.id} className={`fila ${e.severity}`}>
+                <div className="cuerpo">
+                  <b>{e.summary}</b>
+                  <p className="mono">{e.actor ?? e.kind}</p>
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <form action={decideApproval}>
-                    <input type="hidden" name="approvalId" value={a.id} />
-                    <input type="hidden" name="projectId" value={project.id} />
-                    <input type="hidden" name="slug" value={project.slug} />
-                    <input type="hidden" name="decision" value="approve" />
-                    <button type="submit">Aprobar</button>
-                  </form>
-                  <form action={decideApproval}>
-                    <input type="hidden" name="approvalId" value={a.id} />
-                    <input type="hidden" name="projectId" value={project.id} />
-                    <input type="hidden" name="slug" value={project.slug} />
-                    <input type="hidden" name="decision" value="reject" />
-                    <button className="ghost" type="submit">
-                      Rechazar
-                    </button>
-                  </form>
-                </div>
+                <span className="cuando">{hace(e.at)}</span>
               </div>
             ))}
           </div>
-        </>
-      )}
-
-      <ResearchPanel
-        projectId={project.id}
-        slug={project.slug}
-        query={consulta}
-        hours={ventanaHoras}
-      />
-
-      <h2>Programaciones</h2>
-      <div className="card scroll-x">
-        {schedules.length === 0 ? (
-          <div className="empty">Sin programaciones.</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Clave</th>
-                <th>Workflow</th>
-                <th>Cada</th>
-                <th>Próxima</th>
-                <th>Última</th>
-              </tr>
-            </thead>
-            <tbody>
-              {schedules.map((s) => (
-                <tr key={s.key}>
-                  <td className="mono">{s.key}</td>
-                  <td className="mono muted">{s.workflow_key}</td>
-                  <td>{Math.round(s.interval_s / 60)} min</td>
-                  <td className="muted">{cuando(s.next_run_at)}</td>
-                  <td className="muted">{s.last_run_at ? cuando(s.last_run_at) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
-      </div>
-
-      <h2>Ejecuciones</h2>
-      <div className="card scroll-x">
-        {runs.length === 0 ? (
-          <div className="empty">Ninguna ejecución todavía.</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Workflow</th>
-                <th>Estado</th>
-                <th>Pasos</th>
-                <th>Cuándo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((r) => (
-                <tr key={r.id}>
-                  <td className="mono">{r.workflow_key}</td>
-                  <td>
-                    <span className={`tag ${STATUS_TAG[r.status] ?? ''}`}>{r.status}</span>
-                  </td>
-                  <td className="mono muted">
-                    {r.steps_done}/{r.steps_total}
-                  </td>
-                  <td className="muted">{cuando(r.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      <h2>Cronología</h2>
-      <div className="card scroll-x">
-        {timeline.length === 0 ? (
-          <div className="empty">Sin actividad registrada.</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Cuándo</th>
-                <th>Tipo</th>
-                <th>Quién</th>
-                <th>Qué</th>
-              </tr>
-            </thead>
-            <tbody>
-              {timeline.map((e) => (
-                <tr key={e.id}>
-                  <td className="muted" style={{ whiteSpace: 'nowrap' }}>
-                    {cuando(e.at)}
-                  </td>
-                  <td>
-                    <span
-                      className={`tag ${e.severity === 'error' ? 'err' : e.severity === 'warn' ? 'warn' : ''}`}
-                    >
-                      {e.kind}
-                    </span>
-                  </td>
-                  <td className="mono muted">{e.actor}</td>
-                  <td>{e.summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      </section>
     </main>
   )
 }

@@ -413,3 +413,603 @@ tr:last-child td {
   padding-left: 11px;
   margin-top: 10px;
 }
+
+
+/* ===========================================================================
+   Cáscara de la aplicación.
+
+   Dos columnas fijas: la navegación no se mueve nunca y el contenido scrollea
+   dentro de la suya. En una herramienta donde se salta de un proyecto a otro
+   constantemente, que el punto de referencia se quede quieto es la mitad de la
+   sensación de que la cosa es sólida.
+   =========================================================================== */
+
+.app {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  min-height: 100vh;
+}
+
+.lienzo {
+  min-width: 0;
+  padding: 32px 40px 96px;
+  max-width: 1180px;
+}
+
+.side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+
+.side .marca {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  padding: 6px 10px 14px;
+  font-size: 15px;
+}
+
+.side .punto {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.grupo:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.grupo.abajo {
+  margin-top: auto;
+}
+
+.grupo-tit {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--muted);
+  padding: 4px 10px 8px;
+  font-weight: 600;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-decoration: none;
+  transition: background 0.12s, color 0.12s;
+}
+
+.nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.nav-item.activo {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 560;
+}
+
+.nav-item.atenuado {
+  opacity: 0.55;
+}
+
+.nav-item.nuevo {
+  color: var(--accent);
+  margin-top: 4px;
+}
+
+.nav-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.nav-vacio {
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 0 10px 6px;
+  margin: 0;
+}
+
+.estado-punto {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+  margin: 0 4px;
+}
+
+.estado-punto.paused {
+  background: var(--muted);
+}
+
+.contador {
+  font-size: 11px;
+  font-weight: 640;
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: 999px;
+  padding: 1px 6px;
+  flex: none;
+}
+
+.mini {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.mini.requiere-conexion {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.nav-toggle {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Cabeceras de página
+   -------------------------------------------------------------------------- */
+
+.cabecera {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.cabecera h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.cabecera .lede {
+  margin: 0;
+  max-width: 64ch;
+}
+
+.cabecera .acciones {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex: none;
+  padding-top: 4px;
+}
+
+.migas {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   Avisos honestos: lo que falta, dicho sin rodeos
+   -------------------------------------------------------------------------- */
+
+.aviso {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.aviso p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.aviso.err {
+  border-left-color: var(--err);
+}
+.aviso.warn {
+  border-left-color: var(--warn);
+}
+.aviso.ok {
+  border-left-color: var(--ok);
+}
+
+.bloqueado {
+  text-align: center;
+  padding: 56px 24px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+}
+
+.bloqueado h2 {
+  margin: 12px 0 6px;
+  font-size: 18px;
+  color: var(--text);
+}
+
+.bloqueado p {
+  margin: 0 auto;
+  max-width: 52ch;
+}
+
+.bloqueado .icono {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.pasos-falta {
+  text-align: left;
+  max-width: 52ch;
+  margin: 18px auto 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.pasos-falta li {
+  margin-bottom: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   Formularios y asistente de creación
+   -------------------------------------------------------------------------- */
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 16px;
+}
+
+.campo > label {
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.campo .ayuda {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.campo input[type='text'],
+.campo input[type='number'],
+.campo input[type='url'],
+.campo input[type='time'],
+.campo select,
+.campo textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+
+.campo textarea {
+  min-height: 84px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.campo input:focus,
+.campo select:focus,
+.campo textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.campo-doble {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.opcion {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  flex: 1 1 200px;
+  background: var(--surface);
+}
+
+.opcion:hover {
+  border-color: var(--muted);
+}
+
+.opcion input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.opcion b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 560;
+}
+
+.opcion small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.opcion:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.wizard-pasos {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.wizard-pasos span {
+  height: 3px;
+  flex: 1 1 30px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.wizard-pasos span.hecho {
+  background: var(--accent);
+}
+
+.pie-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+button.principal {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  font-weight: 560;
+}
+
+button.principal:hover {
+  filter: brightness(1.08);
+}
+
+button.peligro {
+  color: var(--err);
+  border-color: var(--err);
+}
+
+/* --------------------------------------------------------------------------
+   Listas, líneas de tiempo y métricas
+   -------------------------------------------------------------------------- */
+
+.lista {
+  display: flex;
+  flex-direction: column;
+}
+
+.fila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.fila:last-child {
+  border-bottom: none;
+}
+
+.fila .cuerpo {
+  min-width: 0;
+  flex: 1;
+}
+
+.fila .cuerpo b {
+  font-weight: 560;
+  font-size: 14px;
+}
+
+.fila .cuerpo p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fila .cuando {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--mono);
+  flex: none;
+}
+
+.linea-tiempo {
+  position: relative;
+  padding-left: 22px;
+}
+
+.linea-tiempo::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--border);
+}
+
+.linea-tiempo .fila {
+  position: relative;
+  border-bottom: none;
+  padding: 8px 0;
+  align-items: flex-start;
+}
+
+.linea-tiempo .fila::before {
+  content: '';
+  position: absolute;
+  left: -21px;
+  top: 15px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  border: 2px solid var(--bg);
+}
+
+.linea-tiempo .fila.error::before {
+  background: var(--err);
+}
+.linea-tiempo .fila.warn::before {
+  background: var(--warn);
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 22px;
+}
+
+.kpi {
+  background: var(--surface);
+  padding: 14px 16px;
+}
+
+.kpi .n {
+  font-size: 23px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.kpi .et {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.kpi.alerta .n {
+  color: var(--err);
+}
+
+.barra {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.barra > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.seccion {
+  margin-bottom: 34px;
+}
+
+.seccion > h2 {
+  font-size: 15px;
+  margin: 0 0 12px;
+  letter-spacing: -0.01em;
+}
+
+/* --------------------------------------------------------------------------
+   Pantallas estrechas
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  .lienzo {
+    padding: 64px 20px 80px;
+  }
+
+  .side {
+    position: fixed;
+    z-index: 20;
+    width: 248px;
+    transform: translateX(-100%);
+    transition: transform 0.18s ease;
+  }
+
+  .side.abierto {
+    transform: none;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35);
+  }
+
+  .nav-toggle {
+    display: flex;
+    position: fixed;
+    z-index: 21;
+    top: 12px;
+    left: 12px;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  .campo-doble {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,131 @@
+import Link from 'next/link'
+import { Cabecera, Kpi, hace } from '../../../ui/piezas'
+import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
+import { contenidoProyecto } from '../../../../lib/queries'
+import { crearContenidoAction } from '../../../acciones'
+
+export const dynamic = 'force-dynamic'
+
+const ESTADO_GUION: Record<string, { txt: string; cls: string }> = {
+  draft: { txt: 'borrador', cls: '' },
+  approved: { txt: 'aprobado', cls: 'ok' },
+  rejected: { txt: 'rechazado', cls: 'err' },
+  used: { txt: 'usado', cls: 'ok' },
+}
+
+/**
+ * Lo que el sistema ha escrito.
+ *
+ * Los guiones rechazados se muestran con la misma prominencia que los buenos,
+ * y a propósito: lo que hay que poder responder al día siguiente es «¿qué
+ * escribió exactamente y por qué no valía?». Esconder los rechazados dejaría
+ * el aviso sin nada que mirar.
+ */
+export default async function Contenido({ params }: ParamsProyecto) {
+  const { slug } = await params
+  const { proyecto } = await cargarProyecto(slug)
+  const { ideas, guiones, copias } = await contenidoProyecto(proyecto.id)
+
+  const rechazados = guiones.filter((g) => g.status === 'rejected').length
+
+  return (
+    <main>
+      <Cabecera
+        titulo="Contenido"
+        migas={proyecto.name}
+        lede="Ideas apoyadas en lo investigado, guiones con cada cifra respaldada, y los textos de cada plataforma."
+        acciones={
+          <form action={crearContenidoAction}>
+            <input type="hidden" name="projectId" value={proyecto.id} />
+            <input type="hidden" name="slug" value={slug} />
+            <button className="principal" type="submit">
+              Crear contenido ahora
+            </button>
+          </form>
+        }
+      />
+
+      <div className="kpis">
+        <Kpi n={ideas.length} et="ideas" />
+        <Kpi n={guiones.length} et="guiones" />
+        <Kpi n={rechazados} et="rechazados por los guardarraíles" alerta={rechazados > 0} />
+        <Kpi n={copias.length} et="textos de plataforma" />
+      </div>
+
+      {ideas.length === 0 && guiones.length === 0 && (
+        <div className="aviso">
+          <b>Todavía no hay nada escrito.</b>
+          <p>
+            El redactor trabaja sobre lo que la investigación haya encontrado. Si este proyecto
+            todavía no tiene hallazgos,{' '}
+            <Link href={`/projects/${slug}/investigacion`}>empieza por ahí</Link>. Si ya los tiene,
+            pulsa «Crear contenido ahora» y en unos segundos tendrás ideas.
+          </p>
+        </div>
+      )}
+
+      {ideas.length > 0 && (
+        <section className="seccion">
+          <h2>Ideas</h2>
+          <div className="lista">
+            {ideas.map((i) => (
+              <div className="fila" key={i.id}>
+                <div className="cuerpo">
+                  <b>{i.title}</b>
+                  <p>
+                    {i.angle ? `${i.angle} · ` : ''}
+                    {i.evidence} {i.evidence === 1 ? 'hallazgo detrás' : 'hallazgos detrás'}
+                  </p>
+                </div>
+                <span className={`tag ${i.status === 'used' ? 'ok' : ''}`}>{i.status}</span>
+                <span className="cuando">{hace(i.created_at)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {guiones.length > 0 && (
+        <section className="seccion">
+          <h2>Guiones</h2>
+          <div className="lista">
+            {guiones.map((g) => {
+              const e = ESTADO_GUION[g.status] ?? { txt: g.status, cls: '' }
+              return (
+                <div className="fila" key={g.id}>
+                  <div className="cuerpo">
+                    <b>{g.hook}</b>
+                    <p>
+                      {g.citations} {g.citations === 1 ? 'cita' : 'citas'} · {g.secciones} secciones
+                      {g.status === 'rejected' && ' · no pasó los guardarraíles'}
+                    </p>
+                  </div>
+                  <span className={`tag ${e.cls}`}>{e.txt}</span>
+                  <span className="cuando">{hace(g.created_at)}</span>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {copias.length > 0 && (
+        <section className="seccion">
+          <h2>Textos por plataforma</h2>
+          <div className="lista">
+            {copias.map((c) => (
+              <div className="fila" key={c.id}>
+                <span className="tag">{c.platform}</span>
+                <div className="cuerpo">
+                  <b>{c.title}</b>
+                  {c.hashtags.length > 0 && <p className="mono">{c.hashtags.join(' ')}</p>}
+                </div>
+                <span className="cuando">{hace(c.created_at)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </main>
+  )
+}
