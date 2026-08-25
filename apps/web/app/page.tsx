@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { runTickNow } from './actions'
 import { Cabecera, Kpi, hace } from './ui/piezas'
 import { Icon } from './ui/icons'
-import { actividadGlobal, listProjects, systemStatus } from '../lib/queries'
+import { actividadGlobal, avisos, listProjects, systemStatus } from '../lib/queries'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,10 +15,11 @@ export const dynamic = 'force-dynamic'
  * el módulo diciendo qué le falta.
  */
 export default async function Panel() {
-  const [proyectos, estado, actividad] = await Promise.all([
+  const [proyectos, estado, actividad, pendientesDeMi] = await Promise.all([
     listProjects(),
     systemStatus(),
     actividadGlobal(12),
+    avisos(),
   ])
 
   if (proyectos.length === 0) return <Bienvenida />
@@ -64,16 +65,27 @@ export default async function Panel() {
         </div>
       )}
 
-      {pendientes > 0 && (
-        <div className="aviso warn">
-          <b>
-            {pendientes} {pendientes === 1 ? 'cosa espera' : 'cosas esperan'} tu visto bueno.
-          </b>
-          <p>
-            Nada de eso saldrá a ninguna parte hasta que lo mires.{' '}
-            <Link href="/aprobaciones">Revisarlas ahora →</Link>
-          </p>
-        </div>
+      {pendientesDeMi.length > 0 && (
+        <section className="seccion">
+          <h2>Necesita que mires</h2>
+          <div className="lista">
+            {pendientesDeMi.map((a) => (
+              <Link
+                key={a.clave}
+                href={a.href}
+                className="fila aviso-fila"
+                style={{ textDecoration: 'none' }}
+              >
+                <span className={`punto-aviso ${a.gravedad}`} />
+                <div className="cuerpo">
+                  <b>{a.titulo}</b>
+                  <p>{a.detalle}</p>
+                </div>
+                {a.cuando && <span className="cuando">{hace(a.cuando)}</span>}
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
 
       <div className="kpis">

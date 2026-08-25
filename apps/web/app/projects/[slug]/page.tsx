@@ -1,7 +1,8 @@
-import Link from 'next/link'
 import { Cabecera, Kpi, cadaCuanto, euros, hace } from '../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
 import { projectTimeline, pulsoProyecto } from '../../../lib/queries'
+import { puestaEnMarcha } from '../../../lib/puesta-en-marcha'
+import { Arranque } from '../../ui/arranque'
 import { encargateAction, trabajarProyectoAction } from '../../acciones'
 
 export const dynamic = 'force-dynamic'
@@ -16,13 +17,13 @@ export const dynamic = 'force-dynamic'
 export default async function ResumenProyecto({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto, config } = await cargarProyecto(slug)
-  const [pulso, timeline] = await Promise.all([
+  const [pulso, timeline, arranque] = await Promise.all([
     pulsoProyecto(proyecto.id),
     projectTimeline(proyecto.id, 15),
+    puestaEnMarcha(proyecto.id, slug),
   ])
 
   const investigando = config.research.enabled
-  const sinConfigurar = !config.identity.description && config.content.topics.length === 0
 
   return (
     <main>
@@ -49,25 +50,7 @@ export default async function ResumenProyecto({ params }: ParamsProyecto) {
         }
       />
 
-      {sinConfigurar && (
-        <div className="aviso warn">
-          <b>A este proyecto le falta contexto.</b>
-          <p>
-            Sin descripción ni temas, el sistema no sabe de qué buscar ni cómo escribir.{' '}
-            <Link href={`/projects/${slug}/ajustes`}>Rellenar su ficha →</Link>
-          </p>
-        </div>
-      )}
-
-      {!investigando && pulso.fuentesActivas === 0 && (
-        <div className="aviso">
-          <b>La investigación autónoma está apagada.</b>
-          <p>
-            Es lo que hace que el proyecto trabaje solo mientras tú no estás.{' '}
-            <Link href={`/projects/${slug}/investigacion`}>Añadir fuentes y encenderla →</Link>
-          </p>
-        </div>
-      )}
+      <Arranque estado={arranque} />
 
       <div className="kpis">
         <Kpi n={pulso.hallazgos24h} et="hallazgos en 24 h" />

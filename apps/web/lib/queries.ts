@@ -800,3 +800,109 @@ export async function carpetasDrive(projectId: ProjectId): Promise<CarpetaDrive[
     ),
   )
 }
+
+export interface Aviso {
+  clave: string
+  gravedad: 'error' | 'warn'
+  titulo: string
+  detalle: string
+  href: string
+  cuando: string | null
+}
+
+/**
+ * Lo que necesita a Alberto ahora mismo.
+ *
+ * Es una CONSULTA, no una bandeja guardada. Nadie marca nada como leído porque
+ * no hace falta: un aviso desaparece cuando desaparece su causa. Una bandeja
+ * habría que sincronizarla, y el fallo típico de esas es quedarse enseñando
+ * algo que ya se resolvió — o peor, dejar de enseñar algo que sigue roto
+ * porque alguien lo marcó leído.
+ *
+ * Solo entra lo ACCIONABLE. Que un latido fallara hace tres días y se
+ * recuperara solo no es un aviso: es historia, y para eso está Actividad.
+ */
+export async function avisos(): Promise<Aviso[]> {
+  const database = await db()
+  const salida: Aviso[] = []
+
+  const pendientes = await database.withSystem((sql) =>
+    sql.query<{ proyecto: string; slug: string; n: string; mas_antigua: string }>(
+      `select p.name as proyecto, p.slug, count(*)::text as n,
+              min(a.requested_at) as mas_antigua
+         from approvals a join projects p on p.id = a.project_id
+        where a.status = 'pending'
+        group by p.name, p.slug`,
+    ),
+  )
+  for (const f of pendientes) {
+    salida.push({
+      clave: `aprobaciones:${f.slug}`,
+      gravedad: 'warn',
+      titulo: `${f.n} ${Number(f.n) === 1 ? 'cosa espera' : 'cosas esperan'} tu visto bueno`,
+      detalle: `En ${f.proyecto}. Nada saldrá hasta que lo mires.`,
+      href: '/aprobaciones',
+      cuando: f.mas_antigua,
+    })
+  }
+
+  const revisar = await database.withSystem((sql) =>
+    sql.query<{ proyecto: string; slug: string; n: string }>(
+      `select p.name as proyecto, p.slug, count(*)::text as n
+         from publications pub join projects p on p.id = pub.project_id
+        where pub.state = 'needs_review'
+        group by p.name, p.slug`,
+    ),
+  )
+  for (const f of revisar) {
+    salida.push({
+      clave: `revisar:${f.slug}`,
+      gravedad: 'error',
+      titulo: `${f.n} ${Number(f.n) === 1 ? 'envío quedó' : 'envíos quedaron'} en el aire`,
+      detalle:
+        `En ${f.proyecto}. No se pudo averiguar si llegaron, y el sistema no reintenta ` +
+        `a ciegas para no publicar dos veces. Míralo en la plataforma.`,
+      href: `/projects/${f.slug}/publicaciones`,
+      cuando: null,
+    })
+  }
+
+  // Errores de las últimas 24 h, agrupados. Sin agrupar, un fallo repetido
+  // llenaría la pantalla y taparía todo lo demás.
+  const errores = await database.withSystem((sql) =>
+    sql.query<{ proyecto: string; slug: string; kind: string; n: string; ultimo: string }>(
+      `select p.name as proyecto, p.slug, e.kind, count(*)::text as n, max(e.at) as ultimo
+         from events e join projects p on p.id = e.project_id
+        where e.severity = 'error' and e.at > now() - interval '24 hours'
+        group by p.name, p.slug, e.kind
+        order by max(e.at) desc
+        limit 8`,
+    ),
+  )
+  for (const f of errores) {
+    salida.push({
+      clave: `error:${f.slug}:${f.kind}`,
+      gravedad: 'error',
+      titulo: Number(f.n) === 1 ? 'Un error en las últimas 24 h' : `${f.n} errores en 24 h`,
+      detalle: `En ${f.proyecto} · ${f.kind}`,
+      href: `/projects/${f.slug}`,
+      cuando: f.ultimo,
+    })
+  }
+
+  const atascados = await database.withSystem((sql) =>
+    sql.one<{ n: string }>(`select count(*)::text as n from jobs where state = 'dead'`),
+  )
+  if (Number(atascados.n) > 0) {
+    salida.push({
+      clave: 'atascados',
+      gravedad: 'error',
+      titulo: `${atascados.n} trabajos se rindieron`,
+      detalle: 'Agotaron sus reintentos. Están en la cola de fallidos.',
+      href: '/actividad',
+      cuando: null,
+    })
+  }
+
+  return salida
+}

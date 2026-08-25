@@ -1013,3 +1013,97 @@ button.peligro {
     grid-template-columns: 1fr;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Puesta en marcha
+
+   No se puede cerrar. Una lista de pendientes que se oculta deja de avisar
+   justo cuando hace falta, así que desaparece sola al completarse y vuelve si
+   algo se desconfigura.
+   -------------------------------------------------------------------------- */
+
+.arranque {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 16px 18px;
+  margin-bottom: 26px;
+}
+
+.paso {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 0;
+  font-size: 14px;
+}
+
+.paso .marca {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.paso.hecho .marca {
+  background: var(--ok-soft);
+  border-color: transparent;
+  color: var(--ok);
+}
+
+.paso.hecho > div > b {
+  color: var(--muted);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-color: var(--border);
+}
+
+/* El siguiente paso es el único que se explica y el único con botón: enseñar
+   siete botones a la vez convierte una guía en un menú. */
+.paso.ahora {
+  padding: 12px 0;
+}
+
+.paso.ahora .marca {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.paso.ahora > div > b {
+  font-weight: 600;
+}
+
+.paso p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.paso:not(.ahora):not(.hecho) > div > b {
+  color: var(--muted);
+}
+
+/* Avisos: se distinguen por un punto, no por fondos de colores. Un panel
+   entero teñido de rojo deja de leerse a los dos días. */
+.punto-aviso {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  margin: 0 4px;
+  background: var(--warn);
+}
+
+.punto-aviso.error {
+  background: var(--err);
+}
+
+.aviso-fila:hover .cuerpo b {
+  text-decoration: underline;
+}
