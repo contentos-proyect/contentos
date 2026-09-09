@@ -10,6 +10,7 @@ import {
   hrefProyecto,
 } from '../../lib/modules'
 import { Icon } from './icons'
+import { salir } from '../login/acciones'
 
 export interface ProyectoNav {
   slug: string
@@ -30,7 +31,7 @@ export interface ProyectoNav {
  * que se pueda uno equivocar de marca — para tocar algo de un proyecto hay que
  * haber entrado en él (ADR-0005).
  */
-export function Sidebar({ proyectos }: { proyectos: ProyectoNav[] }) {
+export function Sidebar({ proyectos, usuario }: { proyectos: ProyectoNav[]; usuario?: string }) {
   const ruta = usePathname()
   const [abierto, setAbierto] = useState(false)
 
@@ -112,6 +113,20 @@ export function Sidebar({ proyectos }: { proyectos: ProyectoNav[] }) {
               <span className="nav-txt">{m.nombre}</span>
             </Link>
           ))}
+
+          {/* Salir vive aquí abajo, junto a lo global, porque no pertenece a
+              ningún proyecto. Va en un formulario y no en un enlace a
+              propósito: cerrar sesión BORRA una fila, y lo que cambia el
+              estado del servidor no se hace con un GET —cualquier cosa que
+              precargue enlaces te echaría sin tocar nada—. */}
+          {usuario && (
+            <form action={salir}>
+              <button type="submit" className="nav-item salir" title={usuario}>
+                <Icon name="enchufe" size={16} />
+                <span className="nav-txt">Salir</span>
+              </button>
+            </form>
+          )}
         </div>
       </nav>
     </>

@@ -1107,3 +1107,39 @@ button.peligro {
 .aviso-fila:hover .cuerpo b {
   text-decoration: underline;
 }
+
+/* ---------------------------------------------------------------------------
+   La puerta. Sin barra lateral y sin nada que leer de fondo: es la unica
+   pantalla que no depende de la base de datos para poder pintarse.
+   --------------------------------------------------------------------------- */
+.puerta {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.puerta-caja {
+  width: 100%;
+  max-width: 380px;
+}
+.puerta-caja .brand {
+  margin: 0 0 4px;
+}
+.puerta label {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.puerta input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.nav-item.salir {
+  width: 100%;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
