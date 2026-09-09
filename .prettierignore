@@ -1,0 +1,5 @@
+# Lo genera Next en cada arranque, con su propio estilo (comillas simples, sin
+# punto y coma) y con una ruta distinta segun se venga de `dev` o de `build`.
+# El propio fichero avisa de que no se edita. Formatearlo solo consigue que la
+# siguiente ejecucion de Next lo vuelva a romper.
+apps/*/next-env.d.ts

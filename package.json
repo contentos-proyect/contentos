@@ -18,8 +18,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "verify": "turbo run lint typecheck test",
-    "format": "prettier --write \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore",
-    "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore",
+    "format": "prettier --write \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore --ignore-path .prettierignore",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mjs,json,md}\" --ignore-path .gitignore --ignore-path .prettierignore",
     "worker": "node scripts/worker.mjs",
     "db:migrate": "npm run migrate --workspace=@contentos/db",
     "worker:heavy": "node scripts/heavy-worker.mjs"
