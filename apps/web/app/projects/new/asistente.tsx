@@ -31,7 +31,18 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
   const puedeSeguir = etapa > 0 || nombre.trim().length > 0
 
   return (
-    <form action={action} className="card">
+    // Enter en un campo de texto envía el formulario en el navegador, esté en
+    // la etapa que esté. Solo se deja en la última: antes, crearía el proyecto
+    // con la mitad de las etapas sin ver. Las áreas de texto conservan su Enter.
+    <form
+      action={action}
+      className="card"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !ultima && (e.target as HTMLElement).tagName === 'INPUT') {
+          e.preventDefault()
+        }
+      }}
+    >
       <div className="wizard-pasos">
         {ETAPAS.map((e, i) => (
           <span key={e} className={i <= etapa ? 'hecho' : ''} title={e} />
@@ -266,12 +277,19 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
         <span className="muted mono" style={{ fontSize: 12 }}>
           {etapa + 1} de {ETAPAS.length}
         </span>
+        {/* Las keys no son decoración. Sin ellas React reutiliza el MISMO botón
+            y solo le cambia el type: el clic en «Siguiente» de la etapa 3
+            cambia de etapa, el botón pasa a ser submit antes de que el
+            navegador termine de resolver el clic, y el formulario se envía
+            solo. Con keys distintas es otro elemento y el clic muere con el
+            botón viejo. */}
         {ultima ? (
-          <button type="submit" className="principal" disabled={!nombre.trim()}>
+          <button key="crear" type="submit" className="principal" disabled={!nombre.trim()}>
             Crear proyecto
           </button>
         ) : (
           <button
+            key="siguiente"
             type="button"
             className="principal"
             disabled={!puedeSeguir}
