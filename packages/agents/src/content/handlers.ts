@@ -210,7 +210,11 @@ export function createContentIdeas(deps: ContentDeps): StepHandler {
       // proyecto, un id inventado y un id real de OTRO proyecto son la misma
       // cosa — uno que no resuelve. Los dos se caen igual, y no poder
       // distinguirlos es exactamente la garantía que se quiere (ADR-0005).
+      // El catálogo muestra los ids entre corchetes y los modelos pequeños los
+      // copian tal cual («[01a0…]»). Quitar el envoltorio no relaja nada: el id
+      // tiene que seguir resolviendo contra los hallazgos del proyecto.
       const evidencia = (Array.isArray(cruda.evidence) ? cruda.evidence : [])
+        .map((e) => (typeof e === 'string' ? e.replace(/[[\]\s]/g, '') : e))
         .filter(pareceUuid)
         .filter((e) => {
           if (validos.has(e)) return true

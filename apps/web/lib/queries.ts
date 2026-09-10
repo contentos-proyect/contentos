@@ -384,10 +384,17 @@ export async function ultimoCicloContenido(
   return database.withProject(projectId, async (sql) => {
     const filas = await sql.query<{ status: string; motivo: string | null; created_at: string }>(
       `select r.status, r.created_at,
-              (select coalesce(s.error->>'message', s.output->>'motivo')
+              (select coalesce(
+                        s.error->>'message',
+                        s.output->>'motivo',
+                        case when (s.output->>'descartadas')::int > 0
+                             then (s.output->>'descartadas') || ' ideas descartadas: ninguna se apoyaba en un hallazgo real. Revisa que las fuentes traigan contenido útil.'
+                        end)
                  from run_steps s
                 where s.run_id = r.id
-                  and (s.status = 'failed' or s.output ? 'motivo')
+                  and (s.status = 'failed'
+                       or s.output->>'motivo' is not null
+                       or coalesce((s.output->>'descartadas')::int, 0) > 0)
                 order by s.created_at, s.id limit 1) as motivo
          from runs r
         where r.workflow_key = 'content.cycle'
