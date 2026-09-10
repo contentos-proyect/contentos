@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { buildProviders } from '@contentos/adapters'
 import { Cabecera, Kpi, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { contenidoProyecto } from '../../../../lib/queries'
+import { contenidoProyecto, ultimoCicloContenido } from '../../../../lib/queries'
 import { crearContenidoAction } from '../../../acciones'
 
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,10 @@ const ESTADO_GUION: Record<string, { txt: string; cls: string }> = {
 export default async function Contenido({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
-  const { ideas, guiones, copias } = await contenidoProyecto(proyecto.id)
+  const [{ ideas, guiones, copias }, ciclo] = await Promise.all([
+    contenidoProyecto(proyecto.id),
+    ultimoCicloContenido(proyecto.id),
+  ])
 
   // Sin proveedor los pasos terminan «bien» con cero resultados; sin este aviso
   // el botón parece no hacer nada.
@@ -47,6 +50,16 @@ export default async function Contenido({ params }: ParamsProyecto) {
           </form>
         }
       />
+
+      {!sinModelo && ciclo?.motivo && (
+        <div className="aviso">
+          <b>
+            El último intento ({hace(ciclo.created_at)})
+            {ciclo.status === 'failed' ? ' falló' : ' no produjo nada'}.
+          </b>
+          <p className="mono">{ciclo.motivo.slice(0, 300)}</p>
+        </div>
+      )}
 
       {sinModelo && (
         <div className="aviso">

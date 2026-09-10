@@ -372,6 +372,31 @@ export interface ContenidoProyecto {
   }[]
 }
 
+/**
+ * Cómo terminó el último ciclo de contenido y, si no produjo nada, por qué.
+ * Un ciclo puede acabar «bien» con cero ideas; sin el motivo en pantalla, el
+ * botón parece no hacer nada.
+ */
+export async function ultimoCicloContenido(
+  projectId: ProjectId,
+): Promise<{ status: string; motivo: string | null; created_at: string } | null> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const filas = await sql.query<{ status: string; motivo: string | null; created_at: string }>(
+      `select r.status, r.created_at,
+              (select coalesce(s.error->>'message', s.output->>'motivo')
+                 from run_steps s
+                where s.run_id = r.id
+                  and (s.status = 'failed' or s.output ? 'motivo')
+                order by s.created_at, s.id limit 1) as motivo
+         from runs r
+        where r.workflow_key = 'content.cycle'
+        order by r.created_at desc limit 1`,
+    )
+    return filas[0] ?? null
+  })
+}
+
 export async function contenidoProyecto(projectId: ProjectId): Promise<ContenidoProyecto> {
   const database = await db()
   return database.withProject(projectId, async (sql) => {

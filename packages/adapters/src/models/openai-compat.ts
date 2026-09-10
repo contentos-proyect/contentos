@@ -43,11 +43,44 @@ export class OpenAiCompatProvider implements ModelProvider {
   readonly tiers: readonly ModelTier[]
   readonly dailyLimit: number | null
 
+  /**
+   * El modelo que se pide de verdad. Empieza siendo el configurado, pero los
+   * niveles gratuitos retiran modelos sin avisar —Groq devolvió 404 para el
+   * modelo por defecto con una clave recién creada—, y un nombre fijo en el
+   * código convierte eso en «el sistema no escribe nada». Si el modelo ya no
+   * existe, se pregunta al proveedor cuáles tiene y se elige uno.
+   */
+  private modeloActivo: string
+
   constructor(private readonly config: OpenAiCompatConfig) {
     this.name = config.name
     this.free = config.free
     this.tiers = config.tiers
     this.dailyLimit = config.dailyLimit ?? null
+    this.modeloActivo = config.model
+  }
+
+  private async descubrirModelo(headers: Record<string, string>): Promise<string | null> {
+    try {
+      const res = await globalThis.fetch(`${this.config.baseUrl}/models`, { headers })
+      if (!res.ok) return null
+      const json = (await res.json()) as { data?: { id?: string }[] }
+      let ids = (json.data ?? []).map((m) => m.id ?? '').filter(Boolean)
+      // Fuera lo que no conversa: audio, moderación, embeddings.
+      ids = ids.filter((id) => !/whisper|guard|tts|embed|orpheus|playai|moderation/i.test(id))
+      // Un proveedor gratuito solo puede pasar a otro modelo gratuito.
+      if (this.free && this.config.baseUrl.includes('openrouter')) {
+        ids = ids.filter((id) => id.endsWith(':free'))
+      }
+      const preferidos = [/llama-3\.3-70b/i, /gpt-oss-120b/i, /70b/i, /llama/i, /qwen/i, /gemma/i]
+      for (const re of preferidos) {
+        const hallado = ids.find((id) => re.test(id))
+        if (hallado) return hallado
+      }
+      return ids[0] ?? null
+    } catch {
+      return null
+    }
   }
 
   isConfigured(): boolean {
@@ -59,7 +92,7 @@ export class OpenAiCompatProvider implements ModelProvider {
     return this.dailyLimit
   }
 
-  async complete(req: CompletionRequest): Promise<CompletionResult> {
+  async complete(req: CompletionRequest, yaRedescubierto = false): Promise<CompletionResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 60_000)
     req.signal?.addEventListener('abort', () => controller.abort())
@@ -68,7 +101,7 @@ export class OpenAiCompatProvider implements ModelProvider {
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
 
     const body: Record<string, unknown> = {
-      model: this.config.model,
+      model: this.modeloActivo,
       messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
       temperature: req.temperature ?? 0.2,
       max_tokens: req.maxOutputTokens ?? 1024,
@@ -113,8 +146,19 @@ export class OpenAiCompatProvider implements ModelProvider {
     }
     if (!res.ok) {
       const detalle = await res.text().catch(() => '')
+      const modeloInexistente =
+        res.status === 404 || /model_not_found|does not exist/i.test(detalle)
+      if (modeloInexistente && !yaRedescubierto) {
+        const otro = await this.descubrirModelo(headers)
+        if (otro && otro !== this.modeloActivo) {
+          this.modeloActivo = otro
+          return this.complete(req, true)
+        }
+      }
       throw new ContentOsError(`${this.name}: respuesta ${res.status} ${detalle.slice(0, 200)}`, {
-        class: res.status >= 500 ? 'retryable' : 'terminal',
+        // Un modelo que no existe es cosa del proveedor, no de la petición:
+        // el siguiente proveedor sí puede atenderla.
+        class: res.status >= 500 || modeloInexistente ? 'retryable' : 'terminal',
         provider: this.name,
         status: res.status,
       })
@@ -136,7 +180,7 @@ export class OpenAiCompatProvider implements ModelProvider {
       text,
       usage: { inputTokens, outputTokens },
       provider: this.name,
-      model: this.config.model,
+      model: this.modeloActivo,
       costCents: this.free
         ? 0
         : (inputTokens / 1e6) * (this.config.costPerMTokenInCents ?? 0) +
