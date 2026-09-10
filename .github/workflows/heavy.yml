@@ -37,17 +37,38 @@ jobs:
     timeout-minutes: 35
 
     steps:
+      # Sin base no hay cola que drenar. Mientras el secreto no exista, el cron
+      # de seguridad fallaba cuatro veces al día y mandaba un correo cada vez,
+      # que es la forma más rápida de acostumbrarse a ignorar los correos de
+      # la CI. Se comprueba ANTES de instalar: sin esto, cada no-ejecución
+      # gastaba medio minuto de cuota en un npm ci para nada.
+      - name: Comprobar configuración
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::DATABASE_URL no está en los secretos del repositorio; no hay cola que drenar."
+            echo "listo=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "listo=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.config.outputs.listo == 'true'
 
       - uses: actions/setup-node@v4
+        if: steps.config.outputs.listo == 'true'
         with:
           node-version: '24'
           cache: npm
 
       - name: Instalar dependencias
+        if: steps.config.outputs.listo == 'true'
         run: npm ci
 
       - name: Drenar el carril pesado
+        if: steps.config.outputs.listo == 'true'
         env:
           # Supabase SIEMPRE por el pooler en modo transacción (puerto 6543):
           # el modo sesión tiene techo de clientes y rompe el aislamiento por
