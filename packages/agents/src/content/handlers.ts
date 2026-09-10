@@ -263,7 +263,12 @@ export function createContentIdeas(deps: ContentDeps): StepHandler {
       })
     }
 
-    return { ideas: guardadas, motivo: null, descartadas: descartadas.length, idsInventados }
+    return {
+      ideas: guardadas,
+      motivo: crudas.length === 0 ? 'el modelo no propuso ninguna idea con estos hallazgos' : null,
+      descartadas: descartadas.length,
+      idsInventados,
+    }
   }
 }
 

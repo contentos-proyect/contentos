@@ -4,6 +4,8 @@ import { listSources, researchSummary, searchKnowledge } from '@contentos/agents
 import { db } from '../../../lib/engine'
 import {
   addSourceAction,
+  deleteKnowledgeAction,
+  deleteSourceAction,
   researchNowAction,
   toggleResearchAction,
   toggleSourceAction,
@@ -185,14 +187,27 @@ export async function ResearchPanel({
                     </td>
                     <td className="muted">{s.enabled ? cuando(s.next_run_at) : 'pausada'}</td>
                     <td>
-                      <form action={toggleSourceAction}>
-                        <input type="hidden" name="projectId" value={projectId} />
-                        <input type="hidden" name="slug" value={slug} />
-                        <input type="hidden" name="sourceId" value={s.id} />
-                        <BotonEnviar className="ghost">
-                          {s.enabled ? 'Pausar' : 'Activar'}
-                        </BotonEnviar>
-                      </form>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <form action={toggleSourceAction}>
+                          <input type="hidden" name="projectId" value={projectId} />
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="sourceId" value={s.id} />
+                          <BotonEnviar className="ghost">
+                            {s.enabled ? 'Pausar' : 'Activar'}
+                          </BotonEnviar>
+                        </form>
+                        <form action={deleteSourceAction}>
+                          <input type="hidden" name="projectId" value={projectId} />
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="sourceId" value={s.id} />
+                          <BotonEnviar
+                            className="ghost peligro"
+                            confirmar={`¿Eliminar la fuente «${s.label ?? s.uri}»? Lo ya investigado se conserva.`}
+                          >
+                            Eliminar
+                          </BotonEnviar>
+                        </form>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -328,6 +343,18 @@ export async function ResearchPanel({
                         ? `publicado ${cuando(k.published_at)}`
                         : `visto ${cuando(k.observed_at)}`}
                     </div>
+                    <form action={deleteKnowledgeAction} style={{ marginTop: 6 }}>
+                      <input type="hidden" name="projectId" value={projectId} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="knowledgeId" value={k.id} />
+                      <BotonEnviar
+                        className="ghost peligro"
+                        style={{ fontSize: 11, padding: '3px 8px' }}
+                        confirmar={`¿Eliminar el hallazgo «${k.title.slice(0, 80)}»? No se puede deshacer.`}
+                      >
+                        Eliminar
+                      </BotonEnviar>
+                    </form>
                   </div>
                 </div>
               </div>

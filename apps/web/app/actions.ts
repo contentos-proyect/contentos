@@ -161,6 +161,48 @@ export async function toggleSourceAction(formData: FormData): Promise<void> {
 }
 
 /**
+ * Borra una fuente. Lo ya investigado se queda: los hallazgos pierden la
+ * referencia (ON DELETE SET NULL) pero no desaparecen, y si eran basura se
+ * borran aparte, uno a uno.
+ */
+export async function deleteSourceAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('sourceId') ?? '')
+  if (!id) return
+
+  const database = await db()
+  await database.withProject(projectId, async (sql) => {
+    const borrada = await sql.maybeOne<{ label: string | null; uri: string }>(
+      `delete from sources where id = $1 returning label, uri`,
+      [id],
+    )
+    if (borrada) {
+      await sql.query(
+        `insert into events (project_id, kind, severity, actor, summary)
+         values ($1, 'source.deleted', 'info', 'user:alberto', $2)`,
+        [projectId, `Fuente eliminada: ${borrada.label ?? borrada.uri}`],
+      )
+    }
+  })
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/** Borra un hallazgo (y, en cascada, las afirmaciones extraídas de él). */
+export async function deleteKnowledgeAction(formData: FormData): Promise<void> {
+  const projectId = asProjectId(String(formData.get('projectId') ?? ''))
+  const slug = String(formData.get('slug') ?? '')
+  const id = String(formData.get('knowledgeId') ?? '')
+  if (!id) return
+
+  const database = await db()
+  await database.withProject(projectId, (sql) =>
+    sql.query(`delete from knowledge_items where id = $1`, [id]),
+  )
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
  * Enciende o apaga la investigación autónoma del proyecto.
  *
  * Encenderla es crear una programación: a partir de ahí el sistema investiga

@@ -18,8 +18,12 @@ import { useFormStatus } from 'react-dom'
 export function BotonEnviar({
   children,
   disabled,
+  confirmar,
   ...resto
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** Pregunta antes de enviar. Para lo que no se puede deshacer. */
+  confirmar?: string
+}) {
   const { pending, data } = useFormStatus()
   const [hecho, setHecho] = useState(false)
   const antes = useRef(false)
@@ -43,6 +47,13 @@ export function BotonEnviar({
       type="submit"
       disabled={disabled || pending}
       aria-busy={pending || undefined}
+      onClick={
+        confirmar
+          ? (e) => {
+              if (!window.confirm(confirmar)) e.preventDefault()
+            }
+          : undefined
+      }
     >
       {esEste ? 'Trabajando…' : hecho && !pending ? '✓ Hecho' : children}
     </button>
