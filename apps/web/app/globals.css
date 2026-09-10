@@ -14,8 +14,8 @@
   --err: #b91c1c;
   --err-soft: #fee2e2;
   --radius: 10px;
-  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -315,6 +315,15 @@ button:hover {
   opacity: 0.87;
 }
 
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button[aria-busy='true'] {
+  cursor: progress;
+}
+
 button.ghost {
   background: transparent;
   color: var(--text);
@@ -414,7 +423,6 @@ tr:last-child td {
   margin-top: 10px;
 }
 
-
 /* ===========================================================================
    Cáscara de la aplicación.
 
@@ -503,7 +511,9 @@ tr:last-child td {
   color: var(--muted);
   font-size: 13.5px;
   text-decoration: none;
-  transition: background 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    color 0.12s;
 }
 
 .nav-item:hover {

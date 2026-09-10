@@ -1,5 +1,6 @@
 'use client'
 
+import { BotonEnviar } from '../../ui/boton-enviar'
 import { useState } from 'react'
 
 /**
@@ -284,9 +285,9 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
             solo. Con keys distintas es otro elemento y el clic muere con el
             botón viejo. */}
         {ultima ? (
-          <button key="crear" type="submit" className="principal" disabled={!nombre.trim()}>
+          <BotonEnviar key="crear" className="principal" disabled={!nombre.trim()}>
             Crear proyecto
-          </button>
+          </BotonEnviar>
         ) : (
           <button
             key="siguiente"

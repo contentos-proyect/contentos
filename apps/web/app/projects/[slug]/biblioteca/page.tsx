@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { bibliotecaProyecto } from '../../../../lib/queries'
@@ -64,9 +65,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
             ocho fotogramas.
           </p>
         </div>
-        <button type="submit" className="principal">
-          Procesar vídeo
-        </button>
+        <BotonEnviar className="principal">Procesar vídeo</BotonEnviar>
       </form>
 
       {activos.length === 0 ? (

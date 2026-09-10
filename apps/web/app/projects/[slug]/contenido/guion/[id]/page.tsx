@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../../../ui/boton-enviar'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Cabecera, hace } from '../../../../../ui/piezas'
@@ -50,26 +51,24 @@ export default async function DetalleGuion({
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
                 <input type="hidden" name="scriptId" value={g.id} />
-                <button type="submit" name="decision" value="rejected" className="ghost peligro">
+                <BotonEnviar name="decision" value="rejected" className="ghost peligro">
                   Descartar
-                </button>
+                </BotonEnviar>
               </form>
               {g.status === 'draft' && (
                 <form action={decidirGuionAction}>
                   <input type="hidden" name="projectId" value={proyecto.id} />
                   <input type="hidden" name="slug" value={slug} />
                   <input type="hidden" name="scriptId" value={g.id} />
-                  <button type="submit" name="decision" value="approved" className="ghost">
+                  <BotonEnviar name="decision" value="approved" className="ghost">
                     Aprobar
-                  </button>
+                  </BotonEnviar>
                 </form>
               )}
               <form action={publicarAction}>
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
-                <button type="submit" className="principal">
-                  Preparar envío
-                </button>
+                <BotonEnviar className="principal">Preparar envío</BotonEnviar>
               </form>
             </>
           )

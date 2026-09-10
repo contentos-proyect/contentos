@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
@@ -136,17 +137,13 @@ export default async function Calendario({ params }: ParamsProyecto) {
                         color: 'var(--text)',
                       }}
                     />
-                    <button type="submit" className="ghost">
-                      Programar
-                    </button>
+                    <BotonEnviar className="ghost">Programar</BotonEnviar>
                   </form>
                   <form action={cancelarPublicacionAction}>
                     <input type="hidden" name="projectId" value={proyecto.id} />
                     <input type="hidden" name="slug" value={slug} />
                     <input type="hidden" name="publicationId" value={p.id} />
-                    <button type="submit" className="ghost peligro">
-                      Cancelar
-                    </button>
+                    <BotonEnviar className="ghost peligro">Cancelar</BotonEnviar>
                   </form>
                 </div>
               </div>

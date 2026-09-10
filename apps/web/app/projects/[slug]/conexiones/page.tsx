@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
@@ -176,9 +177,7 @@ export default async function Conexiones({
                       <input type="hidden" name="projectId" value={proyecto.id} />
                       <input type="hidden" name="slug" value={slug} />
                       <input type="hidden" name="provider" value={p.proveedor.clave} />
-                      <button type="submit" className="ghost peligro">
-                        Desconectar
-                      </button>
+                      <BotonEnviar className="ghost peligro">Desconectar</BotonEnviar>
                     </form>
                   ) : (
                     p.configurado &&
@@ -239,9 +238,7 @@ export default async function Conexiones({
                   <option value="ignore">Nada por ahora</option>
                 </select>
               </div>
-              <button type="submit" className="ghost">
-                Vigilar esta carpeta
-              </button>
+              <BotonEnviar className="ghost">Vigilar esta carpeta</BotonEnviar>
             </form>
 
             {carpetas.length > 0 && (
@@ -265,9 +262,7 @@ export default async function Conexiones({
                       <input type="hidden" name="projectId" value={proyecto.id} />
                       <input type="hidden" name="slug" value={slug} />
                       <input type="hidden" name="folderId" value={c.id} />
-                      <button type="submit" className="ghost peligro">
-                        Quitar
-                      </button>
+                      <BotonEnviar className="ghost peligro">Quitar</BotonEnviar>
                     </form>
                   </div>
                 ))}
@@ -296,9 +291,7 @@ export default async function Conexiones({
               <form action={conectarEnsayoAction}>
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
-                <button className="ghost" type="submit">
-                  Activar ensayo
-                </button>
+                <BotonEnviar className="ghost">Activar ensayo</BotonEnviar>
               </form>
             )}
           </div>

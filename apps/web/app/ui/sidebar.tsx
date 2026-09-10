@@ -1,5 +1,6 @@
 'use client'
 
+import { BotonEnviar } from './boton-enviar'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
@@ -121,10 +122,10 @@ export function Sidebar({ proyectos, usuario }: { proyectos: ProyectoNav[]; usua
               precargue enlaces te echaría sin tocar nada—. */}
           {usuario && (
             <form action={salir}>
-              <button type="submit" className="nav-item salir" title={usuario}>
+              <BotonEnviar className="nav-item salir" title={usuario}>
                 <Icon name="enchufe" size={16} />
                 <span className="nav-txt">Salir</span>
-              </button>
+              </BotonEnviar>
             </form>
           )}
         </div>

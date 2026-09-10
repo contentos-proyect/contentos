@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../ui/piezas'
 import { Icon } from '../ui/icons'
@@ -99,12 +100,12 @@ export default async function Aprobaciones() {
                     flex: 1,
                   }}
                 />
-                <button type="submit" name="decision" value="rejected" className="ghost peligro">
+                <BotonEnviar name="decision" value="rejected" className="ghost peligro">
                   Rechazar
-                </button>
-                <button type="submit" name="decision" value="approved" className="principal">
+                </BotonEnviar>
+                <BotonEnviar name="decision" value="approved" className="principal">
                   Aprobar
-                </button>
+                </BotonEnviar>
               </form>
             </div>
           ))}

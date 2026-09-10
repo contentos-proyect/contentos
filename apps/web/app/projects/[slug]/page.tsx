@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../ui/boton-enviar'
 import { Cabecera, Kpi, cadaCuanto, euros, hace } from '../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
 import { projectTimeline, pulsoProyecto } from '../../../lib/queries'
@@ -35,16 +36,12 @@ export default async function ResumenProyecto({ params }: ParamsProyecto) {
           <>
             <form action={trabajarProyectoAction}>
               <input type="hidden" name="projectId" value={proyecto.id} />
-              <button className="ghost" type="submit">
-                Trabajar ahora
-              </button>
+              <BotonEnviar className="ghost">Trabajar ahora</BotonEnviar>
             </form>
             <form action={encargateAction}>
               <input type="hidden" name="projectId" value={proyecto.id} />
               <input type="hidden" name="slug" value={slug} />
-              <button className="principal" type="submit">
-                Encárgate de esto
-              </button>
+              <BotonEnviar className="principal">Encárgate de esto</BotonEnviar>
             </form>
           </>
         }

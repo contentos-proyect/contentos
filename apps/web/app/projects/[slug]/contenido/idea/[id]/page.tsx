@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../../../ui/boton-enviar'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Cabecera, hace } from '../../../../../ui/piezas'
@@ -51,9 +52,9 @@ export default async function DetalleIdea({
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
                 <input type="hidden" name="ideaId" value={idea.id} />
-                <button type="submit" name="decision" value="rejected" className="ghost peligro">
+                <BotonEnviar name="decision" value="rejected" className="ghost peligro">
                   Descartar
-                </button>
+                </BotonEnviar>
               </form>
             )}
             {idea.status === 'proposed' && (
@@ -61,9 +62,9 @@ export default async function DetalleIdea({
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
                 <input type="hidden" name="ideaId" value={idea.id} />
-                <button type="submit" name="decision" value="approved" className="ghost">
+                <BotonEnviar name="decision" value="approved" className="ghost">
                   Me gusta
-                </button>
+                </BotonEnviar>
               </form>
             )}
             {idea.status !== 'rejected' && (
@@ -71,9 +72,9 @@ export default async function DetalleIdea({
                 <input type="hidden" name="projectId" value={proyecto.id} />
                 <input type="hidden" name="slug" value={slug} />
                 <input type="hidden" name="ideaId" value={idea.id} />
-                <button type="submit" className="principal">
+                <BotonEnviar className="principal">
                   {yaEscrita ? 'Escribir otro guion' : 'Escribir el guion'}
-                </button>
+                </BotonEnviar>
               </form>
             )}
           </>

@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
@@ -58,9 +59,7 @@ export default async function Aprendizaje({ params }: ParamsProyecto) {
             <form action={analizarAction}>
               <input type="hidden" name="projectId" value={proyecto.id} />
               <input type="hidden" name="slug" value={slug} />
-              <button className="ghost" type="submit">
-                Buscar patrones ahora
-              </button>
+              <BotonEnviar className="ghost">Buscar patrones ahora</BotonEnviar>
             </form>
           )
         }

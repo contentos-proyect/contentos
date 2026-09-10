@@ -1,4 +1,6 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
+import { buildProviders } from '@contentos/adapters'
 import { Cabecera, Kpi, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { contenidoProyecto } from '../../../../lib/queries'
@@ -26,6 +28,9 @@ export default async function Contenido({ params }: ParamsProyecto) {
   const { proyecto } = await cargarProyecto(slug)
   const { ideas, guiones, copias } = await contenidoProyecto(proyecto.id)
 
+  // Sin proveedor los pasos terminan «bien» con cero resultados; sin este aviso
+  // el botón parece no hacer nada.
+  const sinModelo = buildProviders().length === 0
   const rechazados = guiones.filter((g) => g.status === 'rejected').length
 
   return (
@@ -38,12 +43,21 @@ export default async function Contenido({ params }: ParamsProyecto) {
           <form action={crearContenidoAction}>
             <input type="hidden" name="projectId" value={proyecto.id} />
             <input type="hidden" name="slug" value={slug} />
-            <button className="principal" type="submit">
-              Crear contenido ahora
-            </button>
+            <BotonEnviar className="principal">Crear contenido ahora</BotonEnviar>
           </form>
         }
       />
+
+      {sinModelo && (
+        <div className="aviso">
+          <b>No hay ningún modelo de IA conectado.</b>
+          <p>
+            El redactor corre, pero sin modelo no puede escribir nada y el ciclo termina vacío.
+            Añade en Vercel al menos una clave gratuita —GROQ_API_KEY, OPENROUTER_API_KEY o
+            GOOGLE_AI_API_KEY— y vuelve a desplegar.
+          </p>
+        </div>
+      )}
 
       <div className="kpis">
         <Kpi n={ideas.length} et="ideas" />

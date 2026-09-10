@@ -1,3 +1,4 @@
+import { BotonEnviar } from './ui/boton-enviar'
 import Link from 'next/link'
 import { runTickNow } from './actions'
 import { Cabecera, Kpi, hace } from './ui/piezas'
@@ -44,9 +45,7 @@ export default async function Panel() {
         acciones={
           <>
             <form action={runTickNow}>
-              <button className="ghost" type="submit">
-                Trabajar ahora
-              </button>
+              <BotonEnviar className="ghost">Trabajar ahora</BotonEnviar>
             </form>
             <Link href="/projects/new" className="ghost">
               Nuevo proyecto

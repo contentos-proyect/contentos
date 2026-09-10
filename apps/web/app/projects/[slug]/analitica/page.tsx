@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, Kpi, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
@@ -34,9 +35,7 @@ export default async function Analitica({ params }: ParamsProyecto) {
             <form action={analizarAction}>
               <input type="hidden" name="projectId" value={proyecto.id} />
               <input type="hidden" name="slug" value={slug} />
-              <button className="ghost" type="submit">
-                Recoger métricas ahora
-              </button>
+              <BotonEnviar className="ghost">Recoger métricas ahora</BotonEnviar>
             </form>
           )
         }

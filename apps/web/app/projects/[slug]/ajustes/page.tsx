@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import { guardarAjustesAction, guardarPresupuestoAction } from '../../../acciones'
 import { Cabecera } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
@@ -217,9 +218,7 @@ export default async function Ajustes({ params }: ParamsProyecto) {
 
         <div className="pie-form">
           <span className="spacer" />
-          <button type="submit" className="principal">
-            Guardar cambios
-          </button>
+          <BotonEnviar className="principal">Guardar cambios</BotonEnviar>
         </div>
       </form>
 
@@ -246,9 +245,7 @@ export default async function Ajustes({ params }: ParamsProyecto) {
         </div>
         <div className="pie-form">
           <span className="spacer" />
-          <button type="submit" className="ghost">
-            Guardar presupuesto
-          </button>
+          <BotonEnviar className="ghost">Guardar presupuesto</BotonEnviar>
         </div>
       </form>
     </main>

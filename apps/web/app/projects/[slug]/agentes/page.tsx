@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../../ui/boton-enviar'
 import { agenteAction } from '../../../acciones'
 import { Cabecera, cadaCuanto, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
@@ -104,9 +105,7 @@ export default async function Agentes({ params }: ParamsProyecto) {
                           </option>
                         ))}
                       </select>
-                      <button type="submit" className="ghost">
-                        Guardar
-                      </button>
+                      <BotonEnviar className="ghost">Guardar</BotonEnviar>
                     </div>
                   </form>
                 )}

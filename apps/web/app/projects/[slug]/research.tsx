@@ -1,3 +1,4 @@
+import { BotonEnviar } from '../../ui/boton-enviar'
 import type { ProjectId } from '@contentos/core'
 import { listSources, researchSummary, searchKnowledge } from '@contentos/agents'
 import { db } from '../../../lib/engine'
@@ -93,16 +94,14 @@ export async function ResearchPanel({
                   aria-label="minutos"
                 />
               )}
-              <button type="submit" className={activa ? 'ghost' : ''}>
+              <BotonEnviar className={activa ? 'ghost' : ''}>
                 {activa ? 'Desactivar' : 'Activar'}
-              </button>
+              </BotonEnviar>
             </form>
             <form action={researchNowAction}>
               <input type="hidden" name="projectId" value={projectId} />
               <input type="hidden" name="slug" value={slug} />
-              <button className="ghost" type="submit">
-                Investigar ahora
-              </button>
+              <BotonEnviar className="ghost">Investigar ahora</BotonEnviar>
             </form>
           </div>
         </div>
@@ -190,9 +189,9 @@ export async function ResearchPanel({
                         <input type="hidden" name="projectId" value={projectId} />
                         <input type="hidden" name="slug" value={slug} />
                         <input type="hidden" name="sourceId" value={s.id} />
-                        <button className="ghost" type="submit">
+                        <BotonEnviar className="ghost">
                           {s.enabled ? 'Pausar' : 'Activar'}
-                        </button>
+                        </BotonEnviar>
                       </form>
                     </td>
                   </tr>
@@ -247,7 +246,7 @@ export async function ResearchPanel({
               style={{ minWidth: 90 }}
             />
           </div>
-          <button type="submit">Añadir</button>
+          <BotonEnviar>Añadir</BotonEnviar>
         </form>
         <p className="note">
           La confianza limita cuánto puede espaciarse la consulta: una fuente de nivel 1 nunca se
@@ -281,7 +280,7 @@ export async function ResearchPanel({
               style={{ minWidth: 100 }}
             />
           </div>
-          <button type="submit">Buscar</button>
+          <BotonEnviar>Buscar</BotonEnviar>
         </form>
 
         {hallazgos.length === 0 ? (
