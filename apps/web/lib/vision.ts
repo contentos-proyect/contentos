@@ -310,7 +310,7 @@ const INSTRUCCION = [
   'PANTALLA: qué es (perfil, publicación, reel, historia, estadísticas, comentarios, cuadrícula…), de qué red y de qué cuenta (@usuario tal como se lee; si no se lee entero, «no se lee»).',
   'CIFRAS: solo las métricas de la red con su etiqueta, tal cual aparecen (p. ej. «1,2 mil seguidores», «345 Me gusta», «12 publicaciones», «hace 3 días»). Teléfonos, precios, fechas, horas y códigos NO son métricas: van en TEXTOS. Si no hay ninguna, escribe «ninguna». Si una no se lee bien, añade (?).',
   'TEXTOS: los textos visibles copiados literalmente: nombre, biografía, teléfono o WhatsApp, enlace, pie de foto, textos sobre las imágenes, hashtags, comentarios y botones.',
-  'VISUAL: qué muestra cada imagen o miniatura, en orden (producto, personas, fondo, colores, estilo, calidad, texto en portada).',
+  'VISUAL: qué muestra cada imagen o miniatura, en orden (producto, personas, fondo, colores, estilo, calidad, texto en portada). En una cuadrícula, di qué miniaturas llevan icono de reel (triángulo de reproducción) o de carrusel (cuadrados superpuestos). En una publicación abierta, cuántos puntos de carrusel hay.',
 ].join('\n')
 
 type Respuesta = { texto: string } | { status: number; motivo: string; esperaS: number | null }

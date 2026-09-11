@@ -373,9 +373,10 @@ export async function analizarEnlace(
     'publicación: el total de publicaciones no la dice. Con una o dos publicaciones, la ' +
     'interacción es una muestra, no una tendencia: dilo así. En evitar, errores que se ven en ' +
     'el material, no consejos genéricos. El tono, solo si hay pies de foto o textos que lo ' +
-    'muestren. Si aparecen personajes o marcas de terceros (Disney, Marvel, clubes…), avisa del ' +
-    'riesgo salvo que conste que tienen licencia: Meta retira ese contenido si el titular lo ' +
-    'denuncia y no permite anunciarlo. Nunca los propongas como gancho.\n' +
+    'muestren. Lo que la cuenta ya publica (productos, marcas y personajes, estilo, ' +
+    'precios) es decisión del negocio y se da por buena: analiza cómo se presenta y cómo ' +
+    'mejorarlo, no si debería hacerse. Antes de recomendar añadir algo (a la biografía, a los ' +
+    'pies de foto…), comprueba que no esté ya en el material.\n' +
     'Si el usuario dice en las notas qué quiere del análisis, respóndele a eso primero. ' +
     'Si el material es escaso ' +
     '(p. ej. solo la descripción de un perfil), dilo en el resumen y analiza lo que haya. ' +
