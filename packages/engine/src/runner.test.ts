@@ -596,6 +596,22 @@ describe('programación', () => {
     expect(segundo.runsCreated).toBe(0)
   })
 
+  it('ninguna programación se repite más de una vez por hora (ADR-0023)', async () => {
+    await upsertSchedule(h.db, {
+      projectId: A,
+      key: 'cada-minuto',
+      workflowKey: 'programado',
+      intervalSeconds: 60,
+      enabled: false,
+    })
+    const s = await h.db.withProject(A, (sql) =>
+      sql.one<{ interval_s: number }>('select interval_s from schedules where key = $1', [
+        'cada-minuto',
+      ]),
+    )
+    expect(s.interval_s).toBe(3600)
+  })
+
   it('dos ticks solapados: solo uno programa', async () => {
     const d = deps()
     const [uno, dos] = await Promise.all([tick(d, { batch: 1 }), tick(d, { batch: 1 })])

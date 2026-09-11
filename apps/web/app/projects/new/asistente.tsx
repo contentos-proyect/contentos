@@ -252,10 +252,6 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
           <label htmlFor="researchInterval">Investigación autónoma</label>
           <select id="researchInterval" name="researchInterval" defaultValue="0">
             <option value="0">Desactivada de momento</option>
-            <option value="300">Cada 5 minutos</option>
-            <option value="600">Cada 10 minutos</option>
-            <option value="900">Cada 15 minutos</option>
-            <option value="1800">Cada 30 minutos</option>
             <option value="3600">Cada hora</option>
             <option value="10800">Cada 3 horas</option>
             <option value="21600">Dos veces al día</option>

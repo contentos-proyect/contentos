@@ -1,6 +1,11 @@
 import 'server-only'
 import { getDb } from '@contentos/db'
-import { consoleLogger, type EngineDeps } from '@contentos/engine'
+import {
+  buildHeavyDispatcher,
+  consoleLogger,
+  type EngineDeps,
+  type TickOptions,
+} from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
 import { buildStack, registerBuiltins, type DbUsageStore, type Stack } from '@contentos/agents'
 import type { VideoRenderer } from '@contentos/video'
@@ -33,6 +38,28 @@ function cablear() {
   }
   cableado = g.__contentosWiring
   return cableado
+}
+
+/**
+ * Opciones de un latido lanzado desde la web.
+ *
+ * En Vercel solo se drena el carril `inline`, se pida lo que se pida. El
+ * `heavy` (sondar vídeo, extraer audio, renderizar) es CPU pura durante
+ * minutos, y dentro de una función se factura entero como CPU activa: 4 horas
+ * al mes en Hobby. Allí, en vez de hacerlo, se avisa a GitHub Actions, que es
+ * donde ese trabajo cabe gratis (ADR-0020, ADR-0023). En local se drena todo,
+ * que es lo que permite probarlo.
+ */
+export function latido(o: { batch: number; budgetMs: number; lanes?: string[] }): TickOptions {
+  const pedidos = o.lanes ?? ['inline']
+  const lanes = process.env['VERCEL'] ? pedidos.filter((l) => l === 'inline') : pedidos
+  const dispatcher = buildHeavyDispatcher(process.env)
+  return {
+    batch: o.batch,
+    budgetMs: o.budgetMs,
+    lanes: lanes.length > 0 ? lanes : ['inline'],
+    ...(dispatcher ? { heavy: { dispatcher } } : {}),
+  }
 }
 
 export async function engineDeps(): Promise<EngineDeps> {

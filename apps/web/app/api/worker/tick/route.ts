@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { buildHeavyDispatcher, tick } from '@contentos/engine'
-import { db, engineDeps } from '../../../../lib/engine'
+import { tick } from '@contentos/engine'
+import { db, engineDeps, latido } from '../../../../lib/engine'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -9,11 +9,14 @@ export const maxDuration = 300
 /**
  * El latido del sistema.
  *
- * En producción lo invoca `pg_cron` cada minuto vía `pg_net`, desde dentro de
- * la base de datos. Eso lo hace independiente del plan de Vercel y de sus
- * límites de cron, y hace que sobreviva a un despliegue roto del frontend.
+ * Lo llama el reloj de la base (`app.reloj_latir`, con pg_cron y pg_net) y
+ * SOLO cuando hay trabajo. Preguntar «¿hay algo?» cuesta una consulta en
+ * Postgres; cada llamada aquí arranca una función que Vercel factura como CPU
+ * activa, y en Hobby son 4 horas al mes. Nunca un cron que llame cada minuto
+ * «por si acaso»: eso se comió en días la cuota de otro proyecto (ADR-0023).
  *
- * Nunca hace el trabajo: lo reparte y drena un lote acotado.
+ * Nunca hace el trabajo largo: drena un lote acotado del carril `inline` y
+ * despierta a GitHub Actions para el pesado.
  */
 function autorizado(request: Request): boolean {
   const expected = process.env['WORKER_SECRET']
@@ -36,25 +39,14 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const url = new URL(request.url)
   const lanes = (url.searchParams.get('lanes') ?? 'inline').split(',').filter(Boolean)
-  const batch = Number(url.searchParams.get('batch') ?? 5)
+  // Acotado: un parámetro mal puesto no convierte un latido en un drenaje sin fin.
+  const batch = Math.min(10, Math.max(1, Number(url.searchParams.get('batch')) || 5))
 
   try {
     const deps = await engineDeps()
-
-    // Esta función NO puede hacer el trabajo pesado —no cabe en su límite de
-    // tiempo— pero sí es la única que mira la cola cada minuto. Así que es
-    // quien despierta a quien sí puede. Sin configurar, no despierta a nadie
-    // y el carril pesado espera a que lo drene otro.
-    const dispatcher = buildHeavyDispatcher(process.env)
-
-    const report = await tick(deps, {
-      lanes,
-      batch,
-      ...(dispatcher ? { heavy: { dispatcher } } : {}),
-      // Margen amplio dentro del límite de la función: el tick debe terminar
-      // siempre por su cuenta, nunca por timeout de la plataforma.
-      budgetMs: 240_000,
-    })
+    // En Vercel, `latido` deja fuera el carril pesado aunque se pida y, si hay
+    // trabajo de ese carril, despierta a quien sí puede hacerlo.
+    const report = await tick(deps, latido({ lanes, batch, budgetMs: 240_000 }))
     return NextResponse.json(report)
   } catch (err) {
     return NextResponse.json(
@@ -77,8 +69,8 @@ export async function GET(): Promise<NextResponse> {
       ok: true,
       lastTick,
       ageSeconds: ageS,
-      // Diez minutos sin latido significa que el sistema dejó de trabajar en
-      // silencio, que es el fallo más difícil de notar de todo el diseño.
+      // Con el reloj bajo demanda, un latido viejo puede ser «no había nada
+      // que hacer». Lo que sí delata un fallo es trabajo vencido sin drenar.
       healthy: ageS !== null && ageS < 600,
     })
   } catch (err) {

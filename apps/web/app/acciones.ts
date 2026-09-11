@@ -12,7 +12,7 @@ import {
   PUBLISH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
 } from '@contentos/agents'
-import { db, engineDeps } from '../lib/engine'
+import { db, engineDeps, latido } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 
 /**
@@ -30,10 +30,10 @@ function idDe(formData: FormData) {
   return asProjectId(bruto)
 }
 
-/** Drena la cola ahora mismo. En producción lo hace el reloj cada minuto. */
+/** Drena la cola ahora mismo. En producción lo hace el reloj de la base, solo si hay trabajo. */
 export async function trabajarProyectoAction(formData: FormData): Promise<void> {
   const deps = await engineDeps()
-  await tick(deps, { batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  await tick(deps, latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath('/', 'layout')
   void formData
 }
@@ -62,13 +62,13 @@ export async function encargateAction(formData: FormData): Promise<void> {
   )
   const hayFuentes = Number(fuentes.n) > 0
 
-  const intervalo = config.research.baseIntervalSeconds || 900
+  const intervalo = config.research.baseIntervalSeconds || 3 * 3600
 
   await upsertSchedule(database, {
     projectId,
     key: 'mantenimiento',
     workflowKey: MAINTENANCE_WORKFLOW.key,
-    intervalSeconds: 900,
+    intervalSeconds: 6 * 3600,
     jitterSeconds: 60,
     priority: 8,
   })
@@ -155,7 +155,7 @@ export async function agenteAction(formData: FormData): Promise<void> {
       projectId,
       {
         ...config,
-        research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 900 },
+        research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 3 * 3600 },
       },
       intervalo > 0
         ? `investigación cada ${Math.round(intervalo / 60)} min`
@@ -275,7 +275,7 @@ async function lanzarCiclo(
   })
 
   const deps = await engineDeps()
-  await tick(deps, { batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  await tick(deps, latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 
@@ -319,7 +319,7 @@ export async function ingerirVideoAction(formData: FormData): Promise<void> {
   })
 
   const deps = await engineDeps()
-  await tick(deps, { batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 
@@ -381,7 +381,7 @@ export async function decidirAction(formData: FormData): Promise<void> {
   if (decision === 'approved') {
     await resumeApprovedStep(database, projectId, id)
     const deps = await engineDeps()
-    await tick(deps, { batch: 5, lanes: ['inline', 'heavy'], budgetMs: 20_000 })
+    await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 20_000 }))
   }
 
   revalidatePath('/', 'layout')
@@ -463,7 +463,7 @@ export async function escribirDesdeIdeaAction(formData: FormData): Promise<void>
   })
 
   const deps = await engineDeps()
-  await tick(deps, { batch: 8, lanes: ['inline', 'heavy'], budgetMs: 25_000 })
+  await tick(deps, latido({ batch: 8, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 

@@ -1,0 +1,4 @@
+# ContentOS es una herramienta privada: no hay nada que indexar. Cada visita
+# de un rastreador a una página dinámica es una invocación de Vercel (ADR-0023).
+User-agent: *
+Disallow: /

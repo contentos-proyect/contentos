@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { asProjectId } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
 import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
-import { db, engineDeps } from '../lib/engine'
+import { db, engineDeps, latido } from '../lib/engine'
 import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '../lib/config'
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -68,12 +68,12 @@ export async function createProject(formData: FormData): Promise<void> {
     )
   })
 
-  // Mantenimiento cada 15 minutos: da señal de vida por proyecto desde el minuto cero.
+  // Mantenimiento cada 6 horas: señal de vida por proyecto sin gastar la CPU de Vercel.
   await upsertSchedule(database, {
     projectId,
     key: 'mantenimiento',
     workflowKey: MAINTENANCE_WORKFLOW.key,
-    intervalSeconds: 900,
+    intervalSeconds: 6 * 3600,
     jitterSeconds: 60,
     priority: 8,
   })
@@ -81,10 +81,10 @@ export async function createProject(formData: FormData): Promise<void> {
   revalidatePath('/')
 }
 
-/** Dispara un latido a mano. En producción lo hace pg_cron cada minuto. */
+/** Dispara un latido a mano. En producción lo hace el reloj de la base, solo si hay trabajo. */
 export async function runTickNow(): Promise<void> {
   const deps = await engineDeps()
-  await tick(deps, { batch: 10, budgetMs: 20_000 })
+  await tick(deps, latido({ batch: 10, budgetMs: 20_000 }))
   revalidatePath('/')
 }
 
@@ -212,7 +212,7 @@ export async function toggleResearchAction(formData: FormData): Promise<void> {
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const enable = String(formData.get('enable') ?? '') === 'true'
-  const intervalMin = Number(formData.get('intervalMin') ?? 10)
+  const intervalMin = Math.max(60, Number(formData.get('intervalMin') ?? 180))
 
   const database = await db()
   await upsertSchedule(database, {
@@ -258,7 +258,7 @@ export async function researchNowAction(formData: FormData): Promise<void> {
     idempotencyKey: `research-manual:${Date.now()}`,
   })
   const deps = await engineDeps()
-  await tick(deps, { batch: 10, budgetMs: 30_000 })
+  await tick(deps, latido({ batch: 10, budgetMs: 30_000 }))
   revalidatePath(`/projects/${slug}`)
 }
 
@@ -348,7 +348,7 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
       maxHookChars: CONFIG_POR_DEFECTO.voice.maxHookChars,
       lang: txt('lang') || 'español',
     },
-    research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 900 },
+    research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 3 * 3600 },
     autonomy: PRESETS[preset] ?? PRESETS['asistida']!,
   }
 
@@ -377,7 +377,7 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
     projectId,
     key: 'mantenimiento',
     workflowKey: MAINTENANCE_WORKFLOW.key,
-    intervalSeconds: 900,
+    intervalSeconds: 6 * 3600,
     jitterSeconds: 60,
     priority: 8,
   })

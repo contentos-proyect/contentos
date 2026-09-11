@@ -90,8 +90,9 @@ export async function ResearchPanel({
                 <input
                   name="intervalMin"
                   type="number"
-                  min={1}
-                  defaultValue={10}
+                  min={60}
+                  step={30}
+                  defaultValue={180}
                   style={{ minWidth: 76 }}
                   aria-label="minutos"
                 />

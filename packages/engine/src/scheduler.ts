@@ -3,6 +3,21 @@ import type { Db } from '@contentos/db'
 import { createRun, type EngineDeps } from './runner'
 import { loadWorkflow } from './workflows'
 
+/**
+ * Lo más a menudo que puede repetirse una programación: una vez por hora.
+ *
+ * Cada vuelta despierta una función de Vercel, y la CPU activa del plan Hobby
+ * son 4 horas AL MES. En otro proyecto, un sondeo cada 60 segundos se las comió
+ * en pocos días. Investigar cada 10 minutos o mantener cada 15 no aporta nada
+ * que no aporte hacerlo cada hora, y cuesta de 4 a 6 veces más. El suelo vive
+ * aquí y no en los formularios para que ninguna pantalla, script ni fila vieja
+ * pueda saltárselo (ADR-0023).
+ */
+export const INTERVALO_MINIMO_S = 3600
+
+export const conSuelo = (segundos: number): number =>
+  Math.max(INTERVALO_MINIMO_S, Math.round(Number(segundos) || 0))
+
 interface DueSchedule {
   id: string
   project_id: string
@@ -24,7 +39,7 @@ export interface ScheduleTickResult {
  *
  * La consulta mira solo `next_run_at <= now()`, no todas las programaciones.
  * Con un índice parcial, el coste del latido no crece con el número de
- * proyectos dormidos — que es lo que permite tickear cada minuto sin gastar.
+ * proyectos dormidos.
  */
 export async function runDueSchedules(
   deps: EngineDeps,
@@ -47,11 +62,13 @@ export async function runDueSchedules(
 
   for (const s of due) {
     const projectId = asProjectId(s.project_id)
+    // Las filas guardadas antes del suelo también lo respetan.
+    const intervalo = conSuelo(s.interval_s)
 
     // Se reprograma ANTES de crear el run: si la creación falla, la
     // programación no se queda en bucle disparando cada segundo.
     const jitterMs = Math.round(random() * s.jitter_s * 1000)
-    const next = new Date(now.getTime() + s.interval_s * 1000 + jitterMs)
+    const next = new Date(now.getTime() + intervalo * 1000 + jitterMs)
     await db.withProject(projectId, (sql) =>
       sql.query(`update schedules set next_run_at = $2, last_run_at = now() where id = $1`, [
         s.id,
@@ -73,7 +90,7 @@ export async function runDueSchedules(
       priority: s.priority,
       // Una ejecución por programación y por ventana: si el tick se repite,
       // no se duplica el trabajo.
-      idempotencyKey: `schedule:${s.key}:${Math.floor(now.getTime() / (s.interval_s * 1000))}`,
+      idempotencyKey: `schedule:${s.key}:${Math.floor(now.getTime() / (intervalo * 1000))}`,
     })
     if (created) runsCreated++
   }
@@ -85,6 +102,7 @@ export interface UpsertScheduleOptions {
   projectId: ReturnType<typeof asProjectId>
   key: string
   workflowKey: string
+  /** Por debajo de `INTERVALO_MINIMO_S` se guarda el mínimo. */
   intervalSeconds: number
   jitterSeconds?: number
   priority?: number
@@ -109,7 +127,7 @@ export async function upsertSchedule(db: Db, opts: UpsertScheduleOptions): Promi
         opts.projectId,
         opts.key,
         opts.workflowKey,
-        opts.intervalSeconds,
+        conSuelo(opts.intervalSeconds),
         opts.jitterSeconds ?? 0,
         opts.priority ?? 5,
         JSON.stringify(opts.payload ?? {}),

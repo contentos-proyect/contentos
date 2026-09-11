@@ -1,5 +1,31 @@
 import type { NextConfig } from 'next'
 
+/**
+ * Paquetes que NUNCA se ejecutan dentro de una función de Vercel.
+ *
+ * Entran en la traza porque algún módulo los importa con import() dinámico,
+ * pero en producción ese camino no corre: FFmpeg y Remotion son del carril
+ * pesado, que se drena en GitHub Actions y nunca en Vercel (`latido` en
+ * lib/engine.ts); esbuild, webpack, TypeScript y mediabunny cuelgan de ellos;
+ * y PGlite solo se carga sin DATABASE_URL. Medido el 11-09-2026: cada función
+ * pesaba 174 MB, y unos 158 eran estos paquetes. Vercel guarda ese tamaño por
+ * función y por despliegue, y lo cobra en GB-mes (ADR-0023).
+ *
+ * El núcleo de `remotion` se queda: pesa poco y hay módulos que lo importan de
+ * forma estática. `scripts/presupuesto-funciones.mjs` tumba el build si algo
+ * vuelve a colarse.
+ */
+const FUERA_DE_LAS_FUNCIONES = [
+  'ffmpeg-static',
+  '@remotion',
+  'esbuild',
+  '@esbuild',
+  'webpack',
+  'typescript',
+  'mediabunny',
+  '@electric-sql',
+]
+
 const config: NextConfig = {
   // Los paquetes internos se exportan como TypeScript sin compilar: sin paso de
   // build intermedio, un solo grafo de tipos en todo el monorepo.
@@ -27,6 +53,20 @@ const config: NextConfig = {
     '@remotion/renderer',
     'ffmpeg-static',
   ],
+
+  // Fuera del bundle no basta: la traza los copiaba igual en cada función.
+  // Next resuelve cada patrón con path.join(apps/web, patrón), así que los
+  // paquetes que npm sube a la raíz del monorepo necesitan `../../`; un
+  // `**/node_modules/...` nunca sale de apps/web y no excluía nada.
+  outputFileTracingExcludes: {
+    '/**': [
+      ...FUERA_DE_LAS_FUNCIONES.flatMap((p) => [
+        `../../node_modules/${p}/**`,
+        `node_modules/${p}/**`,
+      ]),
+      '../../**/*.tsbuildinfo',
+    ],
+  },
 
   // Las capturas de «Analizar enlaces» viajan en la acción de servidor. El
   // navegador ya las achica, pero si no puede (formato raro, envío antes de

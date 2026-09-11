@@ -23,6 +23,10 @@ const INFRA = [
   'react',
 ]
 
+const SIN_SONDEOS =
+  'Nada de sondeos periódicos: cada vuelta es una invocación de Vercel facturada como CPU ' +
+  'activa (ADR-0023). Que el usuario pida la actualización, o que la empuje el servidor.'
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/.next/**', '**/dist/**', '**/.turbo/**'] },
   js.configs.recommended,
@@ -98,6 +102,21 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    // PRESUPUESTO · nada de sondeos periódicos (ADR-0023). Cada vuelta de un
+    // setInterval que pide datos es una invocación de Vercel facturada como CPU
+    // activa: en otro proyecto, una alerta cada 60 s se comió en días las 4
+    // horas del mes. Si hace falta frescura, que la pida el usuario.
+    files: ['apps/**/*.ts', 'apps/**/*.tsx'],
+    rules: {
+      'no-restricted-globals': ['error', { name: 'setInterval', message: SIN_SONDEOS }],
+      'no-restricted-properties': [
+        'error',
+        { object: 'window', property: 'setInterval', message: SIN_SONDEOS },
+        { object: 'globalThis', property: 'setInterval', message: SIN_SONDEOS },
       ],
     },
   },
