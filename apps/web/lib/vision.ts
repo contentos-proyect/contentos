@@ -63,6 +63,8 @@ interface Proveedor {
   maxTokens: number
   /** Solo entra cuando los demás no pudieron, ni esperando. */
   respaldo?: boolean
+  /** Segundos a esperar tras un 429 que no dice cuánto. */
+  enfriarS?: number
 }
 
 interface Candidato {
@@ -141,9 +143,10 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
     maxTokens: 4096,
   },
   {
-    // Antes que Groq: con qwen salieron cuentas, ciudades y teléfonos
-    // inventados, y Mistral, con cupo gratuito de sobra, no llegaba a probarse.
+    // Cupo gratuito amplio, pero de pocas peticiones por segundo: su 429 se
+    // pasa en un par de segundos, no en los quince que se esperan a ciegas.
     nombre: 'Mistral',
+    enfriarS: 3,
     base: 'https://api.mistral.ai/v1',
     clave: env['MISTRAL_API_KEY'],
     reserva: ['mistral-small-latest'],
@@ -158,24 +161,10 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
     extras: {},
     maxTokens: 2048,
   },
-  {
-    nombre: 'Groq',
-    base: 'https://api.groq.com/openai/v1',
-    clave: env['GROQ_API_KEY'],
-    reserva: ['qwen/qwen3.6-27b'],
-    elegir: (ms) =>
-      ordenar(ms.map(idDe), [
-        /^qwen\/qwen3\.\d+-\d+b$/,
-        /llama-4-maverick/,
-        /llama-4-scout/,
-        /vision|-vl\b|vl-/,
-      ]).slice(0, 2),
-    // Qwen razona por defecto: sin esto se come el cupo de salida pensando.
-    extras: { reasoning_effort: 'none' },
-    // Su cupo gratuito es de 1000 tokens de salida por minuto y cuenta el tope
-    // pedido: con 1500, ninguna petición cabía entera.
-    maxTokens: 900,
-  },
+  // Groq ya no lee capturas. Su qwen se inventó la cuenta en las tres lecturas
+  // que hizo en el sexto análisis (@eden.roganfantil, @eden.rojopinfant,
+  // @eden.usapanama) y cada una costaba una relectura. Su cupo gratuito, además,
+  // da para una captura por minuto.
   {
     nombre: 'OpenRouter',
     base: 'https://openrouter.ai/api/v1',
@@ -212,6 +201,9 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
 ]
 
 const cacheModelos = new Map<string, { hasta: number; ids: string[] }>()
+// Modelos sin cupo del día, entre peticiones: la instancia se reutiliza y el
+// análisis siguiente no vuelve a preguntar lo que ya se sabe.
+const sinCupo = new Map<string, number>()
 
 async function modelosDe(p: Proveedor): Promise<string[]> {
   if (!p.elegir) return p.reserva
@@ -257,7 +249,14 @@ function motivoDe(cuerpo: unknown, status: number): string {
   const c = Array.isArray(cuerpo) ? cuerpo[0] : cuerpo
   const m =
     en(c, 'error', 'message') ?? en(c, 'errors', 0, 'message') ?? en(c, 'message') ?? en(c, 'error')
-  return `${status} ${typeof m === 'string' ? m : ''}`.replace(/\s+/g, ' ').trim().slice(0, 400)
+  return `${status} ${typeof m === 'string' ? m : ''}`
+    .replace(
+      /,? ?please check your plan and billing details\.?|(?:for more information on this error|to monitor your current usage), head to:? \S+/gi,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 400)
 }
 
 /** Lee «Limit 1000, Used 530, Requested 592» de los 429 de Groq. */
@@ -293,7 +292,7 @@ export function clasificar(
     if (cupo && cupo.usado > 0 && cupo.pedido <= cupo.limite) return 'enfriar'
     if (/too large|max_tokens|OTPM/i.test(motivo)) return 'tokens'
     // El cupo del día no vuelve esperando unos segundos.
-    if (/per ?day|daily|RPD|PerDay/i.test(motivo)) return 'modelo'
+    if (/per ?day|daily|RPD|PerDay|cupo diario/i.test(motivo)) return 'modelo'
     return 'enfriar'
   }
   if ([408, 500, 502, 503, 504, 529].includes(status)) return 'enfriar'
@@ -366,7 +365,15 @@ async function pedir(
     const cabecera = Number(r.headers.get('retry-after'))
     const gemini = JSON.stringify(cuerpo ?? '').match(/retryDelay\W+(\d+(?:\.\d+)?)s/)
     const esperaS = cabecera > 0 ? cabecera : gemini ? Number(gemini[1]) : null
-    return { status: r.status, motivo: motivoDe(cuerpo, r.status), esperaS }
+    // Gemini dice «You exceeded your current quota» igual por minuto que por
+    // día, y solo el quotaId del cuerpo los distingue. Tomado por pasajero, el
+    // del día se esperaba tres veces por modelo en el sexto análisis.
+    const diario = /PerDay/.test(JSON.stringify(cuerpo ?? ''))
+    return {
+      status: r.status,
+      motivo: (diario ? 'cupo diario agotado · ' : '') + motivoDe(cuerpo, r.status),
+      esperaS,
+    }
   }
   const eleccion = en(cuerpo, 'choices', 0)
   const texto = limpiar(contenido(en(eleccion, 'message', 'content')))
@@ -404,7 +411,7 @@ export async function transcribirCapturas(
     return {
       lecturas: [],
       fallos: [
-        'No hay ningún modelo de visión: falta GOOGLE_AI_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY u OPENROUTER_API_KEY.',
+        'No hay ningún modelo de visión: falta GOOGLE_AI_API_KEY, MISTRAL_API_KEY u OPENROUTER_API_KEY.',
       ],
     }
   }
@@ -423,8 +430,8 @@ export async function transcribirCapturas(
     .sort((a, b) => Number(esPequeno(a.modelo)) - Number(esPequeno(b.modelo)))
   const fallos: string[] = []
   const anotar = (m: string) => {
-    const t = m.slice(0, 220)
-    if (fallos.length < 16 && !fallos.includes(t)) fallos.push(t)
+    const t = m.slice(0, 180)
+    if (fallos.length < 24 && !fallos.includes(t)) fallos.push(t)
   }
 
   // Lo definitivo: un modelo que no sirve no se repite con la captura
@@ -439,7 +446,8 @@ export async function transcribirCapturas(
   const pasajeros = new Map<string, number>()
 
   const id = (c: Candidato) => `${c.p.nombre}/${c.modelo}`
-  const vivo = (c: Candidato) => !caidos.has(c.p.nombre) && !descartados.has(id(c))
+  const vivo = (c: Candidato) =>
+    !caidos.has(c.p.nombre) && !descartados.has(id(c)) && (sinCupo.get(id(c)) ?? 0) < Date.now()
   const libreDesde = (c: Candidato) =>
     Math.max(enfriando.get(c.p.nombre) ?? 0, enfriando.get(id(c)) ?? 0)
 
@@ -488,13 +496,18 @@ export async function transcribirCapturas(
           // Lo que no vuelve en un minuto («reintenta en 3 h», cupo del día)
           // no merece la espera: fuera este modelo, los demás siguen.
           descartados.add(nombre)
+          if (/cupo diario/.test(r.motivo)) sinCupo.set(nombre, Date.now() + 3_600_000)
         } else {
           const veces = (pasajeros.get(nombre) ?? 0) + 1
           pasajeros.set(nombre, veces)
-          if (veces >= 3) descartados.add(nombre)
+          if (veces >= (p.enfriarS ? 8 : 3)) descartados.add(nombre)
           // Se aparta el modelo, no el proveedor: en Gemini y Groq cada modelo
           // tiene su propio cupo, y otro del mismo proveedor puede estar libre.
-          else enfriando.set(nombre, Date.now() + (r.esperaS ?? esperaPorDefecto(r)) * 1000)
+          else
+            enfriando.set(
+              nombre,
+              Date.now() + (r.esperaS ?? p.enfriarS ?? esperaPorDefecto(r)) * 1000,
+            )
         }
       } catch (err) {
         const tiempo = err instanceof Error && err.name === 'TimeoutError'

@@ -359,15 +359,16 @@ export async function analizarEnlace(
         'publica la cuenta, estilo lo describe con detalle para poder repetirlo.\n\n'
       : '') +
     'Responde SIEMPRE en español. Devuelve SOLO un objeto JSON con: resumen (2-4 frases), ' +
+    'estilo (obligatorio si hay capturas: cómo publica la cuenta, descrito para poder ' +
+    'repetirlo, en 4-8 frases concretas sobre composición, fondo y objetos de las fotos, ' +
+    'colores y luz, logotipo o texto sobre la imagen, formatos, y cómo son los pies de ' +
+    'foto: largo, emojis y hashtags; solo lo que se ve), ' +
     'puntuacion (0-10, calidad como contenido para redes), fortalezas, debilidades, ' +
     'ganchos (los que usa o podría usar), formatos (solo los que se ven en el material: reel, ' +
     'carrusel, post, vídeo largo…; los que recomiendes van en copiar), ' +
     'tono, copiar (acciones concretas que adaptar a nuestro proyecto: qué hacer y cómo, no ' +
     'textos de ejemplo), evitar, e ideas (hasta 5 ideas de contenido para NUESTRO proyecto ' +
-    'inspiradas en esto), y estilo (cómo publica la cuenta, descrito para poder repetirlo: ' +
-    'composición, fondo y objetos de las fotos, colores y luz, logotipo o texto sobre la ' +
-    'imagen, formatos, y cómo son los pies de foto: largo, emojis y hashtags; solo lo que ' +
-    'se ve). Cada lista, un array de textos.\n' +
+    'inspiradas en esto). Cada lista, un array de textos.\n' +
     (datosIG
       ? 'Los datos oficiales de Instagram son reales: apóyate en ellos (interacción, frecuencia, ' +
         'qué formatos y publicaciones funcionan mejor) y menciona las cifras que uses.\n'

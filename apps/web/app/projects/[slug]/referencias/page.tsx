@@ -289,7 +289,7 @@ export default async function Referencias({ params }: ParamsProyecto) {
                   !!f.fetched.fallosVision?.length && (
                     <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
                       Se leyeron {f.fetched.lecturas?.length ?? 0} de {f.fetched.capturas} capturas.
-                      Motivos: {f.fetched.fallosVision.join(' · ')}
+                      Los motivos están en «Qué se leyó».
                     </p>
                   )}
 
