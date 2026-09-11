@@ -1,6 +1,6 @@
 # ADR-0020 · Tres carriles de cómputo, y quién drena cada uno
 
-**Estado:** Aceptada · 2026-08-24 · Consecuencia de [ADR-0019](0019-multimedia-en-la-nube.md)
+**Estado:** Aceptada · 2026-08-24 · Consecuencia de [ADR-0019](0019-multimedia-en-la-nube.md) · El latido cada minuto lo sustituye [ADR-0023](0023-presupuesto-vercel.md)
 
 ## Contexto
 

@@ -28,6 +28,7 @@ Un ADR no se edita cuando cambia de opinión: se marca `Sustituido por` y se esc
 | [0020](0020-carriles-de-computo.md)       | Tres carriles; `heavy` en Actions bajo demanda  | Aceptada |
 | [0021](0021-publicar-sin-duplicar.md)     | Publicar sin duplicar: `undefined` no es `null` | Aceptada |
 | [0022](0022-vecindad-sin-dependencia.md)  | Vecindad sin dependencia (hace permanente 0001) | Aceptada |
+| [0023](0023-presupuesto-vercel.md)        | Presupuesto de Vercel: CPU activa y almacén     | Aceptada |
 
 Los ocho últimos nacieron **durante** la implementación, no antes. Los tres
 primeros los forzó la máquina real (sin Docker, sin psql, sin Supabase CLI) y el
