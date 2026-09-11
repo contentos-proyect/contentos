@@ -20,8 +20,12 @@ function Cifra({ valor, etiqueta }: { valor: string | number | null; etiqueta: s
 }
 
 export const dynamic = 'force-dynamic'
-/** Leer la página y pasarla por el modelo puede llevar medio minuto. */
-export const maxDuration = 60
+/**
+ * Leer la página, pedir datos a Meta y pasar hasta 5 capturas por un modelo de
+ * visión gratuito (con reintentos entre proveedores) supera con holgura el
+ * minuto. Con 60 s la función se cortaba sin guardar nada.
+ */
+export const maxDuration = 300
 
 const PROPOSITO: Record<string, string> = {
   competencia: 'Competencia',

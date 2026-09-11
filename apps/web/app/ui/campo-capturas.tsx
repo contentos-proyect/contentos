@@ -35,6 +35,9 @@ export function CampoCapturas({ name }: { name: string }) {
       return
     }
     setInfo('Preparando capturas…')
+    // Mientras se achican, el formulario no se deja enviar: el navegador
+    // bloquea el envío de un campo con mensaje de validez.
+    input.setCustomValidity('Espera un momento: se están preparando las capturas.')
     const dt = new DataTransfer()
     for (const f of todas.slice(0, MAX)) {
       try {
@@ -44,6 +47,7 @@ export function CampoCapturas({ name }: { name: string }) {
       }
     }
     input.files = dt.files
+    input.setCustomValidity('')
     const kb = Math.round(Array.from(dt.files).reduce((s, f) => s + f.size, 0) / 1024)
     setInfo(
       `${dt.files.length} captura(s) listas · ${kb} KB` +

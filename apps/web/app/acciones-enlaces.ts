@@ -38,7 +38,29 @@ export async function analizarEnlaceAction(formData: FormData): Promise<void> {
       return
     }
   }
-  await analizarEnlace(projectId, url, proposito, notas, capturas)
+  try {
+    await analizarEnlace(projectId, url, proposito, notas, capturas)
+  } catch (err) {
+    // Un fallo inesperado no debe acabar en la pantalla de error genérica:
+    // se guarda como análisis fallido, con el motivo a la vista.
+    const motivo = err instanceof Error ? err.message : String(err)
+    const database = await db()
+    await database.withProject(projectId, (sql) =>
+      sql.query(
+        `insert into link_analyses (project_id, url, purpose, platform, fetched, notes, status, error)
+         values ($1,$2,$3,$4,$5,$6,'failed',$7)`,
+        [
+          projectId,
+          url,
+          proposito,
+          url ? 'web' : 'capturas',
+          JSON.stringify({ capturas: capturas.length }),
+          notas || null,
+          `Error inesperado: ${motivo}`.slice(0, 500),
+        ],
+      ),
+    )
+  }
   revalidatePath('/', 'layout')
 }
 

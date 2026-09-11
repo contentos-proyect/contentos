@@ -132,8 +132,12 @@ export async function completarConImagenes<T>(
   maxTokens = 1400,
 ): Promise<{ value: T; modelo: string }> {
   const fallos: string[] = []
+  // Presupuesto total: los reintentos no pueden comerse la duración de la
+  // función, o se corta sin guardar el fallo y el usuario no ve nada.
+  const limite = Date.now() + 170_000
   for (const p of PROVEEDORES()) {
     if (!p.clave) continue
+    if (Date.now() > limite - 25_000) break
     let modelos: string[]
     try {
       modelos = await modelosDe(p)
@@ -144,11 +148,16 @@ export async function completarConImagenes<T>(
     if (modelos.length === 0) fallos.push(`${p.nombre}: ningún modelo de visión disponible`)
 
     for (const modelo of modelos) {
+      const queda = limite - Date.now()
+      if (queda < 25_000) {
+        fallos.push('se acabó el tiempo antes de probar más modelos')
+        break
+      }
       try {
         const r = await fetch(`${p.base}/chat/completions`, {
           method: 'POST',
           headers: { authorization: `Bearer ${p.clave}`, 'content-type': 'application/json' },
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(Math.min(75_000, queda)),
           body: JSON.stringify({
             model: modelo,
             temperature: 0.3,

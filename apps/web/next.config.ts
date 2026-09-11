@@ -29,8 +29,10 @@ const config: NextConfig = {
   ],
 
   // Las capturas de «Analizar enlaces» viajan en la acción de servidor. El
-  // navegador ya las achica; el tope de Vercel (4,5 MB) manda igualmente.
-  experimental: { serverActions: { bodySizeLimit: '5mb' } },
+  // navegador ya las achica, pero si no puede (formato raro, envío antes de
+  // terminar) llegan enteras: 5 capturas de móvil pasan de 5 MB. Vercel
+  // admite hasta 100 MB por petición.
+  experimental: { serverActions: { bodySizeLimit: '30mb' } },
 
   typescript: { ignoreBuildErrors: false },
 }
