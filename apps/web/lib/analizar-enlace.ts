@@ -221,7 +221,14 @@ export async function analizarEnlace(
       ),
     )
 
-  const hayAlgo = Boolean(leido.titulo || leido.descripcion || leido.texto.length > 80 || notas)
+  // En las redes, un título a secas («Instagram») y el texto del armazón de la
+  // aplicación NO son contenido: es el muro de inicio de sesión. Desde la IP de
+  // un centro de datos (Vercel) Instagram lo sirve casi siempre. Analizar eso
+  // producía una crítica inventada con nota incluida, que además se aprendía.
+  const esRed = plataforma === 'instagram' || plataforma === 'tiktok' || plataforma === 'facebook'
+  const hayAlgo = esRed
+    ? Boolean(leido.descripcion || notas)
+    : Boolean(leido.titulo || leido.descripcion || leido.texto.length > 80 || notas)
   if (!hayAlgo) {
     const motivo = leido.aviso
       ? `No se pudo leer la página: ${leido.aviso}`
