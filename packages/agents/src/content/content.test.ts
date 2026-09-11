@@ -407,6 +407,40 @@ describe('guardarraíles sobre el guion generado', () => {
     expect(aviso?.severity).toBe('warn')
   }, 60_000)
 
+  /**
+   * Caso real de producción: el modelo citó dentro del texto («… [uuid]») y
+   * dejó "citations" vacío. Los dígitos del uuid se tomaban por cifras sin
+   * respaldo y un guion bien respaldado acababa rechazado.
+   */
+  it('las citas escritas dentro del texto cuentan como citas y se quitan del texto', async () => {
+    const k = await sembrar(VACAS, 'Los looks a juego padre e hijo son tendencia')
+
+    router
+      .responder({ ideas: [{ title: 'Looks a juego', evidence: [k], format: 'short' }] })
+      .responder({
+        hook: 'Vístete a juego este Día del Niño',
+        sections: [
+          { heading: 'Tendencia', text: `Los looks a juego son lo más buscado [${k}].` },
+          { text: 'Una idea fácil: camiseta de color vivo y shorts.' },
+        ],
+        citations: [],
+      })
+      .siempre({ title: 'x', description: 'y', hashtags: [] })
+
+    await ejecutar(VACAS)
+
+    const g = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{
+        status: string
+        sections: { text: string }[]
+        citations: { knowledgeItemId: string }[]
+      }>(`select status, sections, citations from scripts`),
+    )
+    expect(g.status).toBe('draft')
+    expect(g.citations.map((c) => c.knowledgeItemId)).toEqual([k])
+    expect(g.sections[0]!.text).toBe('Los looks a juego son lo más buscado.')
+  }, 60_000)
+
   it('un guion rechazado no se promociona a texto de publicación', async () => {
     const k = await sembrar(VACAS, 'Algo sin cifras')
     router

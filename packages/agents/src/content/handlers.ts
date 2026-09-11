@@ -276,6 +276,9 @@ export function createContentIdeas(deps: ContentDeps): StepHandler {
 // 2 · Guion
 // ---------------------------------------------------------------------------
 
+/** «[01a08d34-2a18-79ec-8666-f127834ab29a]» escrito dentro del texto del guion. */
+const MARCA_CITA = /\s*\[\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*\]/gi
+
 const ESQUEMA_GUION = {
   type: 'object',
   properties: {
@@ -394,21 +397,56 @@ export function createContentScript(deps: ContentDeps): StepHandler {
       meta: { paso: 'content.script', ideaId: idea.id },
     })
 
+    // Los modelos pequeños suelen citar DENTRO del texto («… [uuid]») en vez de
+    // rellenar "citations". Esas marcas se pasan a citas y se quitan del texto:
+    // leídas en voz alta no significan nada, y los dígitos del uuid disparaban
+    // «cifra sin respaldo» en un guion que sí estaba respaldado.
+    const enLinea: Cita[] = []
+    const sinMarcas = (texto: string) =>
+      texto
+        .replace(MARCA_CITA, (_, uuid: string) => {
+          const frase = texto.replace(MARCA_CITA, '').trim().slice(0, 300)
+          enLinea.push({ text: frase, knowledgeItemId: uuid.toLowerCase() })
+          return ''
+        })
+        .replace(/\s+([.,;:!?])/g, '$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim()
+
+    const citasDeclaradas = (Array.isArray(value.citations) ? (value.citations as unknown[]) : [])
+      .map((c): Cita | null => {
+        if (typeof c === 'string') {
+          const uuid = c.replace(/[[\]\s]/g, '')
+          return { text: '', knowledgeItemId: uuid }
+        }
+        if (!c || typeof c !== 'object') return null
+        const o = c as Record<string, unknown>
+        const bruto = o['knowledgeItemId'] ?? o['knowledge_item_id'] ?? o['id']
+        if (typeof bruto !== 'string') return null
+        return {
+          text: typeof o['text'] === 'string' ? o['text'] : '',
+          knowledgeItemId: bruto.replace(/[[\]\s]/g, ''),
+        }
+      })
+      .filter((c): c is Cita => c !== null)
+
     const guion: GuionCrudo = {
-      hook: typeof value.hook === 'string' ? value.hook.trim() : '',
+      hook: typeof value.hook === 'string' ? sinMarcas(value.hook) : '',
       sections: (Array.isArray(value.sections) ? value.sections : [])
         .filter((s): s is Seccion => Boolean(s) && typeof (s as Seccion).text === 'string')
         .map((s) => ({
           ...(typeof s.heading === 'string' ? { heading: s.heading.slice(0, 200) } : {}),
-          text: s.text.slice(0, 4000),
+          text: sinMarcas(s.text).slice(0, 4000),
         })),
-      cta: typeof value.cta === 'string' ? value.cta.slice(0, 500) : null,
-      citations: (Array.isArray(value.citations) ? value.citations : []).filter(
-        (c): c is Cita =>
-          Boolean(c) &&
-          typeof (c as Cita).text === 'string' &&
-          typeof (c as Cita).knowledgeItemId === 'string',
-      ),
+      cta: typeof value.cta === 'string' ? sinMarcas(value.cta).slice(0, 500) : null,
+      citations: [] as Cita[],
+    }
+    const vistas = new Set<string>()
+    for (const c of [...citasDeclaradas, ...enLinea]) {
+      const clave = `${c.knowledgeItemId}|${c.text}`
+      if (vistas.has(clave)) continue
+      vistas.add(clave)
+      guion.citations.push(c)
     }
 
     if (!guion.hook || guion.sections.length === 0) {
