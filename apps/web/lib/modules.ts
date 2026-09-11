@@ -69,6 +69,15 @@ export const MODULOS_PROYECTO: Modulo[] = [
     estado: 'listo',
   },
   {
+    slug: 'referencias',
+    nombre: 'Analizar enlaces',
+    descripcion: 'Pega un enlace de la competencia o de tus redes y el sistema lo evalúa',
+    icono: 'rayo',
+    estado: 'parcial',
+    pendiente:
+      'Instagram, TikTok y Facebook solo enseñan su vista previa pública hasta conectar la cuenta; pegar el texto del post suple la diferencia.',
+  },
+  {
     slug: 'agentes',
     nombre: 'Agentes',
     descripcion: 'Qué hace el sistema solo y cada cuánto',
