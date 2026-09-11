@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { asProjectId } from '@contentos/core'
 import { db } from '../lib/engine'
 import { analizarEnlace, type Proposito } from '../lib/analizar-enlace'
+import type { Imagen } from '../lib/vision'
 
 const PROPOSITOS: Proposito[] = ['competencia', 'propia', 'referencia']
 
@@ -19,14 +20,25 @@ export async function analizarEnlaceAction(formData: FormData): Promise<void> {
   const bruto = String(formData.get('purpose') ?? '')
   const proposito = (PROPOSITOS as string[]).includes(bruto) ? (bruto as Proposito) : 'referencia'
   const notas = String(formData.get('notes') ?? '').trim()
-  if (!url) return
-  // Una URL mal escrita no debe tumbar la pantalla: se guarda como fallo legible.
-  try {
-    new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`)
-  } catch {
-    return
+
+  // Máximo 5 imágenes y 4 MB cada una: es lo que admite el modelo de visión.
+  const capturas: Imagen[] = []
+  for (const f of formData.getAll('capturas')) {
+    if (!(f instanceof File) || f.size === 0 || !f.type.startsWith('image/')) continue
+    if (f.size > 4 * 1024 * 1024 || capturas.length >= 5) continue
+    capturas.push({ mime: f.type, base64: Buffer.from(await f.arrayBuffer()).toString('base64') })
   }
-  await analizarEnlace(projectId, url, proposito, notas)
+
+  if (!url && capturas.length === 0) return
+  // Una URL mal escrita no debe tumbar la pantalla.
+  if (url) {
+    try {
+      new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+    } catch {
+      return
+    }
+  }
+  await analizarEnlace(projectId, url, proposito, notas, capturas)
   revalidatePath('/', 'layout')
 }
 

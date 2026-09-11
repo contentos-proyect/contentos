@@ -68,16 +68,26 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     nombre: 'Meta (Instagram y Facebook)',
     authorizeUrl: 'https://www.facebook.com/v21.0/dialog/oauth',
     tokenUrl: 'https://graph.facebook.com/v21.0/oauth/access_token',
-    scopes: ['instagram_content_publish', 'pages_manage_posts', 'pages_read_engagement'],
+    // instagram_basic + pages_show_list son los que abren Business Discovery
+    // (analizar cuentas); business_management hace falta si la página cuelga
+    // de un portfolio empresarial. Los de publicar quedan para cuando toque.
+    scopes: [
+      'instagram_basic',
+      'pages_show_list',
+      'pages_read_engagement',
+      'business_management',
+      'instagram_content_publish',
+      'pages_manage_posts',
+    ],
     envId: 'META_APP_ID',
     envSecret: 'META_APP_SECRET',
     comoObtener: [
-      'Convierte tu cuenta de Instagram a profesional y vincúlala a una página de Facebook.',
-      'Crea una app en developers.facebook.com.',
-      'Añade como URI de redirección: {redirect}',
-      'Pide los permisos instagram_content_publish y pages_manage_posts.',
-      'Pasa la revisión de Meta antes de poder publicar de verdad.',
-      'Pega el ID y el secreto en .env.local como META_APP_ID y META_APP_SECRET.',
+      'Convierte tu cuenta de Instagram a profesional (empresa o creador) y vincúlala a una página de Facebook.',
+      'Crea una app de tipo Empresa en developers.facebook.com, con el caso de uso de Instagram (API con inicio de sesión de Facebook).',
+      'En «Inicio de sesión con Facebook» → Configuración, añade como URI de redirección OAuth válida: {redirect}',
+      'Mientras la app esté en modo desarrollo, tú (como administrador de la app) puedes conectar tu cuenta y analizar perfiles sin revisión de Meta.',
+      'Copia el identificador y la clave secreta de la app (Configuración → Básica) en Vercel como META_APP_ID y META_APP_SECRET, y vuelve a desplegar.',
+      'Publicar de verdad en nombre de otros sí exige pasar la revisión de Meta.',
     ],
   },
   tiktok: {
@@ -176,11 +186,41 @@ export async function canjearCodigo(clave: string, code: string): Promise<TokenC
     throw new Error(`${e.proveedor.nombre} rechazó el canje (${res.status}). ${detalle}`.trim())
   }
 
-  return {
+  const token: TokenCanjeado = {
     accessToken: String(cuerpo['access_token'] ?? ''),
     refreshToken: typeof cuerpo['refresh_token'] === 'string' ? cuerpo['refresh_token'] : null,
     expiresInS: typeof cuerpo['expires_in'] === 'number' ? cuerpo['expires_in'] : null,
     scope: typeof cuerpo['scope'] === 'string' ? cuerpo['scope'] : null,
+  }
+  return clave === 'meta' && token.accessToken ? await alargarTokenMeta(token) : token
+}
+
+/**
+ * Meta no da refresh token: el token del canje dura una o dos horas. Se cambia
+ * en el acto por uno de larga duración (unos 60 días). Si el cambio falla, se
+ * queda el corto: peor, pero la conexión no se pierde.
+ */
+async function alargarTokenMeta(corto: TokenCanjeado): Promise<TokenCanjeado> {
+  try {
+    const res = await fetch('https://graph.facebook.com/v21.0/oauth/access_token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'fb_exchange_token',
+        client_id: process.env['META_APP_ID']!,
+        client_secret: process.env['META_APP_SECRET']!,
+        fb_exchange_token: corto.accessToken,
+      }),
+    })
+    const cuerpo = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (!res.ok || typeof cuerpo['access_token'] !== 'string') return corto
+    return {
+      ...corto,
+      accessToken: cuerpo['access_token'],
+      expiresInS: typeof cuerpo['expires_in'] === 'number' ? cuerpo['expires_in'] : 60 * 24 * 3600,
+    }
+  } catch {
+    return corto
   }
 }
 

@@ -28,6 +28,10 @@ const config: NextConfig = {
     'ffmpeg-static',
   ],
 
+  // Las capturas de «Analizar enlaces» viajan en la acción de servidor. El
+  // navegador ya las achica; el tope de Vercel (4,5 MB) manda igualmente.
+  experimental: { serverActions: { bodySizeLimit: '5mb' } },
+
   typescript: { ignoreBuildErrors: false },
 }
 

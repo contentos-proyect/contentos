@@ -3,7 +3,21 @@ import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { db } from '../../../../lib/engine'
 import type { Analisis } from '../../../../lib/analizar-enlace'
+import type { DatosIG } from '../../../../lib/instagram-oficial'
 import { analizarEnlaceAction, borrarAnalisisAction } from '../../../acciones-enlaces'
+import { CampoCapturas } from '../../../ui/campo-capturas'
+
+function Cifra({ valor, etiqueta }: { valor: string | number | null; etiqueta: string }) {
+  if (valor === null) return null
+  return (
+    <div>
+      <div style={{ fontSize: 18, fontWeight: 600 }}>{valor}</div>
+      <div className="muted" style={{ fontSize: 11 }}>
+        {etiqueta}
+      </div>
+    </div>
+  )
+}
 
 export const dynamic = 'force-dynamic'
 /** Leer la página y pasarla por el modelo puede llevar medio minuto. */
@@ -20,7 +34,15 @@ interface Fila {
   url: string
   purpose: string
   platform: string | null
-  fetched: { titulo?: string | null; descripcion?: string | null; texto?: string } | null
+  fetched: {
+    titulo?: string | null
+    descripcion?: string | null
+    texto?: string
+    capturas?: number
+    oficial?: DatosIG | null
+    avisoOficial?: string | null
+    modelo?: string | null
+  } | null
   notes: string | null
   analysis: Analisis | null
   status: string
@@ -79,7 +101,6 @@ export default async function Referencias({ params }: ParamsProyecto) {
                 id="url"
                 name="url"
                 type="text"
-                required
                 placeholder="https://www.instagram.com/cuenta/ o cualquier web"
                 style={{ width: '100%' }}
               />
@@ -104,14 +125,20 @@ export default async function Referencias({ params }: ParamsProyecto) {
             />
           </div>
           <div>
+            <label htmlFor="capturas">Capturas de pantalla (opcional, hasta 5)</label>
+            <CampoCapturas name="capturas" />
+          </div>
+          <div>
             <BotonEnviar>Analizar</BotonEnviar>
           </div>
         </form>
         <p className="note">
-          Instagram, TikTok y Facebook, sin conectar la cuenta, solo enseñan lo que mostrarían en
-          una vista previa: nombre, seguidores, número de publicaciones y descripción. Para que el
-          análisis vaya a fondo, pega el texto de la publicación en las notas. Las métricas por
-          publicación llegarán al conectar cada red en Conexiones.
+          Pon un enlace, capturas, o las dos cosas. Desde el servidor, Instagram, TikTok y Facebook
+          esconden casi todo tras el inicio de sesión. Hay dos formas de verlo bien:{' '}
+          <strong>capturas</strong> del perfil o de las publicaciones hechas con tu móvil (el
+          sistema lee cifras, textos y estilo visual), o, en Instagram,{' '}
+          <strong>conectar Meta</strong> en Conexiones, que da seguidores, me gusta y comentarios
+          reales de cualquier cuenta profesional.
         </p>
       </div>
 
@@ -136,18 +163,30 @@ export default async function Referencias({ params }: ParamsProyecto) {
                           {a.puntuacion}/10
                         </span>
                       )}
+                      {f.fetched?.oficial && <span className="tag ok">datos oficiales</span>}
+                      {!!f.fetched?.capturas && (
+                        <span className="tag">{f.fetched.capturas} captura(s)</span>
+                      )}
                       {f.status === 'failed' && (
                         <span className="tag err">no se pudo analizar</span>
                       )}
                     </div>
-                    <a
-                      href={f.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ wordBreak: 'break-all' }}
-                    >
-                      <strong>{f.fetched?.titulo ?? f.url}</strong>
-                    </a>
+                    {f.url ? (
+                      <a
+                        href={f.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ wordBreak: 'break-all' }}
+                      >
+                        <strong>
+                          {f.fetched?.oficial
+                            ? `@${f.fetched.oficial.usuario}`
+                            : (f.fetched?.titulo ?? f.url)}
+                        </strong>
+                      </a>
+                    ) : (
+                      <strong>Capturas de pantalla</strong>
+                    )}
                     <div className="muted" style={{ fontSize: 12 }}>
                       {hace(f.created_at)}
                     </div>
@@ -169,6 +208,40 @@ export default async function Referencias({ params }: ParamsProyecto) {
                   <p className="note" style={{ marginTop: 10 }}>
                     {f.error}
                   </p>
+                )}
+
+                {f.fetched?.avisoOficial && (
+                  <p className="note" style={{ marginTop: 10 }}>
+                    {f.fetched.avisoOficial}
+                  </p>
+                )}
+
+                {f.fetched?.oficial && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 24,
+                      flexWrap: 'wrap',
+                      marginTop: 12,
+                    }}
+                  >
+                    <Cifra valor={f.fetched.oficial.seguidores} etiqueta="seguidores" />
+                    <Cifra valor={f.fetched.oficial.publicaciones} etiqueta="publicaciones" />
+                    <Cifra
+                      valor={
+                        f.fetched.oficial.interaccionPct === null
+                          ? null
+                          : `${f.fetched.oficial.interaccionPct}%`
+                      }
+                      etiqueta="interacción media"
+                    />
+                    <Cifra valor={f.fetched.oficial.mediaMeGusta} etiqueta="me gusta por post" />
+                    <Cifra
+                      valor={f.fetched.oficial.mediaComentarios}
+                      etiqueta="comentarios por post"
+                    />
+                    <Cifra valor={f.fetched.oficial.porSemana} etiqueta="posts por semana" />
+                  </div>
                 )}
 
                 {a && (

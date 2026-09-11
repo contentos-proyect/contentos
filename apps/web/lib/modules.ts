@@ -75,7 +75,7 @@ export const MODULOS_PROYECTO: Modulo[] = [
     icono: 'rayo',
     estado: 'parcial',
     pendiente:
-      'Instagram, TikTok y Facebook solo enseñan su vista previa pública hasta conectar la cuenta; pegar el texto del post suple la diferencia.',
+      'Instagram da datos oficiales al conectar Meta; TikTok y Facebook, de momento, con capturas de pantalla o pegando el texto del post.',
   },
   {
     slug: 'agentes',
