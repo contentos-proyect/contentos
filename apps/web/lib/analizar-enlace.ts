@@ -336,7 +336,8 @@ export async function analizarEnlace(
     `Eres estratega de redes sociales. ${contexto}\n\n${ENFOQUE[proposito]}\n\n` +
     'Responde SIEMPRE en español. Devuelve SOLO un objeto JSON con: resumen (2-4 frases), ' +
     'puntuacion (0-10, calidad como contenido para redes), fortalezas, debilidades, ' +
-    'ganchos (los que usa o podría usar), formatos (reel, carrusel, post, vídeo largo…), ' +
+    'ganchos (los que usa o podría usar), formatos (solo los que se ven en el material: reel, ' +
+    'carrusel, post, vídeo largo…; los que recomiendes van en copiar), ' +
     'tono, copiar (acciones concretas que adaptar a nuestro proyecto: qué hacer y cómo, no ' +
     'textos de ejemplo), evitar, e ideas (hasta 5 ideas de contenido para NUESTRO proyecto ' +
     'inspiradas en esto). Cada lista, un array de textos.\n' +
@@ -365,8 +366,16 @@ export async function analizarEnlace(
     'es una métrica: nunca lo presentes como alcance, vistas ni seguidores. No inventes ' +
     'cifras, códigos de descuento, precios, promociones ni datos de contacto que no estén en ' +
     'el material. En ganchos, copiar e ideas tampoco propongas descuentos, precios, envíos, ' +
-    'años, fechas ni lugares que no estén en el material o en el contexto del proyecto: si ' +
-    'hacen falta, deja un hueco como [precio] o [ciudad] para que lo complete el usuario. ' +
+    'años, fechas señaladas, lugares ni referencias culturales o religiosas que no estén en el ' +
+    'material o en el contexto del proyecto. Estas reglas son para ti: no las conviertas en ' +
+    'consejos para el usuario.\n' +
+    'Todo lo que digas se apoya en algo del material. La frecuencia solo se sabe con fechas de ' +
+    'publicación: el total de publicaciones no la dice. Con una o dos publicaciones, la ' +
+    'interacción es una muestra, no una tendencia: dilo así. En evitar, errores que se ven en ' +
+    'el material, no consejos genéricos. El tono, solo si hay pies de foto o textos que lo ' +
+    'muestren. Si aparecen personajes o marcas de terceros (Disney, Marvel, clubes…), avisa del ' +
+    'riesgo salvo que conste que tienen licencia: Meta retira ese contenido si el titular lo ' +
+    'denuncia y no permite anunciarlo. Nunca los propongas como gancho.\n' +
     'Si el usuario dice en las notas qué quiere del análisis, respóndele a eso primero. ' +
     'Si el material es escaso ' +
     '(p. ej. solo la descripción de un perfil), dilo en el resumen y analiza lo que haya. ' +
