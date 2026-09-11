@@ -46,6 +46,8 @@ interface Fila {
     oficial?: DatosIG | null
     avisoOficial?: string | null
     modelo?: string | null
+    lecturas?: { captura: number; modelo: string; texto: string }[]
+    fallosVision?: string[]
   } | null
   notes: string | null
   analysis: Analisis | null
@@ -275,11 +277,30 @@ export default async function Referencias({ params }: ParamsProyecto) {
                   </div>
                 )}
 
-                {(f.fetched?.descripcion || f.notes) && (
+                {f.status === 'done' &&
+                  !!f.fetched?.capturas &&
+                  (f.fetched.lecturas?.length ?? 0) < f.fetched.capturas &&
+                  !!f.fetched.fallosVision?.length && (
+                    <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                      Se leyeron {f.fetched.lecturas?.length ?? 0} de {f.fetched.capturas} capturas.
+                      Motivos: {f.fetched.fallosVision.join(' · ')}
+                    </p>
+                  )}
+
+                {(f.fetched?.descripcion || f.notes || !!f.fetched?.lecturas?.length) && (
                   <details style={{ marginTop: 10, fontSize: 12 }}>
                     <summary className="muted">Qué se leyó</summary>
                     {f.fetched?.descripcion && <p>{f.fetched.descripcion}</p>}
+                    {f.fetched?.lecturas?.map((l) => (
+                      <div key={l.captura} style={{ marginTop: 8 }}>
+                        <div className="muted">
+                          Captura {l.captura} · leída por {l.modelo}
+                        </div>
+                        <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0 0' }}>{l.texto}</p>
+                      </div>
+                    ))}
                     {f.notes && <p style={{ whiteSpace: 'pre-wrap' }}>Notas: {f.notes}</p>}
+                    {f.fetched?.modelo && <p className="muted">Análisis: {f.fetched.modelo}</p>}
                   </details>
                 )}
               </div>

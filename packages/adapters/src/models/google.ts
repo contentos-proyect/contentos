@@ -37,7 +37,8 @@ export class GoogleAiStudioProvider implements ModelProvider {
   private readonly dailyLimit: number | null
 
   constructor(private readonly config: GoogleConfig = {}) {
-    this.model = config.model ?? 'gemini-2.0-flash'
+    // Alias que Google mueve al Flash vigente: los nombres con versión se retiran.
+    this.model = config.model ?? 'gemini-flash-latest'
     this.tiers = config.tiers ?? ['fast', 'balanced']
     this.dailyLimit = config.dailyLimit ?? 1000
   }
@@ -68,7 +69,9 @@ export class GoogleAiStudioProvider implements ModelProvider {
       contents: turns,
       generationConfig: {
         temperature: req.temperature ?? 0.2,
-        maxOutputTokens: req.maxOutputTokens ?? 1024,
+        // Los Flash actuales piensan antes de contestar y ese razonamiento cuenta
+        // dentro del máximo: sin margen, la respuesta llega vacía o cortada.
+        maxOutputTokens: (req.maxOutputTokens ?? 1024) + 4096,
         ...(req.jsonSchema ? { responseMimeType: 'application/json' } : {}),
       },
     }
@@ -105,12 +108,14 @@ export class GoogleAiStudioProvider implements ModelProvider {
         status: 429,
       })
     }
-    if (res.status === 400 || res.status === 403) {
-      throw new ContentOsError(`${this.name}: clave inválida o petición rechazada`, {
-        class: 'needs_auth',
-        provider: this.name,
-        status: res.status,
-      })
+    // 404 es un modelo retirado: fallo de configuración de este proveedor, no de
+    // la petición. Tratado como «terminal», el enrutador no probaría el siguiente.
+    if (res.status === 400 || res.status === 403 || res.status === 404) {
+      const detalle = ((await res.json().catch(() => ({}))) as GeminiResponse).error?.message
+      throw new ContentOsError(
+        `${this.name}: petición rechazada (${res.status})${detalle ? `: ${detalle.slice(0, 160)}` : ''}`,
+        { class: 'needs_auth', provider: this.name, status: res.status },
+      )
     }
     if (!res.ok) {
       throw new ContentOsError(`${this.name}: respuesta ${res.status}`, {

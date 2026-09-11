@@ -44,7 +44,7 @@ export function buildProviders(env: EnvLike = process.env): ModelProvider[] {
     providers.push(
       new GoogleAiStudioProvider({
         apiKey: env['GOOGLE_AI_API_KEY'],
-        model: env['GOOGLE_AI_MODEL'] ?? 'gemini-2.0-flash',
+        model: env['GOOGLE_AI_MODEL'] ?? 'gemini-flash-latest',
         tiers: ['fast', 'balanced', 'deep'],
         dailyLimit: Number(env['GOOGLE_AI_DAILY_LIMIT'] ?? 1000),
       }),
