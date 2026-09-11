@@ -8,19 +8,39 @@ const MAX = 5
  * Selector de capturas que las achica antes de subirlas.
  *
  * Una captura de móvil pesa 1-3 MB en PNG y Vercel corta las peticiones a
- * 4,5 MB: cinco capturas sin tocar no llegarían nunca. Pasadas a JPEG y a un
- * ancho razonable quedan en unos 200 KB y el texto se sigue leyendo.
+ * 4,5 MB: cinco capturas sin tocar no llegarían nunca. Pasadas a JPEG, cada
+ * una queda por debajo de TOPE.
+ *
+ * Lo que cabe en 1920 × 2400 no se reduce. Reducirlas a 1080 px dejaba la
+ * letra de una captura de escritorio en unos 8 px, y con esa letra los modelos
+ * leyeron «Barranquilla» por Barinas, «426» por 424 y «6 seguidos» por 0.
  */
+const TOPE = 750 * 1024
+// Primero se baja la calidad, que apenas afecta a la letra; después, el tamaño.
+const INTENTOS: [escala: number, calidad: number][] = [
+  [1, 0.9],
+  [1, 0.8],
+  [0.85, 0.8],
+  [0.7, 0.75],
+]
+
 async function achicar(f: File): Promise<File> {
   const bmp = await createImageBitmap(f)
-  const escala = Math.min(1, 1080 / bmp.width, 2200 / bmp.height)
+  const base = Math.min(1, 1920 / bmp.width, 2400 / bmp.height)
   const lienzo = document.createElement('canvas')
-  lienzo.width = Math.round(bmp.width * escala)
-  lienzo.height = Math.round(bmp.height * escala)
-  lienzo.getContext('2d')!.drawImage(bmp, 0, 0, lienzo.width, lienzo.height)
+  const ctx = lienzo.getContext('2d')!
+  let blob: Blob | null = null
+  for (const [escala, calidad] of INTENTOS) {
+    lienzo.width = Math.round(bmp.width * base * escala)
+    lienzo.height = Math.round(bmp.height * base * escala)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bmp, 0, 0, lienzo.width, lienzo.height)
+    blob = await new Promise<Blob | null>((ok) => lienzo.toBlob(ok, 'image/jpeg', calidad))
+    if (!blob || blob.size <= TOPE) break
+  }
   bmp.close()
-  const blob = await new Promise<Blob | null>((ok) => lienzo.toBlob(ok, 'image/jpeg', 0.8))
-  if (!blob || blob.size >= f.size) return f
+  // El original se queda si ya es ligero y no hacía falta reducirlo.
+  if (!blob || (base === 1 && f.size <= Math.min(TOPE, blob.size))) return f
   return new File([blob], f.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
 }
 

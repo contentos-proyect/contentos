@@ -130,12 +130,33 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
           /^gemini-[\d.]+-flash-preview/,
           /^gemini-flash-lite-latest$/,
           /^gemini-[\d.]+-flash-lite$/,
+          // Gemma tiene en la API de Gemini su propio cupo: si los Flash agotan
+          // el suyo, lee Gemma antes de bajar a otro proveedor.
+          /^gemma-\d+-[23]\db-it$/,
         ],
         /tts|audio|image|live|embed/,
-      ).slice(0, 4),
+      ).slice(0, 6),
     extras: { reasoning_effort: 'low' },
     // Su razonamiento, aunque sea poco, cuenta dentro de este tope.
     maxTokens: 4096,
+  },
+  {
+    // Antes que Groq: con qwen salieron cuentas, ciudades y teléfonos
+    // inventados, y Mistral, con cupo gratuito de sobra, no llegaba a probarse.
+    nombre: 'Mistral',
+    base: 'https://api.mistral.ai/v1',
+    clave: env['MISTRAL_API_KEY'],
+    reserva: ['mistral-small-latest'],
+    elegir: (ms) =>
+      ordenar(
+        ms
+          .filter((m) => en(m, 'capabilities', 'vision') === true && !en(m, 'deprecation'))
+          .map(idDe),
+        [/^mistral-medium-latest$/, /^mistral-small-latest$/, /^pixtral-large-latest$/, /-latest$/],
+        /ocr|magistral|devstral|codestral/,
+      ).slice(0, 2),
+    extras: {},
+    maxTokens: 2048,
   },
   {
     nombre: 'Groq',
@@ -156,40 +177,17 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
     maxTokens: 900,
   },
   {
-    nombre: 'Mistral',
-    base: 'https://api.mistral.ai/v1',
-    clave: env['MISTRAL_API_KEY'],
-    reserva: ['mistral-small-latest'],
-    elegir: (ms) =>
-      ordenar(
-        ms
-          .filter((m) => en(m, 'capabilities', 'vision') === true && !en(m, 'deprecation'))
-          .map(idDe),
-        [/^mistral-medium-latest$/, /^mistral-small-latest$/, /^pixtral-large-latest$/, /-latest$/],
-        /ocr|magistral|devstral|codestral/,
-      ).slice(0, 2),
-    extras: {},
-    maxTokens: 2048,
-  },
-  {
     nombre: 'OpenRouter',
     base: 'https://openrouter.ai/api/v1',
     clave: env['OPENROUTER_API_KEY'],
     reserva: ['google/gemma-4-31b-it:free'],
     // Solo gratuitos que declaran aceptar imágenes: nada de pago sin permiso.
+    // Y solo modelos conocidos: uno cualquiera (ling-3.0-flash-vl) se inventó
+    // dos cuentas y un «KIDS - MEXICO» en capturas de una tienda de Barinas.
     elegir: (ms) =>
       ordenar(
         ms.filter(gratisConImagen).map(idDe),
-        [
-          /gemma-4-31b/,
-          /gemma-4-26b/,
-          /gemini/,
-          /qwen/,
-          /llama-4/,
-          /mistral/,
-          /nemotron.*omni/,
-          /./,
-        ],
+        [/gemma-4-31b/, /gemma-4-26b/, /gemini/, /qwen/, /llama-4/, /mistral/, /nemotron.*omni/],
         /safety|guard|lyria/,
       ).slice(0, 4),
     extras: { reasoning: { effort: 'none' } },
@@ -397,6 +395,8 @@ export async function transcribirCapturas(
   capturas: Imagen[],
   // La página tiene 300 s: quedan 120 para el análisis y el guardado.
   plazoMs = 180_000,
+  /** La cuenta del enlace, si lo hay: la que deben mostrar las capturas. */
+  cuentaEsperada?: string | null,
 ): Promise<{ lecturas: Lectura[]; fallos: string[] }> {
   const proveedores = PROVEEDORES().filter((p) => p.clave)
   if (capturas.length === 0) return { lecturas: [], fallos: [] }
@@ -424,7 +424,7 @@ export async function transcribirCapturas(
   const fallos: string[] = []
   const anotar = (m: string) => {
     const t = m.slice(0, 220)
-    if (fallos.length < 12 && !fallos.includes(t)) fallos.push(t)
+    if (fallos.length < 16 && !fallos.includes(t)) fallos.push(t)
   }
 
   // Lo definitivo: un modelo que no sirve no se repite con la captura
@@ -554,21 +554,25 @@ export async function transcribirCapturas(
   }
   await Promise.all([trabajador(), trabajador()])
 
-  // Las capturas de un análisis son de una misma cuenta. La lectura que dice
-  // otra se la inventó: en producción, qwen puso @eden.apparel.kids, 1,2 mil
-  // seguidores y otra biografía a una cuadrícula de @eden.ropainfantil. Se
-  // relee con otro proveedor; si tampoco cuadra, queda como poco fiable.
-  const mayoria = cuentaMayoritaria(lecturas.map((l) => cuentaDe(l.texto)))
-  if (mayoria) {
-    for (const [i, l] of lecturas.entries()) {
+  // Las capturas de un análisis son de una misma cuenta: la del enlace o, sin
+  // enlace, la que repiten las demás. La lectura que dice otra se la inventó.
+  // Se relee con otro proveedor y, si tampoco cuadra, se descarta: marcarla
+  // como poco fiable no bastaba. En producción, la de @eden.kids.mx traía
+  // además la Virgen de Guadalupe, y el análisis la usó igual.
+  const esperada =
+    cuentaEsperada?.toLowerCase() || cuentaMayoritaria(lecturas.map((l) => cuentaDe(l.texto)))
+  if (esperada) {
+    for (const l of [...lecturas]) {
       const cuenta = cuentaDe(l.texto)
-      if (!cuenta || cuenta === mayoria) continue
-      anotar(`captura ${l.captura}: ${l.modelo} leyó @${cuenta} y las demás @${mayoria}; se relee`)
+      if (!cuenta || cuenta === esperada) continue
+      anotar(`captura ${l.captura}: ${l.modelo} leyó @${cuenta} en vez de @${esperada}; se relee`)
       const otra = await leerUna(capturas[l.captura - 1]!, l.modelo.split('/')[0])
-      if (otra && (cuentaDe(otra.texto) ?? mayoria) === mayoria) {
+      const i = lecturas.indexOf(l)
+      if (otra && (cuentaDe(otra.texto) ?? esperada) === esperada) {
         lecturas[i] = { captura: l.captura, ...otra }
       } else {
-        lecturas[i] = { ...l, confianza: 'baja' }
+        lecturas.splice(i, 1)
+        anotar(`captura ${l.captura}: descartada, ninguna lectura muestra @${esperada}`)
       }
     }
   }

@@ -259,6 +259,12 @@ export default async function Referencias({ params }: ParamsProyecto) {
                         {a.tono}
                       </div>
                     )}
+                    <Lista
+                      titulo={
+                        f.purpose === 'propia' ? 'Cómo publicamos (para repetirlo)' : 'Cómo publica'
+                      }
+                      items={a.estilo ?? []}
+                    />
                     <div
                       style={{
                         display: 'grid',
@@ -306,6 +312,11 @@ export default async function Referencias({ params }: ParamsProyecto) {
                     ))}
                     {f.notes && <p style={{ whiteSpace: 'pre-wrap' }}>Notas: {f.notes}</p>}
                     {f.fetched?.modelo && <p className="muted">Análisis: {f.fetched.modelo}</p>}
+                    {!!f.fetched?.fallosVision?.length && (
+                      <p className="muted">
+                        Incidencias al leer: {f.fetched.fallosVision.join(' · ')}
+                      </p>
+                    )}
                   </details>
                 )}
               </div>
