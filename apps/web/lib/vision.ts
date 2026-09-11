@@ -302,15 +302,33 @@ export function clasificar(
   return 'modelo'
 }
 
+/** La cuenta (@usuario) de la sección PANTALLA de una lectura, sin arroba y en minúsculas. */
+export function cuentaDe(texto: string): string | null {
+  const pantalla = texto.split(/\bCIFRAS\b/)[0] ?? ''
+  const m = pantalla.match(/@([\w.]{1,30})/)
+  return m ? m[1]!.replace(/\.+$/, '').toLowerCase() || null : null
+}
+
+/** La cuenta que repiten al menos dos lecturas sin que otra la iguale; si no, null. */
+export function cuentaMayoritaria(cuentas: (string | null)[]): string | null {
+  const votos = new Map<string, number>()
+  for (const c of cuentas) if (c) votos.set(c, (votos.get(c) ?? 0) + 1)
+  const [primera, segunda] = [...votos].sort((a, b) => b[1] - a[1])
+  if (!primera || primera[1] < 2 || primera[1] === segunda?.[1]) return null
+  return primera[0]
+}
+
+// Sin valores de ejemplo: qwen copió «1,2 mil seguidores», «345 Me gusta»,
+// «12 publicaciones» y «hace 3 días» en una captura que no tenía ninguna cifra.
 const INSTRUCCION = [
   'Transcribe esta captura de pantalla de una red social para alguien que no puede verla.',
-  'No opines ni evalúes: solo describe lo que se ve. No inventes nada: si algo no se lee con claridad, escribe «no se lee» en vez de adivinar.',
+  'No opines ni evalúes: solo describe lo que se ve. No inventes nada: si algo no se lee con claridad, escribe «no se lee» en vez de adivinar. Lo que no aparece en esta captura no se describe: una cuadrícula sin cabecera no tiene seguidores, biografía ni pie de foto.',
   'Ignora la interfaz del dispositivo y del navegador: barra de tareas, hora y fecha del sistema, pestañas, menús y los enlaces del pie de la red (Información, Ayuda, Privacidad…). De la barra de direcciones, solo la cuenta.',
   'Responde en español, en texto plano, con estas secciones:',
   'PANTALLA: qué es (perfil, publicación, reel, historia, estadísticas, comentarios, cuadrícula…), de qué red y de qué cuenta (@usuario tal como se lee; si no se lee entero, «no se lee»).',
-  'CIFRAS: solo las métricas de la red con su etiqueta, tal cual aparecen (p. ej. «1,2 mil seguidores», «345 Me gusta», «12 publicaciones», «hace 3 días»). Teléfonos, precios, fechas, horas y códigos NO son métricas: van en TEXTOS. Si no hay ninguna, escribe «ninguna». Si una no se lee bien, añade (?).',
-  'TEXTOS: los textos visibles copiados literalmente: nombre, biografía, teléfono o WhatsApp, enlace, pie de foto, textos sobre las imágenes, hashtags, comentarios y botones.',
-  'VISUAL: qué muestra cada imagen o miniatura, en orden (producto, personas, fondo, colores, estilo, calidad, texto en portada). En una cuadrícula, di qué miniaturas llevan icono de reel (triángulo de reproducción) o de carrusel (cuadrados superpuestos). En una publicación abierta, cuántos puntos de carrusel hay.',
+  'CIFRAS: solo las métricas de la red con su etiqueta, copiadas tal cual aparecen en esta captura (seguidores, seguidos, publicaciones, me gusta, vistas, comentarios, antigüedad). Teléfonos, precios, fechas, horas y códigos NO son métricas: van en TEXTOS. Si no hay ninguna, escribe «ninguna». Si una no se lee bien, añade (?).',
+  'TEXTOS: los textos visibles copiados letra a letra, con sus acentos, eñes y emojis: nombre, biografía, teléfono o WhatsApp, enlace, pie de foto, textos sobre las imágenes, hashtags, comentarios y botones.',
+  'VISUAL: qué muestra cada imagen o miniatura, en orden (producto, personas, fondo, colores, estilo, calidad, texto en portada). En una cuadrícula, di qué miniaturas llevan icono de reel (triángulo de reproducción) o de carrusel (cuadrados superpuestos). En una publicación abierta, cuántos puntos de carrusel hay. Nombra un personaje o una marca solo si su nombre se lee o es inconfundible; si dudas, describe el dibujo sin nombrarlo.',
 ].join('\n')
 
 type Respuesta = { texto: string } | { status: number; motivo: string; esperaS: number | null }
@@ -496,14 +514,17 @@ export async function transcribirCapturas(
     return null
   }
 
-  async function leerUna(img: Imagen): Promise<Omit<Lectura, 'captura'> | null> {
+  // `sin`: proveedor que no debe leerla (el que se inventó la lectura anterior).
+  async function leerUna(img: Imagen, sin?: string): Promise<Omit<Lectura, 'captura'> | null> {
+    const otro = (c: Candidato) => c.p.nombre !== sin
+    const buenos = fiables.filter(otro)
     // Varias vueltas por los fiables, esperando a que se enfríen, antes de
     // aceptar una lectura de respaldo.
     const VUELTAS = 4
     for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
-      const r = await probar(img, fiables)
+      const r = await probar(img, buenos)
       if (r) return { ...r, confianza: 'alta' }
-      const pendientes = fiables
+      const pendientes = buenos
         .filter(vivo)
         .map(libreDesde)
         .filter((t) => t > Date.now())
@@ -514,7 +535,7 @@ export async function transcribirCapturas(
       if (limite - Date.now() < espera + 30_000) break
       await dormir(espera)
     }
-    const r = await probar(img, respaldos)
+    const r = await probar(img, respaldos.filter(otro))
     return r ? { ...r, confianza: 'baja' } : null
   }
 
@@ -532,5 +553,24 @@ export async function transcribirCapturas(
     }
   }
   await Promise.all([trabajador(), trabajador()])
+
+  // Las capturas de un análisis son de una misma cuenta. La lectura que dice
+  // otra se la inventó: en producción, qwen puso @eden.apparel.kids, 1,2 mil
+  // seguidores y otra biografía a una cuadrícula de @eden.ropainfantil. Se
+  // relee con otro proveedor; si tampoco cuadra, queda como poco fiable.
+  const mayoria = cuentaMayoritaria(lecturas.map((l) => cuentaDe(l.texto)))
+  if (mayoria) {
+    for (const [i, l] of lecturas.entries()) {
+      const cuenta = cuentaDe(l.texto)
+      if (!cuenta || cuenta === mayoria) continue
+      anotar(`captura ${l.captura}: ${l.modelo} leyó @${cuenta} y las demás @${mayoria}; se relee`)
+      const otra = await leerUna(capturas[l.captura - 1]!, l.modelo.split('/')[0])
+      if (otra && (cuentaDe(otra.texto) ?? mayoria) === mayoria) {
+        lecturas[i] = { captura: l.captura, ...otra }
+      } else {
+        lecturas[i] = { ...l, confianza: 'baja' }
+      }
+    }
+  }
   return { lecturas: lecturas.sort((a, b) => a.captura - b.captura), fallos }
 }
