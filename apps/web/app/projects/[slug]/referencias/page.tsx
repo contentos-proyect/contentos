@@ -46,7 +46,7 @@ interface Fila {
     oficial?: DatosIG | null
     avisoOficial?: string | null
     modelo?: string | null
-    lecturas?: { captura: number; modelo: string; texto: string }[]
+    lecturas?: { captura: number; modelo: string; texto: string; confianza?: 'alta' | 'baja' }[]
     fallosVision?: string[]
   } | null
   notes: string | null
@@ -295,6 +295,11 @@ export default async function Referencias({ params }: ParamsProyecto) {
                       <div key={l.captura} style={{ marginTop: 8 }}>
                         <div className="muted">
                           Captura {l.captura} · leída por {l.modelo}
+                          {l.confianza === 'baja' && (
+                            <span className="tag err" style={{ marginLeft: 6 }}>
+                              lectura de respaldo: puede tener errores
+                            </span>
+                          )}
                         </div>
                         <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0 0' }}>{l.texto}</p>
                       </div>

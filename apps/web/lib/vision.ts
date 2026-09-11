@@ -16,6 +16,12 @@ import 'server-only'
  * Una petición por captura: un fallo no tumba las demás y ningún proveedor la
  * rechaza por número de imágenes (algunos modelos de Groq admiten 3).
  *
+ * Un fallo pasajero no descarta a nadie. Un 503 («mucha demanda») o un 429 por
+ * minuto dicen «ahora no», no «nunca»: ese proveedor se aparta unos segundos y
+ * se vuelve a probar ANTES de bajar al respaldo. Tratarlos como definitivos
+ * mandó en producción cuatro de cinco capturas a llama-4-scout de Cloudflare,
+ * que se inventó cuentas y presentó un teléfono como el alcance de la cuenta.
+ *
  * Todos los proveedores hablan el dialecto de OpenAI (/chat/completions con
  * image_url). Los modelos se descubren en cada uno en vez de fijarse: se
  * retiran con frecuencia y un nombre fijo acaba en un 404 un día cualquiera.
@@ -30,6 +36,8 @@ export interface Lectura {
   captura: number
   modelo: string
   texto: string
+  /** `baja`: la leyó un proveedor de respaldo, que en producción inventó datos. */
+  confianza: 'alta' | 'baja'
 }
 
 interface Proveedor {
@@ -45,6 +53,18 @@ interface Proveedor {
    * rechaza (400), se repite la petición sin ellos.
    */
   extras: Record<string, unknown>
+  /**
+   * Tope de salida. Groq cuenta el máximo PEDIDO contra su cupo de tokens por
+   * minuto y rechaza con 429 lo que no cabe, aunque la respuesta fuera corta.
+   */
+  maxTokens: number
+  /** Solo entra cuando los demás no pudieron, ni esperando. */
+  respaldo?: boolean
+}
+
+interface Candidato {
+  p: Proveedor
+  modelo: string
 }
 
 /** Lee o[k1][k2]… sin reventar si algo no está. */
@@ -100,8 +120,10 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
           /^gemini-[\d.]+-flash-lite$/,
         ],
         /tts|audio|image|live|embed/,
-      ).slice(0, 3),
+      ).slice(0, 4),
     extras: { reasoning_effort: 'low' },
+    // Su razonamiento, aunque sea poco, cuenta dentro de este tope.
+    maxTokens: 4096,
   },
   {
     nombre: 'Groq',
@@ -117,6 +139,8 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
       ]).slice(0, 2),
     // Qwen razona por defecto: sin esto se come el cupo de salida pensando.
     extras: { reasoning_effort: 'none' },
+    // Con 4096 respondió «Request too large… (OTPM)» en producción.
+    maxTokens: 1500,
   },
   {
     nombre: 'Mistral',
@@ -132,6 +156,7 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
         /ocr|magistral|devstral|codestral/,
       ).slice(0, 2),
     extras: {},
+    maxTokens: 2048,
   },
   {
     nombre: 'OpenRouter',
@@ -155,18 +180,23 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
         /safety|guard|lyria/,
       ).slice(0, 3),
     extras: { reasoning: { effort: 'none' } },
+    maxTokens: 2048,
   },
   {
-    // Sin probar en producción: entra solo con sus dos variables puestas.
+    // Respaldo. En producción, llama-4-scout leyó cuatro capturas inventando
+    // cuentas y cifras. Entra solo si los demás no pueden y su lectura se
+    // marca como poco fiable para que el análisis no la tome al pie de la letra.
     nombre: 'Cloudflare',
     base: `https://api.cloudflare.com/client/v4/accounts/${env['CLOUDFLARE_ACCOUNT_ID']}/ai/v1`,
     clave: env['CLOUDFLARE_ACCOUNT_ID'] ? env['CLOUDFLARE_API_TOKEN'] : undefined,
     reserva: [
-      '@cf/meta/llama-4-scout-17b-16e-instruct',
       '@cf/mistralai/mistral-small-3.1-24b-instruct',
+      '@cf/meta/llama-4-scout-17b-16e-instruct',
       '@cf/google/gemma-3-12b-it',
     ],
     extras: {},
+    maxTokens: 2048,
+    respaldo: true,
   },
 ]
 
@@ -216,20 +246,43 @@ function motivoDe(cuerpo: unknown, status: number): string {
   const c = Array.isArray(cuerpo) ? cuerpo[0] : cuerpo
   const m =
     en(c, 'error', 'message') ?? en(c, 'errors', 0, 'message') ?? en(c, 'message') ?? en(c, 'error')
-  return `${status} ${typeof m === 'string' ? m : ''}`.replace(/\s+/g, ' ').trim().slice(0, 160)
+  return `${status} ${typeof m === 'string' ? m : ''}`.replace(/\s+/g, ' ').trim().slice(0, 400)
+}
+
+/**
+ * Qué hacer con un fallo.
+ *
+ * - `clave`: rechazada. Fuera el proveedor entero.
+ * - `tokens`: el tope de salida no cabe en su cupo. Se repite con menos.
+ * - `enfriar`: «ahora no» (503, o 429 por minuto). Se aparta y se vuelve.
+ * - `modelo`: este modelo no sirve (404, 400, vacío, cupo del día). Fuera él.
+ */
+export function clasificar(
+  status: number,
+  motivo: string,
+): 'clave' | 'tokens' | 'enfriar' | 'modelo' {
+  if (status === 401 || status === 403) return 'clave'
+  if (status === 413 || status === 429) {
+    if (/too large|max_tokens|OTPM/i.test(motivo)) return 'tokens'
+    // El cupo del día no vuelve esperando unos segundos.
+    if (/per ?day|daily|RPD|PerDay/i.test(motivo)) return 'modelo'
+    return 'enfriar'
+  }
+  if ([408, 500, 502, 503, 504, 529].includes(status)) return 'enfriar'
+  return 'modelo'
 }
 
 const INSTRUCCION = [
   'Transcribe esta captura de pantalla de una red social para alguien que no puede verla.',
-  'No opines ni evalúes: solo describe lo que se ve. No inventes nada que no aparezca.',
+  'No opines ni evalúes: solo describe lo que se ve. No inventes nada: si algo no se lee con claridad, escribe «no se lee» en vez de adivinar.',
   'Responde en español, en texto plano, con estas secciones:',
-  'PANTALLA: qué es (perfil, publicación, reel, historia, estadísticas, comentarios, cuadrícula…), de qué red y de qué cuenta (@usuario) si se ve.',
-  'CIFRAS: todas las cifras visibles con su etiqueta, tal cual aparecen (p. ej. «1,2 mil seguidores», «345 Me gusta», «hace 3 días»). Si una no se lee bien, añade (?).',
-  'TEXTOS: los textos visibles copiados literalmente: nombre, biografía, enlace, pie de foto, textos sobre las imágenes, hashtags, comentarios y botones.',
+  'PANTALLA: qué es (perfil, publicación, reel, historia, estadísticas, comentarios, cuadrícula…), de qué red y de qué cuenta (@usuario tal como se lee; si no se lee entero, «no se lee»).',
+  'CIFRAS: solo las métricas de la red con su etiqueta, tal cual aparecen (p. ej. «1,2 mil seguidores», «345 Me gusta», «12 publicaciones», «hace 3 días»). Teléfonos, precios, fechas, horas y códigos NO son métricas: van en TEXTOS. Si no hay ninguna, escribe «ninguna». Si una no se lee bien, añade (?).',
+  'TEXTOS: los textos visibles copiados literalmente: nombre, biografía, teléfono o WhatsApp, enlace, pie de foto, textos sobre las imágenes, hashtags, comentarios y botones.',
   'VISUAL: qué muestra cada imagen o miniatura, en orden (producto, personas, fondo, colores, estilo, calidad, texto en portada).',
 ].join('\n')
 
-type Respuesta = { texto: string } | { status: number; motivo: string }
+type Respuesta = { texto: string } | { status: number; motivo: string; esperaS: number | null }
 
 async function pedir(
   p: Proveedor,
@@ -237,6 +290,7 @@ async function pedir(
   img: Imagen,
   conExtras: boolean,
   ms: number,
+  maxTokens: number,
 ): Promise<Respuesta> {
   const r = await fetch(`${p.base}/chat/completions`, {
     method: 'POST',
@@ -245,8 +299,7 @@ async function pedir(
     body: JSON.stringify({
       model: modelo,
       temperature: 0.1,
-      // Holgado: si aun así razona, que le quede sitio para contestar.
-      max_tokens: 4096,
+      max_tokens: maxTokens,
       ...(conExtras ? p.extras : {}),
       // Todo en el mensaje del usuario: algunos modelos (Gemma) no tienen rol de sistema.
       messages: [
@@ -261,7 +314,13 @@ async function pedir(
     }),
   })
   const cuerpo: unknown = await r.json().catch(() => null)
-  if (!r.ok) return { status: r.status, motivo: motivoDe(cuerpo, r.status) }
+  if (!r.ok) {
+    // Cuánto esperar: la cabecera estándar, o el «retryDelay» que manda Gemini.
+    const cabecera = Number(r.headers.get('retry-after'))
+    const gemini = JSON.stringify(cuerpo ?? '').match(/retryDelay\W+(\d+(?:\.\d+)?)s/)
+    const esperaS = cabecera > 0 ? cabecera : gemini ? Number(gemini[1]) : null
+    return { status: r.status, motivo: motivoDe(cuerpo, r.status), esperaS }
+  }
   const eleccion = en(cuerpo, 'choices', 0)
   const texto = limpiar(contenido(en(eleccion, 'message', 'content')))
   if (texto.length < 40) {
@@ -273,10 +332,13 @@ async function pedir(
         'respuesta vacía' +
         (typeof fin === 'string' ? ` (${fin})` : '') +
         (typeof error === 'string' ? `: ${error.slice(0, 100)}` : ''),
+      esperaS: null,
     }
   }
   return { texto: texto.slice(0, 6000) }
 }
+
+const dormir = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
 
 /**
  * Transcribe cada captura con el primer modelo que funcione. Nunca lanza: lo
@@ -292,7 +354,7 @@ export async function transcribirCapturas(
     return {
       lecturas: [],
       fallos: [
-        'No hay ningún modelo de visión: falta GOOGLE_AI_API_KEY, GROQ_API_KEY u OPENROUTER_API_KEY.',
+        'No hay ningún modelo de visión: falta GOOGLE_AI_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY u OPENROUTER_API_KEY.',
       ],
     }
   }
@@ -300,31 +362,46 @@ export async function transcribirCapturas(
   // se corta sin guardar nada y no se ve ni el fallo.
   const limite = Date.now() + plazoMs
   const listas = await Promise.all(proveedores.map(modelosDe))
-  const candidatos = proveedores.flatMap((p, i) =>
+  const candidatos: Candidato[] = proveedores.flatMap((p, i) =>
     (listas[i] ?? []).map((modelo) => ({ p, modelo })),
   )
+  const fiables = candidatos.filter((c) => !c.p.respaldo)
+  const respaldos = candidatos.filter((c) => c.p.respaldo)
   const fallos: string[] = []
   const anotar = (m: string) => {
-    if (fallos.length < 10 && !fallos.includes(m)) fallos.push(m)
+    const t = m.slice(0, 220)
+    if (fallos.length < 12 && !fallos.includes(t)) fallos.push(t)
   }
-  // Clave rechazada o cupo agotado: fuera todo el proveedor. Un modelo que ya
-  // falló no se repite con la captura siguiente; así la primera que funciona
-  // marca el camino de las demás.
+
+  // Lo definitivo: un modelo que no sirve no se repite con la captura
+  // siguiente, así la primera que funciona marca el camino de las demás.
   const caidos = new Set<string>()
   const descartados = new Set<string>()
   const sinExtras = new Set<string>()
+  const tokens = new Map<string, number>()
+  // Lo pasajero: hasta cuándo se aparta un proveedor (429) o un modelo (5xx),
+  // y cuántas veces le ha pasado, para no insistir sin fin.
+  const enfriando = new Map<string, number>()
+  const pasajeros = new Map<string, number>()
 
-  async function leerUna(img: Imagen): Promise<{ modelo: string; texto: string } | null> {
-    for (const { p, modelo } of candidatos) {
-      const nombre = `${p.nombre}/${modelo}`
-      if (caidos.has(p.nombre) || descartados.has(nombre)) continue
+  const id = (c: Candidato) => `${c.p.nombre}/${c.modelo}`
+  const vivo = (c: Candidato) => !caidos.has(c.p.nombre) && !descartados.has(id(c))
+  const libreDesde = (c: Candidato) =>
+    Math.max(enfriando.get(c.p.nombre) ?? 0, enfriando.get(id(c)) ?? 0)
+
+  async function probar(img: Imagen, lista: Candidato[]) {
+    for (const c of lista) {
+      const { p, modelo } = c
+      const nombre = id(c)
+      if (!vivo(c) || libreDesde(c) > Date.now()) continue
       if (limite - Date.now() < 10_000) {
         anotar('se acabó el tiempo antes de leer todas las capturas')
         return null
       }
       const plazo = () => Math.min(60_000, limite - Date.now())
+      const tope = () => tokens.get(nombre) ?? p.maxTokens
       try {
-        let r = await pedir(p, modelo, img, !sinExtras.has(nombre), plazo())
+        let r = await pedir(p, modelo, img, !sinExtras.has(nombre), plazo(), tope())
         if (
           'status' in r &&
           r.status === 400 &&
@@ -332,12 +409,37 @@ export async function transcribirCapturas(
           Object.keys(p.extras).length > 0
         ) {
           sinExtras.add(nombre)
-          r = await pedir(p, modelo, img, false, plazo())
+          r = await pedir(p, modelo, img, false, plazo(), tope())
+        }
+        if ('status' in r && clasificar(r.status, r.motivo) === 'tokens') {
+          // Si el mensaje dice el límite, se pide por debajo; si no, la mitad.
+          const limiteDicho = Number(r.motivo.match(/limit\D{0,3}(\d{3,6})/i)?.[1])
+          const menos = Math.floor(
+            limiteDicho > 0 ? Math.min(tope() / 2, limiteDicho * 0.8) : tope() / 2,
+          )
+          if (menos >= 500) {
+            tokens.set(nombre, menos)
+            r = await pedir(p, modelo, img, !sinExtras.has(nombre), plazo(), menos)
+          }
         }
         if ('texto' in r) return { modelo: nombre, texto: r.texto }
-        if ([401, 403, 429].includes(r.status)) caidos.add(p.nombre)
-        else descartados.add(nombre)
+
         anotar(`${nombre}: ${r.motivo}`)
+        const clase = clasificar(r.status, r.motivo)
+        if (clase === 'clave') {
+          caidos.add(p.nombre)
+        } else if (clase !== 'enfriar' || (r.esperaS ?? 0) > 60) {
+          // Lo que no vuelve en un minuto («reintenta en 3 h», cupo del día)
+          // no merece la espera: fuera este modelo, los demás siguen.
+          descartados.add(nombre)
+        } else {
+          const veces = (pasajeros.get(nombre) ?? 0) + 1
+          pasajeros.set(nombre, veces)
+          if (veces >= 3) descartados.add(nombre)
+          // Se aparta el modelo, no el proveedor: en Gemini y Groq cada modelo
+          // tiene su propio cupo, y otro del mismo proveedor puede estar libre.
+          else enfriando.set(nombre, Date.now() + (r.esperaS ?? (r.status === 429 ? 15 : 6)) * 1000)
+        }
       } catch (err) {
         descartados.add(nombre)
         const tiempo = err instanceof Error && err.name === 'TimeoutError'
@@ -349,8 +451,30 @@ export async function transcribirCapturas(
     return null
   }
 
+  async function leerUna(img: Imagen): Promise<Omit<Lectura, 'captura'> | null> {
+    // Varias vueltas por los fiables, esperando a que se enfríen, antes de
+    // aceptar una lectura de respaldo.
+    const VUELTAS = 4
+    for (let vuelta = 0; vuelta < VUELTAS; vuelta++) {
+      const r = await probar(img, fiables)
+      if (r) return { ...r, confianza: 'alta' }
+      const pendientes = fiables
+        .filter(vivo)
+        .map(libreDesde)
+        .filter((t) => t > Date.now())
+      // Tras la última vuelta no se espera: no quedaría intento que aprovecharlo.
+      if (pendientes.length === 0 || vuelta === VUELTAS - 1) break
+      const espera = Math.min(...pendientes) - Date.now()
+      // Esperar solo si después queda tiempo de sobra para leer.
+      if (limite - Date.now() < espera + 30_000) break
+      await dormir(espera)
+    }
+    const r = await probar(img, respaldos)
+    return r ? { ...r, confianza: 'baja' } : null
+  }
+
   const lecturas: Lectura[] = []
-  const apuntar = (n: number, r: { modelo: string; texto: string } | null) => {
+  const apuntar = (n: number, r: Omit<Lectura, 'captura'> | null) => {
     if (r) lecturas.push({ captura: n + 1, ...r })
   }
   // La primera sola, para dar con el modelo que funciona; el resto, de dos en dos.
