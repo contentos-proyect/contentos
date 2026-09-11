@@ -36,7 +36,10 @@ export interface Lectura {
   captura: number
   modelo: string
   texto: string
-  /** `baja`: la leyó un proveedor de respaldo, que en producción inventó datos. */
+  /**
+   * `baja`: la leyó un proveedor de respaldo o un modelo pequeño. En producción
+   * uno inventó cuentas y otro deformó los textos del pie de Instagram.
+   */
   confianza: 'alta' | 'baja'
 }
 
@@ -101,6 +104,15 @@ const gratisConImagen = (m: unknown): boolean =>
   Number(en(m, 'pricing', 'completion') ?? 1) === 0 &&
   ((en(m, 'architecture', 'input_modalities') as unknown[] | undefined) ?? []).includes('image')
 
+/**
+ * Modelos pequeños (nano, o pocos miles de millones de parámetros activos):
+ * captan el conjunto pero deforman la letra menuda. En producción, nemotron
+ * nano transcribió el pie de Instagram como «Impresos; Obcciones; Menosajes».
+ * Sus lecturas cuentan como de respaldo.
+ */
+export const esPequeno = (modelo: string): boolean =>
+  /nano|-a\d+b\b|(?:^|[-/:_])(?:[1-9]|1[0-5])b\b/i.test(modelo)
+
 /** En orden de preferencia. Solo se usan los que tienen su clave puesta. */
 export const PROVEEDORES = (env: Record<string, string | undefined> = process.env): Proveedor[] => [
   {
@@ -139,8 +151,9 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
       ]).slice(0, 2),
     // Qwen razona por defecto: sin esto se come el cupo de salida pensando.
     extras: { reasoning_effort: 'none' },
-    // Con 4096 respondió «Request too large… (OTPM)» en producción.
-    maxTokens: 1500,
+    // Su cupo gratuito es de 1000 tokens de salida por minuto y cuenta el tope
+    // pedido: con 1500, ninguna petición cabía entera.
+    maxTokens: 900,
   },
   {
     nombre: 'Mistral',
@@ -178,7 +191,7 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
           /./,
         ],
         /safety|guard|lyria/,
-      ).slice(0, 3),
+      ).slice(0, 4),
     extras: { reasoning: { effort: 'none' } },
     maxTokens: 2048,
   },
@@ -249,6 +262,19 @@ function motivoDe(cuerpo: unknown, status: number): string {
   return `${status} ${typeof m === 'string' ? m : ''}`.replace(/\s+/g, ' ').trim().slice(0, 400)
 }
 
+/** Lee «Limit 1000, Used 530, Requested 592» de los 429 de Groq. */
+function cupoDe(motivo: string): { limite: number; usado: number; pedido: number } | null {
+  const m = motivo.match(/Limit\W+(\d+)\W+Used\W+(\d+)\W+Requested\W+(\d+)/i)
+  return m ? { limite: Number(m[1]), usado: Number(m[2]), pedido: Number(m[3]) } : null
+}
+
+/** Segundos hasta que el cupo por minuto deja sitio a lo pedido; si no se sabe, a ojo. */
+function esperaPorDefecto(r: { status: number; motivo: string }): number {
+  const cupo = cupoDe(r.motivo)
+  if (cupo) return Math.ceil(((cupo.usado + cupo.pedido - cupo.limite) / cupo.limite) * 60) + 2
+  return r.status === 429 ? 15 : 6
+}
+
 /**
  * Qué hacer con un fallo.
  *
@@ -263,6 +289,10 @@ export function clasificar(
 ): 'clave' | 'tokens' | 'enfriar' | 'modelo' {
   if (status === 401 || status === 403) return 'clave'
   if (status === 413 || status === 429) {
+    // «Limit 1000, Used 530, Requested 592»: lo pedido cabe en un minuto vacío.
+    // No sobra tope: falta esperar a que el minuto se vacíe.
+    const cupo = cupoDe(motivo)
+    if (cupo && cupo.usado > 0 && cupo.pedido <= cupo.limite) return 'enfriar'
     if (/too large|max_tokens|OTPM/i.test(motivo)) return 'tokens'
     // El cupo del día no vuelve esperando unos segundos.
     if (/per ?day|daily|RPD|PerDay/i.test(motivo)) return 'modelo'
@@ -275,6 +305,7 @@ export function clasificar(
 const INSTRUCCION = [
   'Transcribe esta captura de pantalla de una red social para alguien que no puede verla.',
   'No opines ni evalúes: solo describe lo que se ve. No inventes nada: si algo no se lee con claridad, escribe «no se lee» en vez de adivinar.',
+  'Ignora la interfaz del dispositivo y del navegador: barra de tareas, hora y fecha del sistema, pestañas, menús y los enlaces del pie de la red (Información, Ayuda, Privacidad…). De la barra de direcciones, solo la cuenta.',
   'Responde en español, en texto plano, con estas secciones:',
   'PANTALLA: qué es (perfil, publicación, reel, historia, estadísticas, comentarios, cuadrícula…), de qué red y de qué cuenta (@usuario tal como se lee; si no se lee entero, «no se lee»).',
   'CIFRAS: solo las métricas de la red con su etiqueta, tal cual aparecen (p. ej. «1,2 mil seguidores», «345 Me gusta», «12 publicaciones», «hace 3 días»). Teléfonos, precios, fechas, horas y códigos NO son métricas: van en TEXTOS. Si no hay ninguna, escribe «ninguna». Si una no se lee bien, añade (?).',
@@ -346,7 +377,8 @@ const dormir = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
  */
 export async function transcribirCapturas(
   capturas: Imagen[],
-  plazoMs = 150_000,
+  // La página tiene 300 s: quedan 120 para el análisis y el guardado.
+  plazoMs = 180_000,
 ): Promise<{ lecturas: Lectura[]; fallos: string[] }> {
   const proveedores = PROVEEDORES().filter((p) => p.clave)
   if (capturas.length === 0) return { lecturas: [], fallos: [] }
@@ -365,8 +397,12 @@ export async function transcribirCapturas(
   const candidatos: Candidato[] = proveedores.flatMap((p, i) =>
     (listas[i] ?? []).map((modelo) => ({ p, modelo })),
   )
-  const fiables = candidatos.filter((c) => !c.p.respaldo)
-  const respaldos = candidatos.filter((c) => c.p.respaldo)
+  const deRespaldo = (c: Candidato) => c.p.respaldo === true || esPequeno(c.modelo)
+  const fiables = candidatos.filter((c) => !deRespaldo(c))
+  // Entre los respaldos, primero los grandes.
+  const respaldos = candidatos
+    .filter(deRespaldo)
+    .sort((a, b) => Number(esPequeno(a.modelo)) - Number(esPequeno(b.modelo)))
   const fallos: string[] = []
   const anotar = (m: string) => {
     const t = m.slice(0, 220)
@@ -398,7 +434,9 @@ export async function transcribirCapturas(
         anotar('se acabó el tiempo antes de leer todas las capturas')
         return null
       }
-      const plazo = () => Math.min(60_000, limite - Date.now())
+      // Una transcripción tarda 5-20 s. Quien pasa de 35 está saturado: esperarle
+      // 60 s dos veces dejó dos capturas sin leer en producción.
+      const plazo = () => Math.min(35_000, limite - Date.now())
       const tope = () => tokens.get(nombre) ?? p.maxTokens
       try {
         let r = await pedir(p, modelo, img, !sinExtras.has(nombre), plazo(), tope())
@@ -438,11 +476,18 @@ export async function transcribirCapturas(
           if (veces >= 3) descartados.add(nombre)
           // Se aparta el modelo, no el proveedor: en Gemini y Groq cada modelo
           // tiene su propio cupo, y otro del mismo proveedor puede estar libre.
-          else enfriando.set(nombre, Date.now() + (r.esperaS ?? (r.status === 429 ? 15 : 6)) * 1000)
+          else enfriando.set(nombre, Date.now() + (r.esperaS ?? esperaPorDefecto(r)) * 1000)
         }
       } catch (err) {
-        descartados.add(nombre)
         const tiempo = err instanceof Error && err.name === 'TimeoutError'
+        if (tiempo) {
+          // Un modelo colgado suele tener a sus hermanos igual: se aparta el
+          // proveedor medio minuto y prueban los demás. A la segunda, fuera.
+          const veces = (pasajeros.get(nombre) ?? 0) + 1
+          pasajeros.set(nombre, veces)
+          if (veces >= 2) descartados.add(nombre)
+          enfriando.set(p.nombre, Date.now() + 30_000)
+        } else descartados.add(nombre)
         anotar(
           `${nombre}: ${tiempo ? 'no respondió a tiempo' : err instanceof Error ? err.message : String(err)}`,
         )
