@@ -17,6 +17,7 @@ import {
   CONTENT_WORKFLOW,
   entender,
   esAccion,
+  IMAGE_FORMAT_WORKFLOW,
   IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -606,6 +607,49 @@ export async function generarImagenAction(formData: FormData): Promise<void> {
 
   const deps = await engineDeps()
   await tick(deps, latido({ batch: 5, lanes: ['inline'], budgetMs: 25_000 }))
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Adapta una imagen al lienzo de otra plataforma.
+ *
+ * Es el botón más barato de toda la aplicación: no gasta cuota, no llama a
+ * nadie y no necesita ninguna clave. Por eso no lleva confirmación ni aviso de
+ * coste —no hay nada que avisar— y por eso puede pulsarse las veces que haga
+ * falta: si la derivada ya existe, el paso la encuentra y no vuelve a codificar.
+ *
+ * `idempotencyKey` lleva el activo, el formato y el ajuste: pulsar dos veces lo
+ * mismo no encola dos ejecuciones, pero pedir el cuadrado después del vertical
+ * sí es otra cosa distinta y encola.
+ *
+ * El carril es el pesado porque hace falta el binario de FFmpeg, que en una
+ * función serverless no existe. Es el mismo camino que ya recorre la ingesta de
+ * un vídeo.
+ */
+export async function adaptarImagenAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const assetId = String(formData.get('assetId') ?? '').trim()
+  const formato = String(formData.get('formato') ?? '').trim()
+  const ajuste = String(formData.get('ajuste') ?? 'auto').trim()
+  if (!assetId || !formato) return
+
+  const database = await db()
+  await createRun(database, {
+    projectId,
+    spec: {
+      ...IMAGE_FORMAT_WORKFLOW,
+      steps: IMAGE_FORMAT_WORKFLOW.steps.map((paso) => ({
+        ...paso,
+        with: { assetId, formats: [formato], ajuste },
+      })),
+    },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `lienzo:${assetId}:${formato}:${ajuste}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 

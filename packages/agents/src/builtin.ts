@@ -10,6 +10,7 @@ import { researchClaims } from './research/claims-handler'
 import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
 import {
   createMediaImage,
+  createMediaImageFormat,
   createMediaIngest,
   createMediaTranscribe,
   createMediaUnderstand,
@@ -200,6 +201,10 @@ export function createRegistry({
       .register('media.image', {
         handler: createMediaImage(media),
         description: 'Genera imágenes con el estilo de la marca y las guarda como activos',
+      })
+      .register('media.image_format', {
+        handler: createMediaImageFormat(media),
+        description: 'Lleva una imagen al lienzo de cada sitio con FFmpeg, sin coste',
       })
   }
 
@@ -452,6 +457,30 @@ export const IMAGE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
+ * La misma imagen, en el lienzo de cada sitio.
+ *
+ * Va aparte de `image.generate` y no colgando de él, por dos razones:
+ *
+ * - La imagen que hay que adaptar muchas veces **no se acaba de generar**: se
+ *   subió desde el móvil, o lleva semanas en la biblioteca. Encadenarlo a la
+ *   generación dejaría fuera justo ese caso.
+ * - Los formatos que hacen falta dependen de dónde se va a publicar, y eso se
+ *   sabe al montar el calendario, no al pedir la imagen. Derivar los cuatro
+ *   «por si acaso» son cuatro filas que nadie mirará.
+ *
+ * Carril pesado porque hace falta el binario de FFmpeg, que en una función
+ * serverless no existe. Cuesta cero euros igualmente: es aritmética y un
+ * codificador, no una llamada a nadie.
+ */
+export const IMAGE_FORMAT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'image.format',
+  version: 1,
+  description: 'Adapta una imagen al lienzo de cada plataforma con FFmpeg, sin coste',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'image', uses: 'media.image_format', lane: 'heavy', priority: 3, timeoutS: 300 }],
+})
+
+/**
  * De lo investigado a algo publicable.
  *
  * Los tres pasos gastan modelo, así que el orden importa por otra razón que en
@@ -656,6 +685,7 @@ export const BUILTIN_WORKFLOWS = [
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   IMAGE_WORKFLOW,
+  IMAGE_FORMAT_WORKFLOW,
   CONTENT_WORKFLOW,
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,

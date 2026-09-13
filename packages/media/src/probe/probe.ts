@@ -2,6 +2,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ContentOsError } from '@contentos/core'
 import { resolveFfmpeg, runFfmpeg } from '../ffmpeg'
+import { argsLienzo, type PlanLienzo } from '../lienzo'
 import {
   cleanAudioArgs,
   extractAudioArgs,
@@ -193,6 +194,27 @@ export class MediaProbe {
       ...(signal ? { signal } : {}),
     })
     return (await stat(outPath)).size
+  }
+
+  /**
+   * Lleva una imagen al lienzo que dice el plan (ver `lienzo.ts`) y devuelve
+   * lo que ocupa el resultado.
+   *
+   * Está en esta clase por lo mismo que `extractAudio` y `cleanAudio`: no es
+   * una sonda, es FFmpeg, y tener un solo sitio donde se resuelve el binario
+   * evita dos resolutores que se desincronizan.
+   */
+  async adaptarImagen(
+    entrada: string,
+    salida: string,
+    plan: PlanLienzo,
+    opts: { signal?: AbortSignal; calidad?: number } = {},
+  ): Promise<number> {
+    await mkdir(join(salida, '..'), { recursive: true }).catch(() => undefined)
+    await runFfmpeg(await this.bin(), argsLienzo(entrada, salida, plan, opts.calidad ?? 2), {
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })
+    return (await stat(salida)).size
   }
 
   /** Limpieza y nivelado de voz al objetivo de las plataformas. */

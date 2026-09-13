@@ -630,6 +630,18 @@ export interface ActivoRow {
   /** Clave en el almacén de objetos. `null` = vive en el disco de la máquina. */
   storage_key: string | null
   prompt: string | null
+  /** `'<formato>:<ajuste>'` si esto es la versión de otra imagen; `null` si es original. */
+  variant: string | null
+  /** De qué imagen salió, cuando salió de una. */
+  source_asset_id: string | null
+  /**
+   * Las variantes que ya existen de ESTA imagen, separadas por coma.
+   *
+   * Se trae aquí y no con una consulta por fila porque la pantalla necesita
+   * saber, de un vistazo, qué formatos ya están hechos: sin eso el botón de
+   * adaptar invita a pedir lo que ya se tiene.
+   */
+  variantes: string | null
 }
 
 export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRow[]> {
@@ -638,6 +650,9 @@ export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRo
     sql.query<ActivoRow>(
       `select a.id, a.kind, a.filename, a.bytes::text as bytes, a.duration_ms,
               a.width, a.height, a.status, a.created_at, a.storage_key, a.prompt,
+              a.variant, a.source_asset_id,
+              (select string_agg(d.variant, ',')
+                 from assets d where d.source_asset_id = a.id) as variantes,
               exists(select 1 from transcripts t where t.asset_id = a.id) as transcrito,
               exists(select 1 from asset_analysis n where n.asset_id = a.id) as analizado
          from assets a order by a.created_at desc limit 60`,

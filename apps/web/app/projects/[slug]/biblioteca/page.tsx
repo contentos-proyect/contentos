@@ -3,13 +3,36 @@ import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { bibliotecaProyecto } from '../../../../lib/queries'
 import { tamano, TOPE_BYTES } from '../../../../lib/subida'
-import { generarImagenAction, ingerirVideoAction } from '../../../acciones'
+import { adaptarImagenAction, generarImagenAction, ingerirVideoAction } from '../../../acciones'
 import { Subir } from './subir'
 
 export const dynamic = 'force-dynamic'
 
 function tam(bytes: string | null): string {
   return tamano(Number(bytes ?? 0))
+}
+
+/**
+ * Los cuatro lienzos, con el nombre que tienen para quien publica.
+ *
+ * «9:16» es lo que entiende FFmpeg; «Historia» es lo que se está pidiendo de
+ * verdad. La pantalla dice las dos cosas porque la segunda es la que se elige y
+ * la primera es la que aparece luego en la ficha del archivo.
+ */
+const LIENZOS = [
+  { key: '9:16', etiqueta: 'Historia · 9:16' },
+  { key: '4:5', etiqueta: 'Muro · 4:5' },
+  { key: '1:1', etiqueta: 'Cuadrado · 1:1' },
+  { key: '16:9', etiqueta: 'Miniatura · 16:9' },
+] as const
+
+/** De `'9:16:difuminar'` a `'9:16'`: el formato sin el ajuste con el que se hizo. */
+function soloFormato(variante: string): string {
+  return variante.split(':').slice(0, 2).join(':')
+}
+
+function formatosHechos(variantes: string | null): Set<string> {
+  return new Set((variantes ?? '').split(',').filter(Boolean).map(soloFormato))
 }
 
 /**
@@ -166,13 +189,46 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   {a.duration_ms ? ` · ${duracion(a.duration_ms)}` : ''}
                   {a.width ? ` · ${a.width}×${a.height}` : ''}
                   {a.storage_key ? ' · en el almacén' : ''}
+                  {a.variantes ? ` · ${formatosHechos(a.variantes).size} formatos` : ''}
                 </p>
               </div>
+              {/* Adaptar solo se ofrece sobre el original: una derivada ya es un
+                  recorte, y recortar un recorte es perder dos veces. */}
+              {a.kind === 'image' && !a.variant && a.storage_key ? (
+                <form
+                  action={adaptarImagenAction}
+                  style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                >
+                  <input type="hidden" name="projectId" value={proyecto.id} />
+                  <input type="hidden" name="slug" value={slug} />
+                  <input type="hidden" name="assetId" value={a.id} />
+                  {/* El ajuste lo decide el sistema: recorta cuando se pierde
+                      poco y difumina los lados cuando se perdería media imagen.
+                      Es una cuenta, no un gusto. */}
+                  <input type="hidden" name="ajuste" value="auto" />
+                  <select
+                    name="formato"
+                    aria-label={`Adaptar ${a.filename ?? 'la imagen'} a otro formato`}
+                    defaultValue={
+                      LIENZOS.find((l) => !formatosHechos(a.variantes).has(l.key))?.key ?? '9:16'
+                    }
+                    style={{ fontSize: 12.5, padding: '4px 6px' }}
+                  >
+                    {LIENZOS.map((l) => (
+                      <option key={l.key} value={l.key}>
+                        {l.etiqueta}
+                        {formatosHechos(a.variantes).has(l.key) ? ' · ya está' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <BotonEnviar style={{ fontSize: 12.5, padding: '4px 10px' }}>Adaptar</BotonEnviar>
+                </form>
+              ) : null}
               {/* «sin transcribir» en una imagen o en un PDF no es información,
                   es ruido: eso no se transcribe nunca. */}
               {a.kind === 'image' ? (
-                <span className={`tag ${a.prompt ? 'ok' : ''}`}>
-                  {a.prompt ? 'generada' : 'imagen'}
+                <span className={`tag ${a.variant ? 'ok' : a.prompt ? 'ok' : ''}`}>
+                  {a.variant ? soloFormato(a.variant) : a.prompt ? 'generada' : 'imagen'}
                 </span>
               ) : a.kind === 'document' ? (
                 <span className="tag">documento</span>

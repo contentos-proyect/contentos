@@ -1,18 +1,25 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { ContentOsError, type JsonObject, type JsonValue } from '@contentos/core'
 import { guardarObjeto, huellaDe, leerObjeto } from '@contentos/db'
 import type { StepContext, StepHandler } from '@contentos/engine'
 import { extraerJson } from '@contentos/adapters'
 import {
+  type Ajuste,
   chooseProvider,
+  medirImagen,
   type MediaStack,
+  planLienzo,
   quotaKeyOf,
   type QuotaStore,
   type TranscriptCue,
 } from '@contentos/media'
+// Las medidas canónicas de cada formato ya viven en el motor de vídeo, y son
+// las mismas: un 9:16 son 1080×1920 lo pinte Remotion o lo recorte FFmpeg.
+// Copiarlas aquí sería tener dos tablas que algún día dirán cosas distintas.
+import { ASPECTS, ASPECT_SIZES, type Aspect } from '@contentos/video'
 
 /**
  * Pipeline de comprensión de vídeo.
@@ -1000,13 +1007,294 @@ export function createMediaImage(deps: MediaDeps): StepHandler {
 }
 
 // ---------------------------------------------------------------------------
+// 6 · Formatos: la misma imagen en el lienzo que pide cada sitio
+// ---------------------------------------------------------------------------
 
+/**
+ * El primer color de la paleta de la marca, si hay uno escrito.
+ *
+ * Es el relleno cuando el ajuste es de color. Sin paleta se rellena en negro,
+ * que no es una decisión estética: es la ausencia de decisión, y se nota menos
+ * que un gris inventado.
+ */
+async function colorDeMarca(ctx: StepContext): Promise<string | undefined> {
+  const fila = await ctx.db.run((sql) =>
+    sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
+  )
+  const brand = (fila?.config?.['brand'] ?? {}) as JsonObject
+  const colores = Array.isArray(brand['colors']) ? brand['colors'] : []
+  const primero = colores.find((c): c is string => typeof c === 'string' && c.trim().length > 0)
+  return primero?.trim()
+}
+
+const AJUSTES_VALIDOS = ['auto', 'recortar', 'difuminar', 'color'] as const
+
+function ajustePedido(valor: JsonValue | undefined): Ajuste | 'auto' {
+  const v = String(valor ?? 'auto')
+  return (AJUSTES_VALIDOS as readonly string[]).includes(v) ? (v as Ajuste | 'auto') : 'auto'
+}
+
+/**
+ * Qué lienzos se piden.
+ *
+ * Vertical por defecto y no los cuatro: derivar los cuatro «por si acaso» son
+ * cuatro filas y cuatro ejecuciones de FFmpeg para tres imágenes que nadie
+ * mirará. Quien sepa que le hacen falta, las pide.
+ */
+function formatosPedidos(valor: JsonValue | undefined): Aspect[] {
+  const crudos = Array.isArray(valor) ? valor.map(String) : valor ? [String(valor)] : []
+  const buenos = crudos.filter((f): f is Aspect => (ASPECTS as readonly string[]).includes(f))
+  return buenos.length > 0 ? [...new Set(buenos)] : ['9:16']
+}
+
+/** Nombre del derivado a partir del del original: `plato.jpg` → `plato-9x16.jpg`. */
+function nombreVariante(original: string | null, aspect: Aspect): string {
+  const base = (original ?? 'imagen').replace(/\.[a-z0-9]+$/i, '').slice(0, 64)
+  return `${base || 'imagen'}-${aspect.replace(':', 'x')}.jpg`
+}
+
+interface Fuente extends DondeEsta {
+  filename: string | null
+  kind: string
+  width: number | null
+  height: number | null
+}
+
+/**
+ * La misma imagen, en el lienzo de cada sitio.
+ *
+ * Existe porque publicar un cuadrado en una historia significa que el recorte
+ * lo decide la plataforma —por el centro, sin preguntar y sin avisar—, y ese es
+ * el tipo de decisión que el sistema tiene que tomar él.
+ *
+ * Tres cosas que sostienen el diseño:
+ *
+ * 1 · **Cuesta cero.** Es FFmpeg y aritmética: ni clave, ni cuota, ni una
+ *     llamada a nadie. Por eso puede hacerse siempre que haga falta en vez de
+ *     racionarse como la generación.
+ *
+ * 2 · **El ajuste se elige solo cuando no se dice.** Si recortar se lleva poco,
+ *     recorta —queda a pantalla completa—; si se llevaría media imagen,
+ *     difumina los lados y no pierde nada. Ver `ajusteAutomatico`.
+ *
+ * 3 · **Repetirlo no cuesta nada dos veces.** Cada derivada se apunta con su
+ *     variante, así que la segunda vuelta la encuentra y no arranca FFmpeg. Y
+ *     si aun así se generara, la clave del almacén es el hash: los mismos
+ *     bytes son el mismo objeto.
+ *
+ * El original no se toca nunca. Una derivada es un activo nuevo que sabe de
+ * quién viene.
+ */
+export function createMediaImageFormat(deps: MediaDeps): StepHandler {
+  return async (ctx) => {
+    const assetId = leerAssetId(ctx.params, ctx.outputs, ctx.input)
+    if (!assetId) {
+      throw new ContentOsError('media.image_format sin assetId: no hay imagen que adaptar', {
+        class: 'terminal',
+      })
+    }
+
+    const fuente = await ctx.db.run((sql) =>
+      sql.maybeOne<Fuente>(
+        `select path, storage_key, filename, kind, width, height from assets where id = $1`,
+        [assetId],
+      ),
+    )
+    if (!fuente) {
+      throw new ContentOsError(`No existe el activo ${assetId}`, { class: 'terminal' })
+    }
+    if (fuente.kind !== 'image') {
+      throw new ContentOsError(
+        `El activo ${assetId} es ${fuente.kind}, no una imagen: para vídeo el formato lo decide el render.`,
+        { class: 'terminal' },
+      )
+    }
+
+    const disponible = await deps.stack.probe.isAvailable()
+    if (!disponible.ok) {
+      throw new ContentOsError(disponible.reason ?? 'FFmpeg no disponible', {
+        class: 'needs_auth',
+        provider: 'ffmpeg',
+      })
+    }
+
+    const ruta = await rutaLocal(ctx, deps, fuente)
+    // Las medidas de la fila mandan si están; si no, se leen de los bytes. Lo
+    // que no vale es adivinarlas: sin ellas no hay encuadre, solo un estiramiento.
+    const medidas =
+      fuente.width && fuente.height
+        ? { width: fuente.width, height: fuente.height }
+        : medirImagen(await readFile(ruta))
+    if (!medidas) {
+      throw new ContentOsError(
+        `No se pueden leer las medidas de "${fuente.filename ?? assetId}": sin ellas no hay nada que encuadrar.`,
+        { class: 'terminal' },
+      )
+    }
+
+    const ajuste = ajustePedido(ctx.params['ajuste'])
+    const color = ajuste === 'color' ? await colorDeMarca(ctx) : undefined
+    const formatos = formatosPedidos(ctx.params['formats'] ?? ctx.input['formats'])
+
+    const hechas: {
+      formato: Aspect
+      assetId: string
+      ajuste: Ajuste
+      nueva: boolean
+      width: number
+      height: number
+    }[] = []
+
+    for (const formato of formatos) {
+      const destino = ASPECT_SIZES[formato]
+      const plan = planLienzo(medidas, destino, ajuste, color ? { color } : {})
+      const variante = `${formato}:${plan.ajuste}`
+
+      // El original ya ES ese lienzo. Derivar sería guardar una copia peor de
+      // algo que ya está bien.
+      if (plan.identico) {
+        hechas.push({
+          formato,
+          assetId,
+          ajuste: plan.ajuste,
+          nueva: false,
+          width: destino.width,
+          height: destino.height,
+        })
+        continue
+      }
+
+      const ya = await ctx.db.run((sql) =>
+        sql.maybeOne<{ id: string }>(
+          `select id from assets where source_asset_id = $1 and variant = $2 limit 1`,
+          [assetId, variante],
+        ),
+      )
+      if (ya) {
+        hechas.push({
+          formato,
+          assetId: ya.id,
+          ajuste: plan.ajuste,
+          nueva: false,
+          width: destino.width,
+          height: destino.height,
+        })
+        continue
+      }
+
+      const nombre = nombreVariante(fuente.filename, formato)
+      const salida = join(deps.workDir, `${assetId}-${formato.replace(':', 'x')}.jpg`)
+      await deps.stack.probe.adaptarImagen(ruta, salida, plan, { signal: ctx.signal })
+      const bytes = new Uint8Array(await readFile(salida))
+
+      const guardado = await ctx.db.run(async (sql) => {
+        const objeto = await guardarObjeto(sql, ctx.scope.projectId, {
+          body: bytes,
+          mimeType: 'image/jpeg',
+          carpeta: 'imagenes',
+          origin: 'generated',
+        })
+        // `coalesce` y no `excluded`: si estos bytes ya existían como otra
+        // variante, la primera atribución es la buena. Dos formatos pueden dar
+        // el mismo archivo y eso no convierte al uno en el otro.
+        const fila = await sql.one<{ id: string }>(
+          `insert into assets
+             (project_id, kind, origin, storage_key, filename, bytes, checksum,
+              width, height, generator, source_asset_id, variant, status)
+           values ($1,'image','generated',$2,$3,$4,$5,$6,$7,'ffmpeg-lienzo',$8,$9,'ready')
+           on conflict (project_id, checksum) do update
+              set storage_key = coalesce(assets.storage_key, excluded.storage_key),
+                  source_asset_id = coalesce(assets.source_asset_id, excluded.source_asset_id),
+                  variant = coalesce(assets.variant, excluded.variant)
+           returning id`,
+          [
+            ctx.scope.projectId,
+            objeto.key,
+            nombre,
+            objeto.bytes,
+            Buffer.from(huellaDe(bytes), 'hex'),
+            destino.width,
+            destino.height,
+            assetId,
+            variante,
+          ],
+        )
+        return { id: fila.id, nuevo: objeto.nuevo }
+      })
+
+      hechas.push({
+        formato,
+        assetId: guardado.id,
+        ajuste: plan.ajuste,
+        nueva: guardado.nuevo,
+        width: destino.width,
+        height: destino.height,
+      })
+    }
+
+    const nuevas = hechas.filter((h) => h.nueva).length
+    await ctx.emit({
+      kind: 'media.image_formatted',
+      severity: 'info',
+      summary:
+        `"${fuente.filename ?? 'imagen'}" (${medidas.width}×${medidas.height}) en ` +
+        `${hechas.map((h) => `${h.formato} ${h.ajuste}`).join(', ')}` +
+        (nuevas === hechas.length ? '' : ` · ${hechas.length - nuevas} ya estaba(n)`),
+      data: {
+        origen: assetId,
+        formatos: hechas.map((h) => h.formato),
+        ajustes: hechas.map((h) => h.ajuste),
+        nuevas,
+      },
+      subjectType: 'asset',
+      subjectId: assetId,
+    })
+
+    // Cero euros, pero se apunta igual cuando se ha trabajado: el libro de
+    // costes es también el libro de lo hecho, y una línea gratuita ahí explica
+    // por qué hay cuatro imágenes donde había una.
+    if (nuevas > 0) {
+      await ctx.spend({
+        category: 'render',
+        provider: 'ffmpeg-lienzo',
+        units: nuevas,
+        unitType: 'requests',
+        costCents: 0,
+        free: true,
+        meta: { kind: 'lienzo', formatos: hechas.map((h) => h.formato) },
+      })
+    }
+
+    return {
+      assetId: hechas[0]?.assetId ?? assetId,
+      origen: assetId,
+      formatos: hechas,
+      nuevas,
+      motivo: null,
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Sobre qué activo trabaja este paso.
+ *
+ * El orden es de lo explícito a lo deducido: lo que dice el paso, lo que dijo
+ * quien lanzó la ejecución, y solo después lo que dejó un paso anterior. Un
+ * flujo de un solo paso —adaptar una imagen que ya existe— solo tiene la
+ * segunda fuente, y sin ella no arrancaría.
+ */
 function leerAssetId(
   params: JsonObject,
   outputs: Readonly<Record<string, JsonValue>>,
+  input: JsonObject = {},
 ): string | null {
   if (typeof params['assetId'] === 'string') return params['assetId']
-  for (const clave of ['ingest', 'transcribe', 'understand']) {
+  if (typeof input['assetId'] === 'string') return input['assetId']
+  // `image` va al final a propósito: si un flujo ingiere un vídeo Y genera una
+  // imagen, el paso que hereda sin decir cuál se refiere al vídeo que entró.
+  for (const clave of ['ingest', 'transcribe', 'understand', 'image']) {
     const salida = outputs[clave] as { assetId?: string } | null | undefined
     if (salida && typeof salida.assetId === 'string') return salida.assetId
   }
