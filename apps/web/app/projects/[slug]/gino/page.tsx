@@ -26,7 +26,7 @@ export default async function Gino({ params }: ParamsProyecto) {
   const { proyecto } = await cargarProyecto(slug)
   const turnos = await conversacionGino(proyecto.id)
 
-  // Seis, no diecisiete: una fila de sugerencias que no cabe de un vistazo deja
+  // Seis, no las dieciocho: una fila de sugerencias que no cabe de un vistazo deja
   // de ser una ayuda y se convierte en un menú que hay que leer.
   const sugerencias = MENU.slice(0, 6)
 
@@ -50,8 +50,9 @@ export default async function Gino({ params }: ParamsProyecto) {
             placeholder="qué se ha publicado en la última hora"
           />
           <small className="ayuda">
-            Para que haga algo, empieza por el verbo: «genera una imagen de…», «investiga»,
-            «planifica», «pausa». Publicar no lo hace él: eso sigue pasando por tu visto bueno.
+            Para que haga algo, empieza por el verbo: «genera una imagen de…», «adapta la última
+            imagen a historia», «investiga», «planifica», «pausa». Publicar no lo hace él: eso sigue
+            pasando por tu visto bueno.
           </small>
         </div>
         <div className="pie-form">

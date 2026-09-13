@@ -1,3 +1,4 @@
+import { nombreDeLienzo, TODOS_LOS_LIENZOS } from '@contentos/agents'
 import { BotonEnviar } from '../../../ui/boton-enviar'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
@@ -18,13 +19,12 @@ function tam(bytes: string | null): string {
  * «9:16» es lo que entiende FFmpeg; «Historia» es lo que se está pidiendo de
  * verdad. La pantalla dice las dos cosas porque la segunda es la que se elige y
  * la primera es la que aparece luego en la ficha del archivo.
+ *
+ * El catálogo y los nombres salen de GINO —los mismos que entiende cuando le
+ * dices «adapta la última imagen a historia»— para que el desplegable y la frase
+ * hablen el mismo idioma. Dos tablas acaban diciendo cosas distintas.
  */
-const LIENZOS = [
-  { key: '9:16', etiqueta: 'Historia · 9:16' },
-  { key: '4:5', etiqueta: 'Muro · 4:5' },
-  { key: '1:1', etiqueta: 'Cuadrado · 1:1' },
-  { key: '16:9', etiqueta: 'Miniatura · 16:9' },
-] as const
+const LIENZOS = TODOS_LOS_LIENZOS.map((key) => ({ key, etiqueta: nombreDeLienzo(key) }))
 
 /** De `'9:16:difuminar'` a `'9:16'`: el formato sin el ajuste con el que se hizo. */
 function soloFormato(variante: string): string {

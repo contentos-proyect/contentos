@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asProjectId, type ProjectId, type WorkflowSpec } from '@contentos/core'
+import { asProjectId, type JsonObject, type ProjectId, type WorkflowSpec } from '@contentos/core'
 import {
   createRun,
   enEspera,
@@ -23,11 +23,12 @@ import {
   RESEARCH_WORKFLOW,
   LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  nombreDeLienzo,
   PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
   suficiente,
   VIDEO_DIGEST_WORKFLOW,
-  type Habilidad,
+  type Accion,
   type Intencion,
 } from '@contentos/agents'
 import { guardarObjeto, huellaDe } from '@contentos/db'
@@ -35,7 +36,8 @@ import { formatoDe, medirImagen } from '@contentos/media'
 import { db, engineDeps, latido } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
-import { findProjectBySlug } from '../lib/queries'
+import { hace } from '../lib/formato'
+import { findProjectBySlug, ultimaImagenOriginal } from '../lib/queries'
 import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
 
 /**
@@ -1019,6 +1021,11 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
     return ['Le he dado un empujón ahora mismo, sin esperar al reloj.']
   }
 
+  // Pausar y reanudar ya han salido arriba; el resto son ciclos. Preguntar por
+  // `esAccion` estrecha el tipo, y con él la tabla de abajo obliga a declarar el
+  // ciclo de cada habilidad nueva en vez de dejarla muda.
+  if (!esAccion(intencion.habilidad)) return ['Eso no es un encargo, es una pregunta.']
+
   const spec = ESPECIFICACIONES[intencion.habilidad]
   if (!spec) return ['No sé hacer eso todavía.']
 
@@ -1029,21 +1036,42 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
     return ['Me falta de qué. Dime «genera una imagen de…» y la hago.']
   }
 
-  // El prompt de la imagen viaja como parámetro del paso, igual que desde el
-  // formulario de la biblioteca: un camino, no dos.
-  const conPrompt: WorkflowSpec =
-    intencion.habilidad === 'imagen'
-      ? {
-          ...spec,
-          steps: spec.steps.map((paso) =>
-            paso.key === 'image' ? { ...paso, with: { prompt: intencion.argumento, n: 1 } } : paso,
-          ),
-        }
-      : spec
+  // Lo que se le dice al paso, y lo que se le cuenta a Alberto de vuelta. Los
+  // parámetros viajan por donde viajan desde los formularios de la biblioteca:
+  // un camino, no dos.
+  let conParametros = spec
+  const antes: string[] = []
+
+  if (intencion.habilidad === 'imagen') {
+    conParametros = conPaso(spec, 'image', { prompt: intencion.argumento, n: 1 })
+  } else if (intencion.habilidad === 'adaptar') {
+    // Qué imagen no está en la frase: está en la biblioteca. Se coge la última
+    // original y se DICE cuál, para que equivocarse de imagen se vea en la misma
+    // respuesta y no tres pantallas más allá.
+    const imagen = await ultimaImagenOriginal(projectId)
+    if (!imagen) {
+      return [
+        'No hay ninguna imagen en la biblioteca que pueda adaptar.',
+        'Dime «genera una imagen de…», o sube una, y luego la ajusto al lienzo que quieras.',
+      ]
+    }
+    const lienzos = intencion.argumento ? intencion.argumento.split(',') : [POR_DEFECTO]
+    conParametros = conPaso(spec, 'image', {
+      assetId: imagen.id,
+      formats: lienzos,
+      ajuste: 'auto',
+    })
+    antes.push(
+      `Cojo la última: «${imagen.filename ?? 'sin nombre'}», de ${hace(imagen.created_at)}.`,
+      intencion.argumento === null
+        ? `No dijiste el formato, así que la dejo en ${nombreDeLienzo(POR_DEFECTO)}. Si querías otro: «adapta la imagen a cuadrado».`
+        : `La dejo en ${lienzos.map(nombreDeLienzo).join(' y ')}. El original no se toca.`,
+    )
+  }
 
   await createRun(database, {
     projectId,
-    spec: conPrompt,
+    spec: conParametros,
     trigger: { type: 'manual', detail: { origin: 'gino' } },
     idempotencyKey: `gino:${intencion.habilidad}:${Date.now()}`,
   })
@@ -1051,15 +1079,38 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
   await tick(await engineDeps(), latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
 
   const pausado = await estaEnPausa(database, projectId)
-  return pausado
-    ? ['Ojo: el proyecto está en pausa, así que se queda encolado hasta que lo reanudes.']
-    : ['Te aviso en la línea de tiempo del proyecto cuando termine.']
+  return [
+    ...antes,
+    pausado
+      ? 'Ojo: el proyecto está en pausa, así que se queda encolado hasta que lo reanudes.'
+      : 'Te aviso en la línea de tiempo del proyecto cuando termine.',
+  ]
 }
 
-/** Qué ciclo lanza cada encargo. Los que no están aquí no son ciclos. */
-const ESPECIFICACIONES: Partial<Record<Habilidad, WorkflowSpec>> = {
+/** El lienzo que se usa cuando se pide adaptar sin decir a qué. */
+const POR_DEFECTO = '9:16'
+
+/** El mismo ciclo con un paso parametrizado. */
+function conPaso(spec: WorkflowSpec, key: string, params: JsonObject): WorkflowSpec {
+  return {
+    ...spec,
+    steps: spec.steps.map((paso) => (paso.key === key ? { ...paso, with: params } : paso)),
+  }
+}
+
+/**
+ * Qué ciclo lanza cada encargo.
+ *
+ * La tabla es completa a la fuerza: `Record<Accion, …>` no compila si falta una.
+ * Pausar y reanudar valen `null` porque no encolan nada —se ejecutan ahí mismo,
+ * arriba—, y decirlo aquí es más honesto que dejar el hueco vacío.
+ */
+const ESPECIFICACIONES: Record<Accion, WorkflowSpec | null> = {
   imagen: IMAGE_WORKFLOW,
+  adaptar: IMAGE_FORMAT_WORKFLOW,
   investigar: RESEARCH_WORKFLOW,
   escribir: CONTENT_WORKFLOW,
   planificar: PLAN_WORKFLOW,
+  pausar: null,
+  reanudar: null,
 }

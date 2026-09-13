@@ -3,6 +3,7 @@ import {
   entender,
   esAccion,
   MENU,
+  nombreDeLienzo,
   suficiente,
   type Habilidad,
   type Intencion,
@@ -242,11 +243,27 @@ export function noEntiendo(intencion: Intencion, texto: string): Respuesta {
   }
 }
 
+/** «Historia · 9:16 y Cuadrado · 1:1», o vacío si no se pidió ninguno. */
+function lienzosDe(argumento: string | null): string {
+  const lista = (argumento ?? '').split(',').filter(Boolean).map(nombreDeLienzo)
+  if (lista.length <= 1) return lista.join('')
+  return `${lista.slice(0, -1).join(', ')} y ${lista[lista.length - 1]}`
+}
+
 /** Lo que GINO va a hacer, dicho antes de hacerlo. */
 export function describirAccion(intencion: Intencion): string {
   switch (intencion.habilidad) {
     case 'imagen':
       return `Generando una imagen: «${intencion.argumento ?? ''}».`
+    case 'adaptar': {
+      const lienzos = lienzosDe(intencion.argumento)
+      // Sin lienzo pedido no se nombra ninguno aquí: el que se acabe usando lo
+      // dice `ejecutarGino`, que es quien lo elige. Adelantarlo desde dos sitios
+      // es la forma de que un día digan cosas distintas.
+      return lienzos
+        ? `Adaptando la última imagen a ${lienzos}.`
+        : 'Adaptando la última imagen de la biblioteca.'
+    }
     case 'investigar':
       return 'Saliendo a mirar las fuentes.'
     case 'escribir':

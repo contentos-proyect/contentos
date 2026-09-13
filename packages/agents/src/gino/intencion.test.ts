@@ -4,6 +4,7 @@ import {
   CONFIANZA_MINIMA_ACCION,
   entender,
   esAccion,
+  extraerLienzos,
   extraerPrompt,
   leerVentana,
   MENU,
@@ -118,8 +119,14 @@ describe('hacer', () => {
     ['busca informacion nueva', 'investigar'],
     ['dame ideas', 'escribir'],
     ['escribe un guion', 'escribir'],
+    ['adapta la ultima imagen a historia', 'adaptar'],
+    ['recorta la imagen para tiktok', 'adaptar'],
+    ['adaptala a cuadrado', 'adaptar'],
     ['haz el plan del mes', 'planificar'],
     ['gestiona el contenido de este proyecto', 'planificar'],
+    // «adapta» señala el recorte y «el plan» la planificación: gana la frase
+    // larga, que es la que dice de qué se está hablando.
+    ['adapta el plan a lo que funciona', 'planificar'],
     ['pausa el proyecto', 'pausar'],
     ['pausa', 'pausar'],
     ['reanuda', 'reanudar'],
@@ -212,6 +219,54 @@ describe('el prompt sale con sus tildes', () => {
 
   it('sin prefijo no hay prompt', () => {
     expect(extraerPrompt('que imagenes tengo')).toBeNull()
+  })
+})
+
+describe('a qué lienzo', () => {
+  /** Nadie pide «un 9:16». Se pide una historia, un reel, la portada. */
+  const casos: [string, string[]][] = [
+    ['adapta la imagen a historia', ['9:16']],
+    ['adapta la foto para reels', ['9:16']],
+    ['recorta la imagen para tiktok', ['9:16']],
+    ['ponla en formato vertical', ['9:16']],
+    ['adapta la imagen al muro', ['4:5']],
+    ['adaptala a cuadrado', ['1:1']],
+    ['adapta la imagen a miniatura de youtube', ['16:9']],
+    ['adapta la imagen a 9:16', ['9:16']],
+    ['adapta la imagen a 1:1', ['1:1']],
+  ]
+
+  for (const [frase, esperados] of casos) {
+    it(`«${frase}» → ${esperados.join(', ')}`, () => {
+      expect(extraerLienzos(frase)).toEqual(esperados)
+    })
+  }
+
+  it('dos lienzos en la misma frase son dos', () => {
+    expect(extraerLienzos('adapta la imagen a historia y a cuadrado')).toEqual(['9:16', '1:1'])
+  })
+
+  it('«todos los formatos» son los cuatro', () => {
+    expect(extraerLienzos('adapta la imagen a todos los formatos')).toHaveLength(4)
+  })
+
+  /**
+   * Sin lienzo nombrado, lista vacía. Es la diferencia entre «no lo dijo» y «lo
+   * dijo»: quien ejecuta pone el que falta y lo cuenta en la respuesta, así que
+   * rellenarlo aquí escondería la decisión.
+   */
+  it('sin nombrar ninguno, ninguno', () => {
+    expect(extraerLienzos('adapta la ultima imagen')).toEqual([])
+    expect(entender('adapta la ultima imagen').argumento).toBeNull()
+  })
+
+  it('los lienzos pedidos viajan en el argumento', () => {
+    expect(entender('adapta la ultima imagen a historia').argumento).toBe('9:16')
+  })
+
+  /** Falta un dato con valor razonable, no el objeto de la orden: se ejecuta. */
+  it('una orden de adaptar sin lienzo se ejecuta igual', () => {
+    expect(suficiente(entender('adapta la ultima imagen'))).toBe(true)
   })
 })
 

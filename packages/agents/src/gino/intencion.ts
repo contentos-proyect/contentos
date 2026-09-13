@@ -21,6 +21,8 @@
  * esto no reconoce al menú cerrado de aquí abajo. Nunca para decidir qué hacer.
  */
 
+import type { Aspect } from '@contentos/video'
+
 export type Habilidad =
   // --- Leer. Siempre seguro: no cambia nada. ---
   /** Qué ha pasado: el resumen de una ventana de tiempo. */
@@ -48,6 +50,8 @@ export type Habilidad =
   // --- Hacer. Lanza trabajo de verdad. ---
   /** Generar una imagen. */
   | 'imagen'
+  /** Llevar una imagen que ya existe al lienzo que pide cada sitio. */
+  | 'adaptar'
   /** Salir a buscar en las fuentes. */
   | 'investigar'
   /** Proponer ideas y escribir. */
@@ -59,17 +63,31 @@ export type Habilidad =
   /** Volver a arrancarlo. */
   | 'reanudar'
 
-export const ACCIONES: readonly Habilidad[] = [
+/**
+ * Las que hacen algo.
+ *
+ * El `as const` no es decoración: de aquí sale el tipo `Accion`, y de ese tipo
+ * sale el error de compilación que avisa cuando se añade una habilidad de hacer
+ * y se olvida decir qué ciclo lanza. Sin él, ese olvido no se ve hasta que
+ * alguien lo pide y GINO contesta «no sé hacer eso todavía».
+ */
+const LISTA_ACCIONES = [
   'imagen',
+  'adaptar',
   'investigar',
   'escribir',
   'planificar',
   'pausar',
   'reanudar',
-]
+] as const
+
+/** Una habilidad de las que cambian algo. */
+export type Accion = (typeof LISTA_ACCIONES)[number]
+
+export const ACCIONES: readonly Habilidad[] = LISTA_ACCIONES
 
 /** `true` si ejecutar esta habilidad cambia algo. */
-export function esAccion(h: Habilidad): boolean {
+export function esAccion(h: Habilidad): h is Accion {
   return ACCIONES.includes(h)
 }
 
@@ -444,6 +462,39 @@ const REGLAS: Regla[] = [
     ],
   },
   {
+    habilidad: 'adaptar',
+    /**
+     * Ninguna de estas frases dice «imagen» a secas, y es a propósito: la
+     * palabra sola ya la reclaman `biblioteca` («qué imágenes hay») e `imagen`
+     * («genera una imagen»). Lo que separa a esta habilidad es el verbo —adaptar,
+     * recortar, ajustar— o el nombre de un lienzo.
+     */
+    frases: [
+      'adapta la ultima imagen',
+      'recorta la ultima imagen',
+      'adapta esta imagen',
+      'adapta esa imagen',
+      'adaptame la imagen',
+      'adapta la imagen',
+      'adapta la foto',
+      'recorta la imagen',
+      'recorta la foto',
+      'ajusta la imagen',
+      'pasa la imagen a',
+      'ponla en formato',
+      'a formato historia',
+      'formato historia',
+      'formato vertical',
+      'formato cuadrado',
+      'cambiale el formato',
+      'redimensiona',
+      'adaptala',
+      'recortala',
+      'adapta',
+      'recorta',
+    ],
+  },
+  {
     habilidad: 'investigar',
     frases: [
       'investiga',
@@ -478,6 +529,9 @@ const REGLAS: Regla[] = [
       'organiza los proximos dias',
       'organiza el mes',
       'replantea el plan',
+      // «adapta el plan» es replanificar, no recortar una imagen. Está aquí para
+      // ganar por longitud a «adapta» suelto, que señala la otra habilidad.
+      'adapta el plan',
     ],
   },
   {
@@ -523,7 +577,7 @@ const PREGUNTA =
  * empiezan así —«quiero una imagen de…»— ya puntúan alto por sí solas.
  */
 const ORDEN_AL_PRINCIPIO =
-  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta)\b/
+  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta|adapta|adaptame|adaptala|recorta|recortame|recortala|ajusta|redimensiona|convierte|pasa)\b/
 
 const PREFIJOS_IMAGEN = [
   'generarme una imagen de',
@@ -591,6 +645,96 @@ export function extraerPrompt(original: string): string | null {
     }
   }
   return null
+}
+
+// ---------------------------------------------------------------------------
+// Lienzos
+// ---------------------------------------------------------------------------
+
+/**
+ * Los cuatro lienzos, en el orden en que conviene ofrecerlos.
+ *
+ * El tipo `Aspect` viene del motor de vídeo, que es donde vive la lista de
+ * formatos que el sistema sabe montar: si allí se añade uno, esto deja de
+ * compilar en vez de quedarse corto en silencio.
+ */
+export const TODOS_LOS_LIENZOS: readonly Aspect[] = ['9:16', '4:5', '1:1', '16:9']
+
+/** Cómo se llama cada lienzo cuando hay que enseñarlo. */
+export const ETIQUETAS_LIENZO: Record<Aspect, string> = {
+  '9:16': 'Historia',
+  '4:5': 'Muro',
+  '1:1': 'Cuadrado',
+  '16:9': 'Miniatura',
+}
+
+/**
+ * «Historia · 9:16»: el nombre que se pide y el número que sale en la ficha.
+ *
+ * Una clave desconocida se devuelve tal cual en vez de romper: esto también pinta
+ * turnos guardados por versiones anteriores, y un turno viejo con un formato que
+ * ya no existe tiene que poder leerse.
+ */
+export function nombreDeLienzo(clave: string): string {
+  const etiqueta = (ETIQUETAS_LIENZO as Record<string, string | undefined>)[clave]
+  return etiqueta ? `${etiqueta} · ${clave}` : clave
+}
+
+/**
+ * Cómo nombra Alberto cada lienzo.
+ *
+ * A la izquierda lo que se escribe —«historia», «vertical», «portada»—, a la
+ * derecha lo que entiende FFmpeg. Nadie pide «un 9:16»: se pide una historia. Y
+ * quien sí escribe «9:16» ya sabe lo que quiere, así que también vale: las
+ * claves con espacio existen porque `normalizarFrase` convierte los dos puntos
+ * en un espacio.
+ */
+const NOMBRES_DE_LIENZO: Record<string, Aspect> = {
+  historia: '9:16',
+  historias: '9:16',
+  stories: '9:16',
+  story: '9:16',
+  reel: '9:16',
+  reels: '9:16',
+  tiktok: '9:16',
+  vertical: '9:16',
+  '9 16': '9:16',
+  muro: '4:5',
+  feed: '4:5',
+  '4 5': '4:5',
+  cuadrado: '1:1',
+  cuadrada: '1:1',
+  '1 1': '1:1',
+  miniatura: '16:9',
+  portada: '16:9',
+  youtube: '16:9',
+  horizontal: '16:9',
+  apaisado: '16:9',
+  '16 9': '16:9',
+}
+
+/** «todos los formatos» y sus variantes, que valen por los cuatro. */
+const TODOS = /\btodos los (formatos|tamanos|lienzos)\b|\btodas las redes\b|\ben todos lados\b/
+
+/**
+ * A qué lienzos hay que llevar la imagen.
+ *
+ * Si no se nombra ninguno devuelve la lista vacía **a propósito**. Poner aquí un
+ * formato por defecto lo convertiría en una decisión invisible; quien ejecuta
+ * elige el que falta y lo dice en la respuesta, que es donde se puede corregir.
+ */
+export function extraerLienzos(texto: string): Aspect[] {
+  const t = normalizarFrase(texto)
+  if (TODOS.test(t)) return [...TODOS_LOS_LIENZOS]
+
+  // El recorrido va por el catálogo, no por la frase: el orden del resultado es
+  // el de `TODOS_LOS_LIENZOS`, que es el mismo que ve Alberto en la biblioteca.
+  const pedidos: Aspect[] = []
+  for (const [nombre, aspecto] of Object.entries(NOMBRES_DE_LIENZO)) {
+    if (!t.includes(nombre)) continue
+    if (!pedidos.includes(aspecto)) pedidos.push(aspecto)
+  }
+  return [...TODOS_LOS_LIENZOS].filter((a) => pedidos.includes(a))
 }
 
 /**
@@ -670,6 +814,13 @@ export function entender(texto: string): Intencion {
     // Sin nada que dibujar, no hay intención de dibujar todavía: hay que
     // preguntar qué. Se marca bajando la confianza en vez de inventar un prompt.
     if (!argumento) confianza = Math.min(confianza, 0.2)
+  } else if (mejor.habilidad === 'adaptar') {
+    // Los lienzos pedidos, separados por coma. Que no haya ninguno NO baja la
+    // confianza: «adapta la última imagen» es una orden completa. Falta un dato
+    // con un valor razonable, no el objeto de la orden —al revés que en `imagen`,
+    // donde sin prompt no hay nada que dibujar—.
+    const lienzos = extraerLienzos(texto)
+    argumento = lienzos.length > 0 ? lienzos.join(',') : null
   }
 
   return { habilidad: mejor.habilidad, confianza, ventana, argumento, porque: `«${mejor.señal}»` }
@@ -716,6 +867,11 @@ export const MENU: FichaHabilidad[] = [
     habilidad: 'imagen',
     titulo: 'Generar imagen',
     ejemplo: 'genera una imagen de un plato de pasta',
+  },
+  {
+    habilidad: 'adaptar',
+    titulo: 'Adaptar imagen',
+    ejemplo: 'adapta la última imagen a historia',
   },
   { habilidad: 'investigar', titulo: 'Investigar', ejemplo: 'investiga' },
   { habilidad: 'escribir', titulo: 'Escribir', ejemplo: 'dame ideas' },

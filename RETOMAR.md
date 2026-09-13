@@ -46,12 +46,13 @@ pregunta y se le manda, en una frase:
 | `qué toca hoy`                                   | El hueco del plan de hoy y el siguiente       |
 | `cuánto he gastado esta semana`                  | El gasto por categoría, gratis contra de pago |
 | `genera una imagen de un plato de pasta servido` | Encola el ciclo de imagen con ese prompt      |
+| `adapta la última imagen a historia`             | Recorta la última imagen al lienzo que digas  |
 | `investiga` · `dame ideas` · `haz el plan`       | Lanza el ciclo correspondiente                |
 | `pausa el proyecto` · `reanuda`                  | Para y arranca el motor de ese proyecto       |
 
 Tres cosas que conviene saber de él antes de juzgarlo:
 
-- **Entiende una lista cerrada** (diecisiete cosas: once de leer, seis de hacer)
+- **Entiende una lista cerrada** (dieciocho cosas: once de leer, siete de hacer)
   y cuando no se aclara lo dice y pone ejemplos. Es deliberado, no una versión
   provisional: una frase que se traduce a una acción arbitraria es una inyección
   de prompt con interfaz de chat ([ADR-0003](docs/ADR/0003-orquestacion-determinista.md),
@@ -84,7 +85,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta    |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**816 pruebas en verde** en 46 ficheros (`npm test`). Lint, formato, tipos y
+**836 pruebas en verde** en 46 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -112,7 +113,7 @@ vacío, que sirve de testigo del aislamiento.
    [ADR-0024](docs/ADR/0024-objetos-pequenos-en-postgres.md)), un activo que
    apunta a ellos, el gasto apuntado como petición y la misma imagen dos veces no
    duplica nada. El estilo visual de la marca se añade al prompt sin repetirlo.
-2. **GINO.** Capa de intención sin modelo y sin claves (77 pruebas), capa de
+2. **GINO.** Capa de intención sin modelo y sin claves (95 pruebas), capa de
    respuestas que solo dice lo que ha leído de la base, y una sola acción de
    servidor por la que pasa todo lo que ejecuta. Cada turno queda guardado como
    un hecho del proyecto en `events`, así que lo que se le pide es auditable.
@@ -136,6 +137,14 @@ vacío, que sirve de testigo del aislamiento.
    (migración `0017`), así que pedirla dos veces no vuelve a codificar nada. En la
    biblioteca, cada imagen lleva su desplegable —Historia, Muro, Cuadrado,
    Miniatura— con un «ya está» en las que existen.
+6. **Y GINO sabe hacerlo hablando.** «adapta la última imagen a historia», «pásala
+   a cuadrado», «recórtala para tiktok». Qué imagen no se dice en la frase: la
+   coge de la biblioteca —la última original, nunca una derivada— y **dice cuál ha
+   cogido**, para que equivocarse se vea en la misma respuesta. Si no se nombra
+   formato no se inventa uno en silencio: usa Historia · 9:16 y lo cuenta. El
+   vocabulario de lienzos es ahora uno solo, el mismo que usa el desplegable de la
+   biblioteca. Y añadir una habilidad de hacer sin decir qué ciclo lanza ya no
+   compila: la tabla de ciclos es `Record<Accion, …>`.
 
 ## Lo siguiente, en orden
 
@@ -159,7 +168,7 @@ vacío, que sirve de testigo del aislamiento.
    ASS— y no por `drawtext`, que en este repositorio ya se descartó tras
    estrellarse contra la realidad.
 6. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
-   modelo gratuito la mapee a una de las diecisiete habilidades —nunca a una
+   modelo gratuito la mapee a una de las dieciocho habilidades —nunca a una
    acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
 
 ## Lo que hace falta de Alberto

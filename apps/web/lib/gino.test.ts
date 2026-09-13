@@ -2,7 +2,13 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ACCIONES, entender, type Habilidad } from '@contentos/agents'
+import {
+  ACCIONES,
+  entender,
+  IMAGE_FORMAT_WORKFLOW,
+  IMAGE_WORKFLOW,
+  type Habilidad,
+} from '@contentos/agents'
 import { AJUSTES, aTurno, describirAccion, DESTINOS, leerTurno, noEntiendo } from './gino'
 import { MODULOS_PROYECTO } from './modules'
 import type { Respuesta } from './gino'
@@ -187,6 +193,18 @@ describe('el reparto entre leer y hacer', () => {
       'biblioteca',
     ]
     expect(lecturas.filter((h) => ACCIONES.includes(h))).toEqual([])
+  })
+
+  /**
+   * Lo que GINO le dice a un ciclo —el prompt de la imagen, el activo que hay
+   * que adaptar— viaja metiéndoselo al paso que se llama `image`. Si ese paso
+   * cambiara de nombre, el parámetro se perdería sin ruido: el ciclo se encolaría
+   * igual y fallaría dentro, lejos de aquí. Por eso el nombre se comprueba.
+   */
+  it('los dos ciclos que GINO parametriza tienen su paso «image»', () => {
+    for (const spec of [IMAGE_WORKFLOW, IMAGE_FORMAT_WORKFLOW]) {
+      expect(spec.steps.some((paso) => paso.key === 'image')).toBe(true)
+    }
   })
 
   /** Se guarda en una columna `jsonb`: lo que no sobreviva a `JSON` se pierde. */

@@ -660,6 +660,38 @@ export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRo
   )
 }
 
+export interface ImagenOriginal {
+  id: string
+  filename: string | null
+  created_at: string
+}
+
+/**
+ * La última imagen que no es versión de otra.
+ *
+ * La usa GINO cuando le dicen «adapta la imagen» sin decir cuál, que es como se
+ * dice de verdad. Dos condiciones explican la consulta entera:
+ *
+ * - `variant is null` deja fuera las derivadas. Adaptar un recorte es recortar
+ *   dos veces, y el original sigue ahí para hacerlo bien.
+ * - `storage_key is not null` deja fuera lo que vive en el disco de una máquina
+ *   que a lo mejor no es la que ejecuta el trabajo. Es la misma condición que
+ *   pone el botón de la biblioteca: lo que se puede pedir a mano se puede pedir
+ *   hablando, ni más ni menos.
+ */
+export async function ultimaImagenOriginal(projectId: ProjectId): Promise<ImagenOriginal | null> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.maybeOne<ImagenOriginal>(
+      `select id, filename, created_at
+         from assets
+        where kind = 'image' and variant is null and storage_key is not null
+        order by created_at desc
+        limit 1`,
+    ),
+  )
+}
+
 /**
  * Los bytes de un objeto, para servirlos.
  *
