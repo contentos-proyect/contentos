@@ -1,5 +1,6 @@
 import 'server-only'
 import { HUECOS, type Hueco } from '@contentos/core'
+import { agrupar, type Proveedor, type Registro } from './agrupar'
 import { db, mediaStack, modelRouter } from './engine'
 import { PROVEEDORES as PROVEEDORES_VISION, activos as activosVision } from './vision'
 
@@ -12,17 +13,7 @@ import { PROVEEDORES as PROVEEDORES_VISION, activos as activosVision } from './v
  * realidad acaba mintiendo el día que más falta hace que no lo haga.
  */
 
-export interface Proveedor {
-  nombre: string
-  para: string
-  disponible: boolean
-  motivo?: string
-  gratis: boolean
-  usadoHoy: number
-  limiteDiario: number | null
-  /** Qué hay que hacer si no está. */
-  comoActivar?: string
-}
+export type { Proveedor } from './agrupar'
 
 export interface EstadoSistema {
   proveedores: Proveedor[]
@@ -33,25 +24,22 @@ export interface EstadoSistema {
   carrilPesado: { configurado: boolean; motivo: string }
 }
 
+/**
+ * Qué hacer cuando falta uno, por identificador del catálogo.
+ *
+ * Una entrada por proveedor de verdad. Antes había cinco pares repetidos —uno
+ * por cada nombre con el que se registraba— y mantener sincronizadas dos copias
+ * del mismo texto era cuestión de tiempo.
+ */
 const COMO_ACTIVAR: Record<string, string> = {
   groq: 'Clave gratuita y sin tarjeta en console.groq.com/keys → GROQ_API_KEY',
-  'groq-whisper': 'Misma clave que el modelo de texto de Groq → GROQ_API_KEY',
   gemini: 'Clave gratuita en aistudio.google.com/apikey → GOOGLE_AI_API_KEY',
-  'gemini-ocr': 'Misma clave que Gemini → GOOGLE_AI_API_KEY',
+  mistral:
+    'Clave gratuita en console.mistral.ai/api-keys → MISTRAL_API_KEY (en el plan gratuito Mistral puede entrenar con lo que se le manda)',
   cloudflare: 'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
-  'cloudflare-whisper':
-    'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
-  'cloudflare-flux': 'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
   'openrouter-free': 'Clave gratuita en openrouter.ai/keys → OPENROUTER_API_KEY',
   ollama: 'Solo si quieres correr un modelo en tu propio ordenador. No hace falta.',
-  // El lector de capturas nombra a los suyos en mayúscula: son los mismos
-  // proveedores, pero se registran aparte porque hacen otro trabajo.
-  Gemini: 'Clave gratuita en aistudio.google.com/apikey → GOOGLE_AI_API_KEY',
-  Mistral:
-    'Clave gratuita en console.mistral.ai/api-keys → MISTRAL_API_KEY (en el plan gratuito Mistral puede entrenar con lo que se le manda)',
-  OpenRouter: 'Clave gratuita en openrouter.ai/keys → OPENROUTER_API_KEY',
-  Cloudflare: 'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
-  DeepSeek:
+  deepseek:
     'De pago, sin plan gratuito: DEEPSEEK_API_KEY y abrir el pestillo. Solo si alguna vez hace falta leer mucho de golpe.',
 }
 
@@ -65,19 +53,36 @@ export async function estadoSistema(): Promise<EstadoSistema> {
   )
   const porProveedor = new Map(usoHoy.map((u) => [u.provider, u.requests]))
 
-  const proveedores: Proveedor[] = []
+  const registros: Registro[] = []
+
+  // --- FFmpeg: la única pieza que no necesita nada ---
+  const media = await mediaStack()
+  const sonda = await media.probe.isAvailable()
+  registros.push({
+    nombre: 'FFmpeg',
+    que: 'sondar, cortar y montar vídeo',
+    disponible: sonda.ok,
+    ...(sonda.reason ? { motivo: sonda.reason } : {}),
+    gratis: true,
+    bolsa: 'ffmpeg',
+    usadoHoy: 0,
+    limiteDiario: null,
+  })
 
   // --- Modelos de texto ---
   const router = await modelRouter()
+  const vistos = new Set<string>()
   for (const tier of ['fast', 'deep'] as const) {
     const candidatos = await router.candidatos(tier)
     for (const p of candidatos) {
-      if (proveedores.some((x) => x.nombre === p.name)) continue
-      proveedores.push({
+      if (vistos.has(p.name)) continue
+      vistos.add(p.name)
+      registros.push({
         nombre: p.name,
-        para: 'escribir y clasificar',
+        que: 'escribir y clasificar',
         disponible: true,
         gratis: p.free,
+        bolsa: p.name,
         usadoHoy: porProveedor.get(p.name) ?? 0,
         limiteDiario: null,
       })
@@ -85,13 +90,13 @@ export async function estadoSistema(): Promise<EstadoSistema> {
   }
 
   // --- Multimedia ---
-  const media = await mediaStack()
   const grupos: [
     string,
     {
       name: string
       free: boolean
       dailyLimit: number | null
+      quotaKey?: string
       isAvailable(): Promise<{ ok: boolean; reason?: string }>
     }[],
   ][] = [
@@ -100,18 +105,31 @@ export async function estadoSistema(): Promise<EstadoSistema> {
     ['generar imágenes', media.imageGen],
     ['leer texto de imágenes', media.ocr],
   ]
-  for (const [para, lista] of grupos) {
+  for (const [que, lista] of grupos) {
     for (const p of lista) {
       const d = await p.isAvailable()
-      proveedores.push({
+      // La bolsa, no el nombre: gemini-ocr apunta su gasto bajo «gemini» y los
+      // dos de Cloudflare bajo «cloudflare». Preguntando por el nombre, esta
+      // pantalla decía 0 de 300 después de doscientas transcripciones.
+      const bolsa = p.quotaKey ?? p.name
+      const usadoHoy = porProveedor.get(bolsa) ?? 0
+      // Y el que agotó su cuota no está disponible, aunque su clave esté
+      // puesta: el selector de proveedores ya lo salta. Decir «conectado» de
+      // algo que no va a elegirse es la misma mentira con otra cara.
+      const agotado = p.dailyLimit !== null && usadoHoy >= p.dailyLimit
+      registros.push({
         nombre: p.name,
-        para,
-        disponible: d.ok,
-        ...(d.reason ? { motivo: d.reason } : {}),
+        que,
+        disponible: d.ok && !agotado,
+        ...(agotado
+          ? { motivo: `cuota diaria agotada (${usadoHoy}/${p.dailyLimit})` }
+          : d.reason
+            ? { motivo: d.reason }
+            : {}),
         gratis: p.free,
-        usadoHoy: porProveedor.get(p.name) ?? 0,
+        bolsa,
+        usadoHoy,
         limiteDiario: p.dailyLimit,
-        ...(COMO_ACTIVAR[p.name] ? { comoActivar: COMO_ACTIVAR[p.name]! } : {}),
       })
     }
   }
@@ -125,37 +143,25 @@ export async function estadoSistema(): Promise<EstadoSistema> {
   const leen = new Set(activosVision().map((p) => p.nombre))
   for (const p of PROVEEDORES_VISION()) {
     const disponible = leen.has(p.nombre)
-    proveedores.push({
+    registros.push({
       nombre: p.nombre,
-      para: 'leer capturas de pantalla',
+      que: 'leer capturas de pantalla',
       disponible,
       ...(disponible
         ? {}
         : { motivo: p.clave ? 'de pago: el pestillo está cerrado' : 'falta la clave' }),
       gratis: !p.dePago,
+      bolsa: p.nombre,
       usadoHoy: 0,
       limiteDiario: null,
-      ...(COMO_ACTIVAR[p.nombre] ? { comoActivar: COMO_ACTIVAR[p.nombre]! } : {}),
     })
   }
-
-  // --- FFmpeg: la única pieza que no necesita nada ---
-  const sonda = await media.probe.isAvailable()
-  proveedores.unshift({
-    nombre: 'FFmpeg',
-    para: 'sondar, cortar y montar vídeo',
-    disponible: sonda.ok,
-    ...(sonda.reason ? { motivo: sonda.reason } : {}),
-    gratis: true,
-    usadoHoy: 0,
-    limiteDiario: null,
-  })
 
   const repo = process.env['GITHUB_REPOSITORY']
   const token = process.env['GITHUB_DISPATCH_TOKEN']
 
   return {
-    proveedores,
+    proveedores: agrupar(registros, COMO_ACTIVAR),
     huecos: HUECOS,
     pestilloDePago: process.env['ALLOW_PAID_MODELS'] === 'true',
     baseLocal: !process.env['DATABASE_URL'],

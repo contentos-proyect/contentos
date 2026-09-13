@@ -58,9 +58,12 @@ describe('el catálogo contra la realidad', () => {
    * MediaProbe y el render.
    */
   it('toda ficha construida la construye alguien', async () => {
-    const nombres = await nombresRegistrados()
+    // Resolviendo por el catálogo, no comparando cadenas: el lector de capturas
+    // registra «Mistral» y la ficha se llama «mistral». Es el mismo proveedor, y
+    // quien lo decide es `fichaDe`.
+    const construidos = new Set((await nombresRegistrados()).map((n) => fichaDe(n)?.id))
     const mentiras = CATALOGO.filter((f) => f.implementado && !f.capacidades.includes('video'))
-      .filter((f) => ![f.id, ...(f.alias ?? [])].some((n) => nombres.includes(n)))
+      .filter((f) => !construidos.has(f.id))
       .map((f) => f.id)
     expect(mentiras).toEqual([])
   })

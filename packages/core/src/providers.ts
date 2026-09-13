@@ -110,7 +110,7 @@ export const CATALOGO: FichaProveedor[] = [
     claves: ['GOOGLE_AI_API_KEY'],
     implementado: true,
     doc: 'https://ai.google.dev/gemini-api/docs',
-    alias: ['google-ai-studio', 'Gemini', 'gemini-ocr'],
+    alias: ['google-ai-studio', 'gemini-ocr'],
     aviso:
       'El cupo gratuito es por día Y por modelo, y su 429 del día es idéntico al del minuto salvo por el quotaId del cuerpo: confundirlos cuesta minutos de espera por análisis.',
     aporta: 'El que mejor lee cifras pequeñas en capturas de pantalla.',
@@ -136,7 +136,6 @@ export const CATALOGO: FichaProveedor[] = [
     claves: ['MISTRAL_API_KEY'],
     implementado: true,
     doc: 'https://docs.mistral.ai',
-    alias: ['Mistral'],
     aviso:
       'En el plan gratuito «Experiment», Mistral puede entrenar con lo que se le manda. Sus 429 son por segundo, no por día: se esperan 3 s, no 15.',
     aporta: 'Segundo lector de capturas, con cupo diario amplio.',
@@ -149,7 +148,7 @@ export const CATALOGO: FichaProveedor[] = [
     claves: ['OPENROUTER_API_KEY'],
     implementado: true,
     doc: 'https://openrouter.ai/docs',
-    alias: ['OpenRouter'],
+    alias: ['openrouter'],
     aviso:
       'Solo modelos con sufijo :free que declaren aceptar imágenes, y solo conocidos: uno cualquiera (ling-3.0-flash-vl) inventó dos cuentas y un «KIDS - MEXICO» leyendo capturas de una tienda de Barinas.',
     aporta: 'Muchos modelos sin abrir una cuenta en cada empresa.',
@@ -162,7 +161,7 @@ export const CATALOGO: FichaProveedor[] = [
     claves: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'],
     implementado: true,
     doc: 'https://developers.cloudflare.com/workers-ai',
-    alias: ['Cloudflare', 'cloudflare-whisper', 'cloudflare-flux'],
+    alias: ['cloudflare-whisper', 'cloudflare-flux'],
     aviso:
       '10.000 neuronas diarias compartidas entre TODOS sus usos: transcribir, generar imagen y leer capturas descuentan del mismo contador. Como lector de capturas es de respaldo: llama-4-scout inventó cuentas y cifras en cuatro lecturas.',
     aporta: 'Hoy el único proveedor que genera imágenes.',
@@ -187,7 +186,6 @@ export const CATALOGO: FichaProveedor[] = [
     claves: ['DEEPSEEK_API_KEY'],
     implementado: true,
     doc: 'https://api-docs.deepseek.com',
-    alias: ['DeepSeek'],
     aviso:
       'Verificado el 12 de septiembre de 2026: NO hay plan gratuito. El modelo deepseek-flash acepta imágenes y cuesta 0,15 $/M de entrada y 0,60 $/M de salida en horas valle (más fuera de ellas); deepseek-v4-pro no lee imágenes. Con el pestillo cerrado, tener la clave puesta no gasta nada.',
     aporta:
@@ -391,8 +389,21 @@ export const HUECOS: Hueco[] = [
   },
 ]
 
-export const fichaDe = (id: string): FichaProveedor | undefined =>
-  CATALOGO.find((f) => f.id === id || (f.alias ?? []).includes(id))
+/**
+ * La ficha de un proveedor por cualquiera de sus nombres.
+ *
+ * Sin distinguir mayúsculas a propósito: el lector de capturas registra
+ * «Gemini» y el router «gemini». Son la misma cuenta y la misma clave, y que
+ * una mayúscula decidiera si se reconocen o no es justo el error que este
+ * catálogo existe para impedir.
+ */
+export const fichaDe = (id: string): FichaProveedor | undefined => {
+  const buscado = id.toLowerCase()
+  return CATALOGO.find(
+    (f) =>
+      f.id.toLowerCase() === buscado || (f.alias ?? []).some((a) => a.toLowerCase() === buscado),
+  )
+}
 
 export const conCapacidad = (c: Capacidad): FichaProveedor[] =>
   CATALOGO.filter((f) => f.capacidades.includes(c))

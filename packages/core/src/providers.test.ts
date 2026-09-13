@@ -3,8 +3,13 @@ import { CAPACIDAD_ES, CATALOGO, HUECOS, estadoDe, fichaDe } from './providers'
 import type { Capacidad } from './providers'
 
 describe('catálogo de proveedores', () => {
-  it('ningún identificador ni alias se repite', () => {
-    const todos = CATALOGO.flatMap((f) => [f.id, ...(f.alias ?? [])])
+  /**
+   * Sin mirar la caja: tener «gemini» y «Gemini» como dos entradas distintas es
+   * exactamente lo que hacía que la pantalla de Configuración enseñase el mismo
+   * proveedor cuatro veces.
+   */
+  it('ningún identificador ni alias se repite, ni cambiando la mayúscula', () => {
+    const todos = CATALOGO.flatMap((f) => [f.id, ...(f.alias ?? [])]).map((n) => n.toLowerCase())
     expect([...new Set(todos)]).toHaveLength(todos.length)
   })
 
@@ -44,9 +49,19 @@ describe('catálogo de proveedores', () => {
   })
 
   it('se encuentra una ficha por su alias, no solo por su identificador', () => {
-    expect(fichaDe('Gemini')?.id).toBe('gemini')
     expect(fichaDe('cloudflare-flux')?.id).toBe('cloudflare')
+    expect(fichaDe('google-ai-studio')?.id).toBe('gemini')
     expect(fichaDe('no-existe')).toBeUndefined()
+  })
+
+  /** Los nombres que cada capa escribe a su manera. */
+  it('da igual la mayúscula: Gemini y gemini son el mismo proveedor', () => {
+    expect(fichaDe('Gemini')?.id).toBe('gemini')
+    expect(fichaDe('Mistral')?.id).toBe('mistral')
+    expect(fichaDe('OpenRouter')?.id).toBe('openrouter-free')
+    expect(fichaDe('Cloudflare')?.id).toBe('cloudflare')
+    expect(fichaDe('DeepSeek')?.id).toBe('deepseek')
+    expect(fichaDe('FFmpeg')?.id).toBe('ffmpeg')
   })
 })
 

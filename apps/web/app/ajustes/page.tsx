@@ -1,4 +1,5 @@
 import { Cabecera } from '../ui/piezas'
+import { cupos, trabajosListos } from '../../lib/agrupar'
 import { estadoSistema } from '../../lib/sistema'
 import { systemStatus } from '../../lib/queries'
 
@@ -65,22 +66,32 @@ export default async function AjustesSistema() {
           <p className="empty">Nada conectado todavía.</p>
         ) : (
           <div className="lista">
-            {activos.map((p) => (
-              <div className="fila" key={`${p.nombre}-${p.para}`}>
-                <div className="cuerpo">
-                  <b>{p.nombre}</b>
-                  <p>{p.para}</p>
-                </div>
-                <span className={`tag ${p.gratis ? 'ok' : 'warn'}`}>
-                  {p.gratis ? 'gratis' : 'de pago'}
-                </span>
-                {p.limiteDiario !== null && (
-                  <span className="cuando">
-                    {p.usadoHoy}/{p.limiteDiario} hoy
+            {activos.map((p) => {
+              const topes = cupos(p)
+              const parados = p.trabajos.filter((t) => !t.disponible)
+              return (
+                <div className="fila" key={p.id}>
+                  <div className="cuerpo">
+                    <b>{p.nombre}</b>
+                    <p>
+                      {trabajosListos(p).join(' · ')}
+                      {parados
+                        .map((t) => ` · ahora no: ${t.que}${t.motivo ? ` (${t.motivo})` : ''}`)
+                        .join('')}
+                    </p>
+                  </div>
+                  <span className={`tag ${p.gratis ? 'ok' : 'warn'}`}>
+                    {p.gratis ? 'gratis' : 'de pago'}
                   </span>
-                )}
-              </div>
-            ))}
+                  {topes.map((c) => (
+                    <span className="cuando" key={c.clave}>
+                      {c.usadoHoy}/{c.limiteDiario} hoy
+                      {topes.length > 1 ? ` · ${c.trabajos.join(', ')}` : ''}
+                    </span>
+                  ))}
+                </div>
+              )
+            })}
           </div>
         )}
       </section>
@@ -94,11 +105,11 @@ export default async function AjustesSistema() {
           </p>
           <div className="lista">
             {faltan.map((p) => (
-              <div className="fila" key={`${p.nombre}-${p.para}`}>
+              <div className="fila" key={p.id}>
                 <div className="cuerpo">
                   <b>{p.nombre}</b>
                   <p>
-                    {p.para}
+                    {p.trabajos.map((t) => t.que).join(' · ')}
                     {p.comoActivar ? ` · ${p.comoActivar}` : p.motivo ? ` · ${p.motivo}` : ''}
                   </p>
                 </div>
