@@ -102,7 +102,7 @@ export const MODULOS_PROYECTO: Modulo[] = [
   {
     slug: 'calendario',
     nombre: 'Calendario',
-    descripcion: 'Qué sale y cuándo',
+    descripcion: 'El plan de los próximos treinta días, con el porqué de cada hueco',
     icono: 'calendario',
     estado: 'parcial',
     pendiente:

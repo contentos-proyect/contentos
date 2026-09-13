@@ -3,24 +3,27 @@ import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { publicacionesProyecto } from '../../../../lib/queries'
-import { cancelarPublicacionAction, programarAction } from '../../../acciones'
+import { planProyecto, publicacionesProyecto, type HuecoPlan } from '../../../../lib/queries'
+import { cancelarPublicacionAction, planificarAction, programarAction } from '../../../acciones'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * La agenda de salidas.
+ * El calendario: el plan de los próximos treinta días, y la cola de salidas.
+ *
+ * Las dos cosas en la misma pantalla a propósito, y en este orden. El plan
+ * responde «¿qué toca y por qué?» y la cola responde «¿qué sale hoy?». Separarlas
+ * dejaría al plan sin sitio donde verse, que es la única forma de que un plan se
+ * pueda discutir: aquí cada hueco enseña SU porqué, no el del plan entero.
  *
  * Es una agenda por días, no una parrilla de mes con arrastre. La decisión es
  * deliberada: el arrastre exige JavaScript de cliente y bastante código, y lo
- * que hace falta responder aquí —«¿qué sale, cuándo, y puedo cambiarlo?»— se
- * responde igual de bien con una lista por días y un campo de fecha. Cuando
- * haya suficiente volumen para que una lista se quede corta, la parrilla se
- * añade encima de estos mismos datos.
+ * que hace falta responder aquí se responde igual de bien con una lista por días
+ * y un campo de fecha. Cuando haya volumen para que una lista se quede corta, la
+ * parrilla se añade encima de estos mismos datos.
  *
- * Lo que YA está programado y lo que está esperando fecha se enseñan juntos,
- * porque el error que importa evitar es que algo se quede sin fecha sin que
- * nadie se dé cuenta.
+ * Lo que YA está programado y lo que espera fecha se enseñan juntos, porque el
+ * error que importa evitar es que algo se quede sin fecha sin que nadie lo vea.
  */
 
 function claveDia(iso: string | null): string {
@@ -46,12 +49,94 @@ function paraInput(iso: string | null): string {
   return local.toISOString().slice(0, 16)
 }
 
+/** Una fecha de calendario, sin tocar zonas horarias: `slot_on` es un día, no un instante. */
+function diaLargo(fecha: string): string {
+  return new Date(`${fecha}T12:00:00`).toLocaleDateString('es-ES', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
+}
+
+function rango(desde: string, hasta: string): string {
+  const f = (s: string) =>
+    new Date(`${s}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+  return `${f(desde)} – ${f(hasta)}`
+}
+
 const MOVIBLE = new Set(['planned', 'approved', 'awaiting_approval'])
+
+const FORMATO: Record<string, string> = {
+  short: 'vertical',
+  long: 'largo',
+  carousel: 'carrusel',
+  post: 'post',
+}
+
+/** Cada estado de un hueco, dicho de forma que se entienda qué falta. */
+const ESTADO_HUECO: Record<string, { texto: string; clase: string }> = {
+  planned: { texto: 'por preparar', clase: '' },
+  ideated: { texto: 'idea lista', clase: '' },
+  scripted: { texto: 'guion escrito', clase: 'ok' },
+  scheduled: { texto: 'programado', clase: 'ok' },
+  published: { texto: 'publicado', clase: 'ok' },
+  skipped: { texto: 'saltado', clase: 'warn' },
+  failed: { texto: 'falló', clase: 'err' },
+}
+
+const HECHO = new Set(['published', 'skipped'])
+
+function Hueco({ h, slug }: { h: HuecoPlan; slug: string }) {
+  const estado = ESTADO_HUECO[h.status] ?? { texto: h.status, clase: '' }
+  return (
+    <div className="card" style={{ marginBottom: 10 }}>
+      <div className="between" style={{ marginBottom: 8, gap: 8 }}>
+        <span className="tag">{h.platform}</span>
+        <span className="tag">{FORMATO[h.format] ?? h.format}</span>
+        <b style={{ flex: 1, minWidth: 0 }}>{h.theme}</b>
+        {h.hour !== null && <span className="mono">{String(h.hour).padStart(2, '0')}:00</span>}
+        <span className={`tag ${estado.clase}`}>{estado.texto}</span>
+      </div>
+      {/* El porqué es el motivo de que esta tabla exista. Va completo, no
+          recortado: un porqué a medias no se puede discutir. */}
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+        {h.porque}
+      </p>
+      {h.note && (
+        <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+          {h.note}
+        </p>
+      )}
+      {(h.moved_from || h.evidence.length > 0 || h.script_id || h.idea_id) && (
+        <div
+          className="muted"
+          style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8, fontSize: 12.5 }}
+        >
+          {h.moved_from && <span>movido del {diaLargo(h.moved_from)}</span>}
+          {h.evidence.length > 0 && (
+            <span>
+              {h.evidence.length} {h.evidence.length === 1 ? 'hallazgo detrás' : 'hallazgos detrás'}
+            </span>
+          )}
+          {h.script_id && (
+            <Link href={`/projects/${slug}/contenido/guion/${h.script_id}`}>Ver el guion →</Link>
+          )}
+          {!h.script_id && h.idea_id && (
+            <Link href={`/projects/${slug}/contenido/idea/${h.idea_id}`}>Ver la idea →</Link>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default async function Calendario({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
-  const { publicaciones, canales } = await publicacionesProyecto(proyecto.id)
+  const [{ publicaciones, canales }, { plan, huecos, versiones, hallazgos }] = await Promise.all([
+    publicacionesProyecto(proyecto.id),
+    planProyecto(proyecto.id),
+  ])
 
   const pendientes = publicaciones.filter((p) => MOVIBLE.has(p.state))
   const salidas = publicaciones.filter((p) => !MOVIBLE.has(p.state))
@@ -66,91 +151,209 @@ export default async function Calendario({ params }: ParamsProyecto) {
     a === 'sin-fecha' ? -1 : b === 'sin-fecha' ? 1 : a.localeCompare(b),
   )
 
+  const hoy = new Date().toISOString().slice(0, 10)
+  // Un hueco «pasado» es el que ya se resolvió o el que se quedó atrás. Los
+  // fallidos de días pasados también caen aquí, pero con su etiqueta roja: un
+  // fallo de hace dos semanas no debe empujar hacia abajo lo que toca hoy.
+  const pasados = huecos.filter((h) => HECHO.has(h.status) || h.slot_on < hoy)
+  const idsPasados = new Set(pasados.map((h) => h.id))
+  const porVenir = huecos.filter((h) => !idsPasados.has(h.id))
+  const huecosPorDia = new Map<string, HuecoPlan[]>()
+  for (const h of porVenir) {
+    huecosPorDia.set(h.slot_on, [...(huecosPorDia.get(h.slot_on) ?? []), h])
+  }
+
+  const cadencia = plan?.cadence?.piecesPerWeek
+  const senales = plan?.adapted_because?.learnings ?? []
+
+  const lanzar = (texto: string) => (
+    <form action={planificarAction}>
+      <input type="hidden" name="projectId" value={proyecto.id} />
+      <input type="hidden" name="slug" value={slug} />
+      <BotonEnviar className="ghost">{texto}</BotonEnviar>
+    </form>
+  )
+
   return (
     <main>
       <Cabecera
         titulo="Calendario"
         migas={proyecto.name}
-        lede="Qué va a salir y cuándo. Lo que no tenga fecha sale en cuanto se apruebe."
+        lede="El plan de los próximos días y lo que ya está en cola para salir."
+        acciones={plan ? lanzar('Adelantar lo siguiente') : null}
       />
 
       {canales === 0 && (
         <div className="aviso warn">
           <b>No hay ninguna cuenta conectada.</b>
           <p>
-            Se puede programar igualmente, pero nada saldrá hasta que haya dónde publicar.{' '}
-            <Link href={`/projects/${slug}/conexiones`}>Ver conexiones →</Link>
+            Se puede planificar y programar igualmente, pero nada saldrá hasta que haya dónde
+            publicar. <Link href={`/projects/${slug}/conexiones`}>Ver conexiones →</Link>
           </p>
         </div>
       )}
 
-      {pendientes.length === 0 ? (
+      {!plan ? (
         <div className="bloqueado">
           <div className="icono">
             <Icon name="calendario" size={30} />
           </div>
-          <h2>Nada en cola</h2>
+          <h2>Todavía no hay plan</h2>
           <p>
-            Cuando prepares el envío de un guion aparecerá aquí y podrás ponerle fecha antes de que
-            salga.
+            Un plan reparte los próximos treinta días entre tus canales, le pone un tema a cada
+            hueco y escribe <b>por qué</b> ese tema, ese canal y ese día. Después el sistema lo va
+            adelantando solo, hueco a hueco.
           </p>
+          {hallazgos === 0 ? (
+            <p>
+              No hay nada investigado todavía, así que los temas saldrían de lo que declaraste del
+              proyecto y sin ningún hallazgo detrás. Se puede trazar igualmente, pero el plan será
+              mejor después de la primera investigación.{' '}
+              <Link href={`/projects/${slug}/investigacion`}>Ir a investigación →</Link>
+            </p>
+          ) : (
+            <p className="muted">
+              Hay {hallazgos} {hallazgos === 1 ? 'hallazgo' : 'hallazgos'} de los que tirar.
+            </p>
+          )}
+          <div style={{ marginTop: 20 }}>{lanzar('Trazar treinta días')}</div>
         </div>
       ) : (
-        dias.map((dia) => (
-          <section className="seccion" key={dia}>
-            <h2 style={{ textTransform: 'capitalize' }}>
-              {tituloDia(dia)}
-              {dia === 'sin-fecha' && (
-                <span className="tag warn" style={{ marginLeft: 8 }}>
-                  sale en cuanto se apruebe
-                </span>
-              )}
-            </h2>
-            {porDia.get(dia)!.map((p) => (
-              <div className="card" key={p.id} style={{ marginBottom: 10 }}>
-                <div className="between" style={{ marginBottom: 8 }}>
-                  <span className="tag">{p.platform}</span>
-                  <b style={{ flex: 1, minWidth: 0 }}>{p.title}</b>
-                  <span className={`tag ${p.state === 'awaiting_approval' ? 'warn' : ''}`}>
-                    {p.state === 'awaiting_approval' ? 'espera permiso' : p.state}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <form
-                    action={programarAction}
-                    style={{ display: 'flex', gap: 8, alignItems: 'center' }}
-                  >
-                    <input type="hidden" name="projectId" value={proyecto.id} />
-                    <input type="hidden" name="slug" value={slug} />
-                    <input type="hidden" name="publicationId" value={p.id} />
-                    <input
-                      type="datetime-local"
-                      name="cuando"
-                      defaultValue={paraInput(p.scheduled_for)}
-                      style={{
-                        font: 'inherit',
-                        fontSize: 13,
-                        padding: '6px 8px',
-                        borderRadius: 7,
-                        border: '1px solid var(--border)',
-                        background: 'var(--surface)',
-                        color: 'var(--text)',
-                      }}
-                    />
-                    <BotonEnviar className="ghost">Programar</BotonEnviar>
-                  </form>
-                  <form action={cancelarPublicacionAction}>
-                    <input type="hidden" name="projectId" value={proyecto.id} />
-                    <input type="hidden" name="slug" value={slug} />
-                    <input type="hidden" name="publicationId" value={p.id} />
-                    <BotonEnviar className="ghost peligro">Cancelar</BotonEnviar>
-                  </form>
-                </div>
+        <section className="seccion">
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div className="between" style={{ marginBottom: 8, gap: 8 }}>
+              <b style={{ flex: 1, minWidth: 0, fontSize: 15 }}>{plan.objective}</b>
+              <span className="tag">{rango(plan.starts_on, plan.ends_on)}</span>
+              <span className={`tag ${versiones > 1 ? 'ok' : ''}`}>versión {plan.version}</span>
+            </div>
+            {plan.rationale && (
+              <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+                {plan.rationale}
+              </p>
+            )}
+            <p className="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>
+              {huecos.length} {huecos.length === 1 ? 'hueco' : 'huecos'}
+              {cadencia ? ` · ${cadencia} por semana` : ''} · trazado {hace(plan.created_at)}
+            </p>
+            {/* Por qué el plan cambió. Sin esto, una versión 2 sería un plan
+                distinto sin explicación, que es justo lo que no queremos. */}
+            {senales.length > 0 && (
+              <div className="aviso" style={{ marginTop: 12 }}>
+                <b>
+                  Esta versión la pidieron los números, no yo
+                  {versiones > 1 ? ` (${versiones} versiones en total)` : ''}
+                </b>
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                  {senales.map((l, i) => (
+                    <li key={`${l.kind ?? 'senal'}-${i}`} style={{ fontSize: 13 }}>
+                      {l.statement ?? l.kind}
+                    </li>
+                  ))}
+                </ul>
+                <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+                  <Link href={`/projects/${slug}/aprendizaje`}>Ver la evidencia →</Link>
+                </p>
               </div>
-            ))}
-          </section>
-        ))
+            )}
+          </div>
+
+          {porVenir.length === 0 ? (
+            <p className="empty">
+              No queda ningún hueco por delante: el plan llegó al final de su rango. Traza uno nuevo
+              cuando quieras seguir.
+            </p>
+          ) : (
+            [...huecosPorDia.entries()].map(([dia, lista]) => (
+              <div key={dia} style={{ marginBottom: 18 }}>
+                <h3 style={{ textTransform: 'capitalize', fontSize: 14, margin: '0 0 8px' }}>
+                  {dia === hoy ? 'Hoy' : diaLargo(dia)}
+                </h3>
+                {lista.map((h) => (
+                  <Hueco h={h} slug={slug} key={h.id} />
+                ))}
+              </div>
+            ))
+          )}
+
+          {pasados.length > 0 && (
+            <details style={{ marginTop: 8 }}>
+              <summary className="muted" style={{ cursor: 'pointer', fontSize: 13.5 }}>
+                {pasados.length} {pasados.length === 1 ? 'hueco ya pasado' : 'huecos ya pasados'}
+              </summary>
+              <div style={{ marginTop: 10 }}>
+                {pasados.map((h) => (
+                  <Hueco h={h} slug={slug} key={h.id} />
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
       )}
+
+      <section className="seccion">
+        <h2>En cola para salir</h2>
+        {pendientes.length === 0 ? (
+          <p className="empty">
+            Nada en cola. Cuando un hueco del plan llegue a envío aparecerá aquí y podrás cambiarle
+            la fecha antes de que salga.
+          </p>
+        ) : (
+          dias.map((dia) => (
+            <div key={dia} style={{ marginBottom: 18 }}>
+              <h3 style={{ textTransform: 'capitalize', fontSize: 14, margin: '0 0 8px' }}>
+                {tituloDia(dia)}
+                {dia === 'sin-fecha' && (
+                  <span className="tag warn" style={{ marginLeft: 8 }}>
+                    sale en cuanto se apruebe
+                  </span>
+                )}
+              </h3>
+              {porDia.get(dia)!.map((p) => (
+                <div className="card" key={p.id} style={{ marginBottom: 10 }}>
+                  <div className="between" style={{ marginBottom: 8 }}>
+                    <span className="tag">{p.platform}</span>
+                    <b style={{ flex: 1, minWidth: 0 }}>{p.title}</b>
+                    <span className={`tag ${p.state === 'awaiting_approval' ? 'warn' : ''}`}>
+                      {p.state === 'awaiting_approval' ? 'espera permiso' : p.state}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <form
+                      action={programarAction}
+                      style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+                    >
+                      <input type="hidden" name="projectId" value={proyecto.id} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="publicationId" value={p.id} />
+                      <input
+                        type="datetime-local"
+                        name="cuando"
+                        defaultValue={paraInput(p.scheduled_for)}
+                        style={{
+                          font: 'inherit',
+                          fontSize: 13,
+                          padding: '6px 8px',
+                          borderRadius: 7,
+                          border: '1px solid var(--border)',
+                          background: 'var(--surface)',
+                          color: 'var(--text)',
+                        }}
+                      />
+                      <BotonEnviar className="ghost">Programar</BotonEnviar>
+                    </form>
+                    <form action={cancelarPublicacionAction}>
+                      <input type="hidden" name="projectId" value={proyecto.id} />
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="publicationId" value={p.id} />
+                      <BotonEnviar className="ghost peligro">Cancelar</BotonEnviar>
+                    </form>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))
+        )}
+      </section>
 
       {salidas.length > 0 && (
         <section className="seccion">

@@ -492,6 +492,95 @@ export async function publicacionesProyecto(projectId: ProjectId): Promise<Publi
   })
 }
 
+export interface HuecoPlan {
+  id: string
+  slot_on: string
+  hour: number | null
+  platform: string
+  format: string
+  theme: string
+  porque: string
+  topics: string[]
+  evidence: string[]
+  idea_id: string | null
+  script_id: string | null
+  publication_id: string | null
+  status: string
+  moved_from: string | null
+  note: string | null
+}
+
+export interface PlanProyecto {
+  plan: {
+    id: string
+    starts_on: string
+    ends_on: string
+    objective: string
+    rationale: string | null
+    cadence: { piecesPerWeek?: number; platforms?: string[] }
+    version: number
+    supersedes: string | null
+    adapted_because: { learnings?: { kind?: string; statement?: string }[] }
+    created_at: string
+  } | null
+  huecos: HuecoPlan[]
+  /** Versiones que ha tenido el plan vigente, contando la actual. */
+  versiones: number
+  /** Hallazgos disponibles. Sin ellos el plan se reparte sin nada detrás. */
+  hallazgos: number
+}
+
+/**
+ * El plan vigente y sus huecos.
+ *
+ * Las fechas salen como texto (`::text`) a propósito: son fechas de calendario,
+ * no instantes. Si se dejaran viajar como `date`, el cliente las convertiría a
+ * su zona y el hueco del martes aparecería el lunes por la noche para cualquiera
+ * al oeste de Londres — el error clásico de tratar un día como una hora.
+ */
+export async function planProyecto(projectId: ProjectId): Promise<PlanProyecto> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const planes = await sql.query<NonNullable<PlanProyecto['plan']>>(
+      `select id, starts_on::text as starts_on, ends_on::text as ends_on, objective,
+              rationale, cadence, version, supersedes, adapted_because, created_at
+         from content_plans
+        where status = 'active'
+        order by created_at desc limit 1`,
+    )
+    const plan = planes[0] ?? null
+
+    const hallazgos = await sql.one<{ n: string }>(
+      `select count(*)::text as n from knowledge_items`,
+    )
+    if (!plan) return { plan: null, huecos: [], versiones: 0, hallazgos: Number(hallazgos.n) }
+
+    const huecos = await sql.query<HuecoPlan>(
+      `select id, slot_on::text as slot_on, hour, platform, format, theme, porque,
+              topics, evidence, idea_id, script_id, publication_id, status,
+              moved_from::text as moved_from, note
+         from content_plan_slots
+        where plan_id = $1
+        order by slot_on, hour nulls last, created_at`,
+      [plan.id],
+    )
+
+    // La cadena de versiones se recorre hacia atrás por `supersedes`. Contar
+    // planes del proyecto no serviría: un plan cancelado de otra campaña sumaría.
+    const linea = await sql.one<{ n: string }>(
+      `with recursive linea as (
+         select id, supersedes from content_plans where id = $1
+         union all
+         select p.id, p.supersedes from content_plans p join linea l on p.id = l.supersedes
+       )
+       select count(*)::text as n from linea`,
+      [plan.id],
+    )
+
+    return { plan, huecos, versiones: Number(linea.n), hallazgos: Number(hallazgos.n) }
+  })
+}
+
 export interface CanalRow {
   id: string
   platform: string

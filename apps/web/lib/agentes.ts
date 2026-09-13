@@ -3,6 +3,7 @@ import {
   MAINTENANCE_WORKFLOW,
   LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
@@ -60,7 +61,7 @@ export const AGENTES: Agente[] = [
   {
     clave: 'redactor',
     nombre: 'Redactor',
-    hace: 'Propone ideas apoyadas en lo investigado, escribe el guion y los textos de cada plataforma.',
+    hace: 'Propone ideas apoyadas en lo investigado, escribe el guion y los textos de cada plataforma. Con el Estratega encendido escribe dentro de su ciclo: este horario es solo para ideas fuera del plan.',
     icono: 'crear',
     cadencia: 'programable',
     workflowKey: CONTENT_WORKFLOW.key,
@@ -115,11 +116,14 @@ export const AGENTES: Agente[] = [
   {
     clave: 'estrategia',
     nombre: 'Estrategia',
-    hace: 'Decidir de qué hablar y cuándo, con un calendario que se ajusta solo.',
+    hace: 'Traza el plan de los próximos treinta días con su objetivo, adelanta el hueco que toca y escribe su pieza. Cada hueco lleva escrito por qué está ahí.',
     icono: 'calendario',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta: 'Depende de tener métricas reales para saber qué funciona en este proyecto.',
+    cadencia: 'programable',
+    workflowKey: PLAN_WORKFLOW.key,
+    scheduleKey: 'plan',
+    // Dos veces al día: trece huecos en treinta días significa que la mayoría de
+    // las vueltas no tienen nada que hacer, y las que no tienen nada no gastan.
+    sugerido: 12 * 3600,
   },
   {
     clave: 'imagen',

@@ -9,6 +9,7 @@ import {
   RESEARCH_WORKFLOW,
   LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
 } from '@contentos/agents'
@@ -82,9 +83,23 @@ export async function encargateAction(formData: FormData): Promise<void> {
       jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
       priority: 5,
     })
-    // El ciclo de contenido va MÁS ESPACIADO que la investigación a propósito:
-    // proponer ideas cada diez minutos sobre los mismos hallazgos gasta cuota
-    // de modelo para repetirse. Seis horas da tiempo a que haya material nuevo.
+    // El ciclo del PLAN es quien dirige la generación en modo autónomo: traza
+    // los treinta días, saca el hueco que toca, escribe su guion y sus textos, y
+    // lo deja atado al calendario con su porqué. Dos veces al día basta: en
+    // treinta días hay trece huecos, así que la mayoría de vueltas no tendrán
+    // nada que hacer y saldrán gratis.
+    await upsertSchedule(database, {
+      projectId,
+      key: 'plan',
+      workflowKey: PLAN_WORKFLOW.key,
+      intervalSeconds: 12 * 3600,
+      jitterSeconds: 600,
+      priority: 6,
+    })
+    // Y el redactor suelto se apaga, porque escribiría UNA PIEZA MÁS por vuelta
+    // sobre los mismos hallazgos: el mismo gasto de modelo para algo que no
+    // cuelga de ningún hueco ni tiene fecha. Se queda encendible a mano desde
+    // Agentes, para quien quiera ideas fuera del plan.
     await upsertSchedule(database, {
       projectId,
       key: 'contenido',
@@ -92,6 +107,18 @@ export async function encargateAction(formData: FormData): Promise<void> {
       intervalSeconds: 6 * 3600,
       jitterSeconds: 600,
       priority: 6,
+      enabled: false,
+    })
+    // Medir y aprender cierra el circuito: el analista es también quien adapta
+    // el plan cuando lo medido contradice lo que el plan suponía. Sin esto, el
+    // plan de los próximos treinta días sería el mismo que el de hace un mes.
+    await upsertSchedule(database, {
+      projectId,
+      key: 'aprendizaje',
+      workflowKey: LEARNING_WORKFLOW.key,
+      intervalSeconds: 24 * 3600,
+      jitterSeconds: 1800,
+      priority: 7,
     })
   }
 
@@ -102,7 +129,7 @@ export async function encargateAction(formData: FormData): Promise<void> {
       [
         projectId,
         hayFuentes
-          ? 'Modo autónomo activado: investigación y contenido en marcha'
+          ? 'Modo autónomo activado: investigación, plan de treinta días y análisis en marcha'
           : 'Modo autónomo activado, pero faltan fuentes que consultar',
         JSON.stringify({ hayFuentes, intervalo }),
       ],
@@ -132,6 +159,7 @@ export async function agenteAction(formData: FormData): Promise<void> {
     [VIDEO_DIGEST_WORKFLOW.key]: VIDEO_DIGEST_WORKFLOW.key,
     [MAINTENANCE_WORKFLOW.key]: MAINTENANCE_WORKFLOW.key,
     [LEARNING_WORKFLOW.key]: LEARNING_WORKFLOW.key,
+    [PLAN_WORKFLOW.key]: PLAN_WORKFLOW.key,
   }
   // Lista blanca: el formulario no puede pedir que se programe cualquier cosa.
   if (!key || !WORKFLOWS[workflowKey]) return
@@ -281,6 +309,18 @@ async function lanzarCiclo(
 
 export async function crearContenidoAction(formData: FormData): Promise<void> {
   await lanzarCiclo(formData, CONTENT_WORKFLOW, 'contenido')
+}
+
+/**
+ * Traza el plan de treinta días y adelanta el hueco que toca.
+ *
+ * Es el mismo botón antes y después de haber plan, y no por pereza: `plan.draft`
+ * es idempotente —si ya hay uno vigente no lo toca ni gasta modelo— así que
+ * pulsarlo con plan hecho significa «sigue con lo siguiente» sin que haya que
+ * ofrecer dos botones que el usuario tendría que saber distinguir.
+ */
+export async function planificarAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, PLAN_WORKFLOW, 'plan')
 }
 
 export async function crearVideoAction(formData: FormData): Promise<void> {
