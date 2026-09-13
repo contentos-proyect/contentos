@@ -4,7 +4,7 @@ import type { IconName } from '../../lib/modules'
  * Iconos como trazos SVG, no como dependencia.
  *
  * Una librería de iconos son cientos de kilobytes y una actualización que
- * romper; aquí hacen falta diecisiete. El trazo es uniforme —1,6 de grosor,
+ * romper; aquí hacen falta dieciocho. El trazo es uniforme —1,6 de grosor,
  * extremos redondeados— para que el conjunto se lea como una familia y no como
  * un recorte de sitios distintos.
  */
@@ -31,6 +31,9 @@ const TRAZOS: Record<IconName, string> = {
   enchufe: 'M9 3v6M15 3v6M6 9h12v3a6 6 0 0 1-12 0zM12 18v3',
   mas: 'M12 5v14M5 12h14',
   rayo: 'M13 2 4 14h7l-1 8 9-12h-7z',
+  // GINO: un bocadillo con dos ojos. Los ojos son trazos de longitud cero
+  // (`h.01`) y los dibuja el remate redondo del trazo, como en `agente`.
+  gino: 'M5 4h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9.5 9.5h.01M14.5 9.5h.01',
 }
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

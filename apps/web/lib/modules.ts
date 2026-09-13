@@ -51,9 +51,22 @@ export type IconName =
   | 'enchufe'
   | 'mas'
   | 'rayo'
+  | 'gino'
 
 /** Secciones de un proyecto concreto. El orden es el del flujo de trabajo. */
 export const MODULOS_PROYECTO: Modulo[] = [
+  {
+    // Primero porque es la puerta de entrada: lo que hay debajo también se puede
+    // pedir hablando. Las demás pantallas siguen existiendo porque enseñan el
+    // detalle entero, y una conversación no sustituye una tabla.
+    slug: 'gino',
+    nombre: 'GINO',
+    descripcion: 'Pregúntale o mándale algo, en una frase',
+    icono: 'gino',
+    estado: 'parcial',
+    pendiente:
+      'Entiende una lista cerrada de cosas —resumen, publicaciones, costes, generar imagen, investigar, planificar, pausar— y lo que no entiende lo dice. Traducir cualquier frase al catálogo con un modelo llegará cuando haya clave configurada.',
+  },
   {
     slug: '',
     nombre: 'Resumen',

@@ -1,0 +1,308 @@
+import { describe, expect, it } from 'vitest'
+import {
+  CONFIANZA_MINIMA,
+  CONFIANZA_MINIMA_ACCION,
+  entender,
+  esAccion,
+  extraerPrompt,
+  leerVentana,
+  MENU,
+  normalizarFrase,
+  suficiente,
+  type Habilidad,
+} from './intencion'
+
+/**
+ * Entender a Alberto.
+ *
+ * Estas pruebas son el contrato de GINO: cada frase que debería entender está
+ * aquí escrita como él la escribiría —sin tildes, sin signos, en minúsculas o
+ * no—, y las tres que puso como ejemplo cuando pidió la mascota están literales.
+ *
+ * Hay dos grupos que importan más que el resto:
+ *
+ * - **Preguntar no dispara trabajo.** «qué imágenes tengo» no puede acabar
+ *   generando una imagen. Ese error gasta cuota de un proveedor con bolsa diaria
+ *   y mete basura en la biblioteca, así que se comprueba por separado.
+ * - **Una orden sin objeto no se inventa.** «genera una imagen» a secas no es
+ *   una orden completa: falta qué dibujar, y GINO tiene que preguntarlo en vez
+ *   de rellenarlo.
+ */
+
+/** Atajo: qué habilidad sale de esta frase. */
+const h = (texto: string): Habilidad => entender(texto).habilidad
+
+/** Lo que GINO haría de verdad: la habilidad solo si hay confianza para ella. */
+function resuelve(texto: string): Habilidad | 'pregunta' {
+  const i = entender(texto)
+  return suficiente(i) ? i.habilidad : 'pregunta'
+}
+
+describe('normalizarFrase', () => {
+  it('quita tildes, signos y mayúsculas', () => {
+    expect(normalizarFrase('¿Qué se ha PUBLICADO hoy?')).toBe('que se ha publicado hoy')
+  })
+
+  it('colapsa los espacios', () => {
+    expect(normalizarFrase('  dame   un    resumen  ')).toBe('dame un resumen')
+  })
+
+  /** Nadie escribe las tildes siempre. Fallar en eso es un examen de ortografía. */
+  it('iguala la frase con tildes y sin ellas', () => {
+    expect(normalizarFrase('qué día es')).toBe(normalizarFrase('que dia es'))
+  })
+})
+
+describe('las frases que pidió Alberto', () => {
+  it('«dame un resumen de las ultimas publicaciones» habla de publicaciones', () => {
+    // Y no de `resumen`: el resumen la contestaría de refilón, pero preguntó por
+    // las publicaciones.
+    expect(resuelve('dame un resumen de las ultimas publicaciones')).toBe('publicado')
+  })
+
+  it('«que publicaciones o en que cuenta se a publicado en la ultima hora»', () => {
+    const i = entender('que publicaciones o en que cuenta se a publicado en la ultima hora')
+    expect(i.habilidad).toBe('publicado')
+    expect(i.ventana).toEqual({ horas: 1, etiqueta: 'en la última hora' })
+    expect(suficiente(i)).toBe(true)
+  })
+
+  it('«genera una imagen de un plato de pasta recien servido»', () => {
+    const i = entender('genera una imagen de un plato de pasta recien servido')
+    expect(i.habilidad).toBe('imagen')
+    expect(i.argumento).toBe('un plato de pasta recien servido')
+    expect(suficiente(i)).toBe(true)
+  })
+})
+
+describe('leer', () => {
+  const casos: [string, Habilidad][] = [
+    ['dame un resumen', 'resumen'],
+    ['que ha pasado hoy', 'resumen'],
+    ['ponme al dia', 'resumen'],
+    ['que has publicado', 'publicado'],
+    ['en que cuenta se ha publicado', 'publicado'],
+    ['que toca hoy', 'que_toca'],
+    ['que viene despues', 'que_toca'],
+    ['que has encontrado', 'investigacion'],
+    ['que dicen las fuentes', 'investigacion'],
+    ['que ideas hay', 'contenido'],
+    ['que guiones hay', 'contenido'],
+    ['como han funcionado las publicaciones', 'analitica'],
+    ['cuantas visitas tenemos', 'analitica'],
+    ['que has aprendido', 'aprendizajes'],
+    ['que falta', 'pendiente'],
+    ['que tengo que aprobar', 'pendiente'],
+    ['cuanto se ha gastado', 'costes'],
+    ['cuanta cuota queda', 'costes'],
+    ['como esta el sistema', 'estado'],
+    ['hay algun error', 'estado'],
+    ['que imagenes tengo', 'biblioteca'],
+    ['que hay en la biblioteca', 'biblioteca'],
+  ]
+
+  for (const [frase, esperada] of casos) {
+    it(`«${frase}» → ${esperada}`, () => {
+      expect(resuelve(frase)).toBe(esperada)
+    })
+  }
+})
+
+describe('hacer', () => {
+  const casos: [string, Habilidad][] = [
+    ['genera una imagen de un gato', 'imagen'],
+    ['hazme una imagen de la fachada', 'imagen'],
+    ['dibuja un gato naranja', 'imagen'],
+    ['quiero una imagen de unas gafas de sol', 'imagen'],
+    ['investiga', 'investigar'],
+    ['busca informacion nueva', 'investigar'],
+    ['dame ideas', 'escribir'],
+    ['escribe un guion', 'escribir'],
+    ['haz el plan del mes', 'planificar'],
+    ['gestiona el contenido de este proyecto', 'planificar'],
+    ['pausa el proyecto', 'pausar'],
+    ['pausa', 'pausar'],
+    ['reanuda', 'reanudar'],
+    ['sigue trabajando', 'reanudar'],
+  ]
+
+  for (const [frase, esperada] of casos) {
+    it(`«${frase}» → ${esperada}`, () => {
+      expect(resuelve(frase)).toBe(esperada)
+    })
+  }
+
+  /**
+   * Una orden de dos palabras es una orden. Antes de darle un empujón a los
+   * verbos iniciales, «dibuja un gato» sacaba 0,33 de confianza y GINO
+   * respondía preguntando qué quería — con la frase delante.
+   */
+  it('una orden corta tiene confianza de sobra para ejecutarse', () => {
+    expect(entender('dibuja un gato').confianza).toBeGreaterThanOrEqual(
+      CONFIANZA_MINIMA_ACCION,
+    )
+  })
+})
+
+describe('preguntar no dispara trabajo', () => {
+  /**
+   * El error más caro de esta capa. «qué imágenes tengo» lleva la palabra
+   * «imagen» dentro; si eso generase una imagen, preguntar por la biblioteca
+   * gastaría la bolsa diaria del proveedor.
+   */
+  const preguntas = [
+    'que imagenes tengo',
+    'que imagenes hay',
+    'cuantas imagenes hay en la biblioteca',
+    'que ideas hay',
+    'que has escrito',
+    'que plan hay',
+  ]
+
+  for (const frase of preguntas) {
+    it(`«${frase}» no acaba en una acción`, () => {
+      const salida = resuelve(frase)
+      expect(salida === 'pregunta' || !esAccion(salida as Habilidad)).toBe(true)
+    })
+  }
+
+  it('una pregunta sobre imágenes va a la biblioteca, no al generador', () => {
+    expect(resuelve('que imagenes tengo')).toBe('biblioteca')
+  })
+})
+
+describe('una orden sin objeto se pregunta, no se rellena', () => {
+  it('«genera una imagen» a secas no se ejecuta', () => {
+    const i = entender('genera una imagen')
+    expect(i.habilidad).toBe('imagen')
+    expect(i.argumento).toBeNull()
+    expect(suficiente(i)).toBe(false)
+  })
+
+  it('«dibuja» a secas tampoco', () => {
+    expect(suficiente(entender('dibuja'))).toBe(false)
+  })
+
+  /** Dos caracteres no son un prompt; es un dedo resbalado. */
+  it('un objeto demasiado corto no cuenta como objeto', () => {
+    expect(entender('genera una imagen de ab').argumento).toBeNull()
+  })
+})
+
+describe('el prompt sale con sus tildes', () => {
+  /**
+   * Esto va a un modelo de imagen: «un niño en el césped» y «un nino en el
+   * cesped» no dibujan lo mismo. Por eso el recorte se hace sobre el texto
+   * original y no sobre el normalizado.
+   */
+  it('conserva tildes, eñes y mayúsculas', () => {
+    expect(extraerPrompt('Genera una imagen de un niño en el césped')).toBe(
+      'un niño en el césped',
+    )
+  })
+
+  it('corta por el prefijo más largo que encaje', () => {
+    expect(extraerPrompt('hazme una imagen de una pizza')).toBe('una pizza')
+    expect(extraerPrompt('dibujame un plato de arroz')).toBe('plato de arroz')
+  })
+
+  it('se salta los dos puntos y las comas de después', () => {
+    expect(extraerPrompt('genera una imagen: dos tazas de cafe')).toBe('dos tazas de cafe')
+  })
+
+  it('encuentra el prefijo aunque no esté al principio', () => {
+    expect(extraerPrompt('oye, puedes generarme una imagen de un perro')).toBe('un perro')
+  })
+
+  it('sin prefijo no hay prompt', () => {
+    expect(extraerPrompt('que imagenes tengo')).toBeNull()
+  })
+})
+
+describe('ventanas de tiempo', () => {
+  const casos: [string, number | null][] = [
+    ['en la ultima hora', 1],
+    ['ahora mismo', 1],
+    ['hoy', 24],
+    ['ayer', 48],
+    ['esta semana', 24 * 7],
+    ['este mes', 24 * 30],
+    ['en las ultimas 3 horas', 3],
+    ['en los ultimos 7 dias', 24 * 7],
+    ['en las ultimas 2 semanas', 24 * 14],
+    ['en total', null],
+  ]
+
+  for (const [frase, horas] of casos) {
+    it(`«${frase}» → ${horas === null ? 'sin límite' : `${horas} h`}`, () => {
+      expect(leerVentana(normalizarFrase(frase)).horas).toBe(horas)
+    })
+  }
+
+  it('sin pista de tiempo, un día', () => {
+    expect(leerVentana(normalizarFrase('que se ha publicado')).horas).toBe(24)
+  })
+
+  /**
+   * «última hora» no lleva número, así que tiene que ganar a cualquier regla
+   * numérica que pueda aparecer en la misma frase.
+   */
+  it('«la ultima hora» gana a un numero suelto de la frase', () => {
+    expect(leerVentana(normalizarFrase('que se publico en la ultima hora en las 3 cuentas')).horas).toBe(
+      1,
+    )
+  })
+
+  /** La etiqueta se lee tal cual en la respuesta de GINO: tiene que concordar. */
+  it('la etiqueta concuerda en género y número', () => {
+    expect(leerVentana(normalizarFrase('en las ultimas 3 horas')).etiqueta).toBe(
+      'en las últimas 3 horas',
+    )
+    expect(leerVentana(normalizarFrase('en los ultimos 5 dias')).etiqueta).toBe('en los últimos 5 días')
+    expect(leerVentana(normalizarFrase('en el ultimo 1 dia')).etiqueta).toBe('en el último día')
+    expect(leerVentana(normalizarFrase('de las ultimas 2 semanas')).etiqueta).toBe(
+      'en las últimas 2 semanas',
+    )
+  })
+
+  it('un numero absurdo se recorta en vez de pedir un año de historial', () => {
+    expect(leerVentana(normalizarFrase('en los ultimos 99999 dias')).horas).toBe(365 * 24)
+  })
+})
+
+describe('cuando no entiende', () => {
+  it('no inventa una acción', () => {
+    const i = entender('asdfgh qwerty')
+    expect(i.confianza).toBe(0)
+    expect(suficiente(i)).toBe(false)
+    expect(i.porque).toContain('no reconocí')
+  })
+
+  it('una frase ambigua se queda por debajo del umbral', () => {
+    // «que toca» y «que falta» señalan dos habilidades distintas con la misma
+    // fuerza: eso es una duda de verdad, no un desempate al azar.
+    expect(resuelve('que toca y que falta')).toBe('pregunta')
+  })
+
+  it('el umbral de actuar es más alto que el de responder', () => {
+    expect(CONFIANZA_MINIMA_ACCION).toBeGreaterThan(CONFIANZA_MINIMA)
+  })
+})
+
+describe('el menú', () => {
+  it('cubre todas las habilidades, sin repetir', () => {
+    const enMenu = MENU.map((f) => f.habilidad)
+    expect(new Set(enMenu).size).toBe(enMenu.length)
+    // Cada ejemplo del menú tiene que resolver a su propia habilidad: si un
+    // ejemplo no se entiende, la pantalla estaría ofreciendo algo que no sirve.
+    for (const ficha of MENU) {
+      expect(h(ficha.ejemplo)).toBe(ficha.habilidad)
+    }
+  })
+
+  it('los ejemplos del menú son ejecutables tal cual', () => {
+    for (const ficha of MENU) {
+      expect(suficiente(entender(ficha.ejemplo))).toBe(true)
+    }
+  })
+})

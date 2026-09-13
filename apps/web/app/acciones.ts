@@ -1,9 +1,11 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asProjectId } from '@contentos/core'
+import { asProjectId, type ProjectId } from '@contentos/core'
 import {
   createRun,
+  enEspera,
+  estaEnPausa,
   pausarProyecto,
   pausarTodo,
   reanudarProyecto,
@@ -13,6 +15,8 @@ import {
 } from '@contentos/engine'
 import {
   CONTENT_WORKFLOW,
+  entender,
+  esAccion,
   IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -20,10 +24,21 @@ import {
   MEDIA_UNDERSTAND_WORKFLOW,
   PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
+  suficiente,
   VIDEO_DIGEST_WORKFLOW,
+  type Habilidad,
+  type Intencion,
 } from '@contentos/agents'
 import { db, engineDeps, latido } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
+import {
+  aTurno,
+  describirAccion,
+  noEntiendo,
+  responderLectura,
+  type Respuesta,
+} from '../lib/gino'
+import { findProjectBySlug } from '../lib/queries'
 
 /**
  * Las acciones del producto.
@@ -732,4 +747,136 @@ export async function quitarCarpetaAction(formData: FormData): Promise<void> {
     sql.query(`delete from drive_folders where id = $1`, [id]),
   )
   revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+// ---------------------------------------------------------------------------
+// GINO
+// ---------------------------------------------------------------------------
+
+/**
+ * El turno de GINO: una frase entra, y sale una respuesta o un trabajo encolado.
+ *
+ * Es el ÚNICO sitio donde GINO ejecuta algo, y está aquí a propósito: una acción
+ * de servidor es lo único que puede escribir, así que el resto de su código
+ * —entender la frase, redactar la respuesta— no puede tener efectos ni por
+ * descuido.
+ *
+ * Tres límites que no se cruzan, por orden de importancia:
+ *
+ * 1 · **GINO no publica.** No existe esa habilidad en su catálogo. Puede
+ *     investigar, escribir, dibujar y planificar, que son gestos reversibles;
+ *     sacar algo a internet sigue pasando por donde pasaba (ADR-0013), y una
+ *     frase mal entendida no puede convertirse en un post.
+ * 2 · **Ejecuta por el camino normal.** Encola el mismo workflow que el botón de
+ *     la pantalla, con el mismo motor, las mismas cuotas y el mismo registro. No
+ *     hay una vía rápida para GINO: si el proyecto está en pausa, su trabajo
+ *     espera en la cola como cualquier otro.
+ * 3 · **Con poca confianza, pregunta.** El umbral para actuar es más alto que el
+ *     de responder, porque equivocarse al actuar cuesta cuota y ensucia el
+ *     proyecto, y equivocarse al responder cuesta una frase.
+ */
+export async function ginoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const texto = String(formData.get('pregunta') ?? '').trim()
+  if (!texto) return
+
+  const proyecto = await findProjectBySlug(slug)
+  if (!proyecto || proyecto.id !== projectId) throw new Error('proyecto no encontrado')
+
+  const intencion = entender(texto)
+  const database = await db()
+  let respuesta: Respuesta
+
+  if (!suficiente(intencion)) {
+    respuesta = noEntiendo(intencion, texto)
+  } else if (esAccion(intencion.habilidad)) {
+    respuesta = {
+      intencion,
+      titular: describirAccion(intencion),
+      lineas: await ejecutarGino(projectId, intencion),
+      enlace: { href: `/projects/${slug}`, texto: 'Ver el proyecto' },
+    }
+  } else {
+    respuesta = await responderLectura(proyecto, intencion)
+  }
+
+  await database.withProject(projectId, (sql) =>
+    sql.query(
+      `insert into events (project_id, kind, severity, actor, subject_type, summary, data)
+       values ($1, 'gino.turno', $2, 'user:alberto', 'gino', $3, $4)`,
+      [
+        projectId,
+        suficiente(intencion) ? 'info' : 'warn',
+        texto.slice(0, 300),
+        JSON.stringify(aTurno(texto, respuesta)),
+      ],
+    ),
+  )
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Lo que GINO hace de verdad cuando se le encarga algo.
+ *
+ * Devuelve las líneas que acompañan a la respuesta, y en ellas dice lo que el
+ * sistema ya sabe que va a pasar: si el proyecto está en pausa, que el trabajo se
+ * queda esperando. Prometer «ya voy» cuando el motor está parado sería la forma
+ * más rápida de que GINO pierda la confianza que tiene que tener.
+ */
+async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise<string[]> {
+  const database = await db()
+
+  if (intencion.habilidad === 'pausar') {
+    await pausarProyecto(database, projectId, { motivo: 'lo pidió Alberto por GINO' })
+    const esperando = await enEspera(database, projectId)
+    return [
+      esperando > 0
+        ? `${esperando} trabajos se quedan esperando. Nada se pierde: cuando reanudes siguen.`
+        : 'No había nada a medias.',
+    ]
+  }
+
+  if (intencion.habilidad === 'reanudar') {
+    await reanudarProyecto(database, projectId)
+    await tick(await engineDeps(), latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+    return ['Le he dado un empujón ahora mismo, sin esperar al reloj.']
+  }
+
+  const spec = ESPECIFICACIONES[intencion.habilidad]
+  if (!spec) return ['No sé hacer eso todavía.']
+
+  // El prompt de la imagen viaja como parámetro del paso, igual que desde el
+  // formulario de la biblioteca: un camino, no dos.
+  const esImagen = intencion.habilidad === 'imagen'
+  await createRun(database, {
+    projectId,
+    spec: esImagen
+      ? {
+          ...IMAGE_WORKFLOW,
+          steps: IMAGE_WORKFLOW.steps.map((paso) =>
+            paso.key === 'image' ? { ...paso, with: { prompt: intencion.argumento, n: 1 } } : paso,
+          ),
+        }
+      : // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (spec as any),
+    trigger: { type: 'manual', detail: { origin: 'gino' } },
+    idempotencyKey: `gino:${intencion.habilidad}:${Date.now()}`,
+  })
+
+  await tick(await engineDeps(), latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+
+  const pausado = await estaEnPausa(database, projectId)
+  return pausado
+    ? ['Ojo: el proyecto está en pausa, así que se queda encolado hasta que lo reanudes.']
+    : ['Te aviso en la línea de tiempo del proyecto cuando termine.']
+}
+
+/** Qué ciclo lanza cada encargo. Los que no están aquí no son ciclos. */
+const ESPECIFICACIONES: Partial<Record<Habilidad, { key: string; version: number }>> = {
+  imagen: IMAGE_WORKFLOW,
+  investigar: RESEARCH_WORKFLOW,
+  escribir: CONTENT_WORKFLOW,
+  planificar: PLAN_WORKFLOW,
 }

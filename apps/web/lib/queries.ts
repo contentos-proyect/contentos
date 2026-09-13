@@ -932,6 +932,119 @@ export async function aprendizajesProyecto(projectId: ProjectId): Promise<Aprend
   )
 }
 
+export interface GastoProyecto {
+  /** `null` = todo el historial. */
+  desde: Date | null
+  totalCents: number
+  llamadas: number
+  /** Llamadas que no costaron nada. El número que hay que mirar primero. */
+  gratis: number
+  porCategoria: { category: string; cents: number; llamadas: number; gratis: number }[]
+  /** Gasto del mes en curso y tope configurado, que es con lo que se compara. */
+  mesCents: number
+  limiteCents: number
+}
+
+/**
+ * Qué se ha gastado, y cuánto de eso fue gratis.
+ *
+ * Separar las llamadas gratuitas de las de pago no es un adorno: el proyecto se
+ * diseñó para funcionar en capas gratuitas (ADR-0014), así que «120 llamadas, 0
+ * céntimos» es la respuesta buena y «3 llamadas, 40 céntimos» la que hay que
+ * mirar. Un total a secas no distingue una de otra.
+ *
+ * La ventana es opcional porque la pregunta se hace de las dos formas: «cuánto
+ * llevo gastado hoy» y «cuánto llevo gastado». `null` es todo el historial.
+ */
+export async function gastoProyecto(
+  projectId: ProjectId,
+  hours: number | null = 24,
+): Promise<GastoProyecto> {
+  const database = await db()
+  const desde = hours === null ? null : new Date(Date.now() - hours * 3600_000)
+  return database.withProject(projectId, async (sql) => {
+    const filas = await sql.query<{
+      category: string
+      cents: string
+      llamadas: string
+      gratis: string
+    }>(
+      `select category,
+              sum(cost_cents)::text as cents,
+              count(*)::text as llamadas,
+              count(*) filter (where free)::text as gratis
+         from cost_ledger
+        where $1::timestamptz is null or at > $1
+        group by category
+        order by sum(cost_cents) desc, count(*) desc`,
+      [desde],
+    )
+    const mes = await sql.one<{ cents: string; limite: string }>(
+      `select coalesce(sum(c.cost_cents), 0)::text as cents,
+              coalesce((select b.limit_cents from budgets b), 0)::text as limite
+         from cost_ledger c
+        where c.at > date_trunc('month', now())`,
+    )
+    const porCategoria = filas.map((f) => ({
+      category: f.category,
+      cents: Number(f.cents),
+      llamadas: Number(f.llamadas),
+      gratis: Number(f.gratis),
+    }))
+    return {
+      desde,
+      totalCents: porCategoria.reduce((a, c) => a + c.cents, 0),
+      llamadas: porCategoria.reduce((a, c) => a + c.llamadas, 0),
+      gratis: porCategoria.reduce((a, c) => a + c.gratis, 0),
+      porCategoria,
+      mesCents: Number(mes.cents),
+      limiteCents: Number(mes.limite),
+    }
+  })
+}
+
+/**
+ * La conversación con GINO.
+ *
+ * Vive en `events`, no en una tabla propia, y eso no es pereza: cada turno **es**
+ * un hecho del proyecto igual que una publicación o un fallo. Guardándolo ahí
+ * aparece en la línea de tiempo junto a lo que provocó, hereda el aislamiento por
+ * proyecto y el borrado en cascada, y no hubo que añadir una migración —`kind` es
+ * texto libre—. La contrapartida, que GINO comparta tabla con el resto del
+ * registro, es justo lo que se quería: lo que le pides queda auditado.
+ */
+export interface TurnoConversacion {
+  id: string
+  at: string
+  severity: string
+  pregunta: string
+  data: Record<string, unknown>
+}
+
+export async function conversacionGino(
+  projectId: ProjectId,
+  limite = 16,
+): Promise<TurnoConversacion[]> {
+  const database = await db()
+  const filas = await database.withProject(projectId, (sql) =>
+    sql.query<{ id: string; at: string; severity: string; summary: string; data: unknown }>(
+      `select id, at, severity, summary, data
+         from events
+        where kind = 'gino.turno'
+        order by at desc limit $1`,
+      [limite],
+    ),
+  )
+  // Del más antiguo al más nuevo: se lee como una conversación, no como un log.
+  return filas.reverse().map((f) => ({
+    id: f.id,
+    at: f.at,
+    severity: f.severity,
+    pregunta: f.summary,
+    data: (f.data ?? {}) as Record<string, unknown>,
+  }))
+}
+
 export interface CarpetaDrive {
   id: string
   folder_id: string
