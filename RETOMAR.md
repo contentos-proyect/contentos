@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 755 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 816 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -69,22 +69,22 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 
 ## Dónde se quedó
 
-| Fase                   | Estado                                                    |
-| ---------------------- | --------------------------------------------------------- |
-| 0 · Cimientos          | completa                                                  |
-| 1 · Fundación          | completa                                                  |
-| 2 · Investigación      | completa · **Drive: arquitectura lista, falta autorizar** |
-| 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB          |
-| 4 · Motor de vídeo     | completa: Remotion + FFmpeg                               |
-| 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles      |
-| 6 · Publicación        | motor completo · faltan las cuentas reales                |
-| 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar |
-| 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario        |
-| 9 · Imagen             | completa de punta a punta · **necesita clave Cloudflare** |
-| 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta  |
-| **Producto (web)**     | **14 pantallas conectadas al motor**                      |
+| Fase                   | Estado                                                      |
+| ---------------------- | ----------------------------------------------------------- |
+| 0 · Cimientos          | completa                                                    |
+| 1 · Fundación          | completa                                                    |
+| 2 · Investigación      | completa · **Drive: arquitectura lista, falta autorizar**   |
+| 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB            |
+| 4 · Motor de vídeo     | completa: Remotion + FFmpeg                                 |
+| 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles        |
+| 6 · Publicación        | motor completo · faltan las cuentas reales                  |
+| 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar   |
+| 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario          |
+| 9 · Imagen             | genera y adapta a los cuatro lienzos · **clave Cloudflare** |
+| 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta    |
+| **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**755 pruebas en verde** en 43 ficheros (`npm test`). Lint, formato, tipos y
+**816 pruebas en verde** en 46 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -127,6 +127,15 @@ vacío, que sirve de testigo del aislamiento.
    motor aprendió a leer del almacén: un activo sin ruta se vuelca a disco la
    primera vez que FFmpeg lo necesita, con el hash por nombre, así que la
    segunda vez sale gratis.
+5. **Una imagen ya se adapta al lienzo de cada sitio.** Los generadores devuelven
+   cuadrado y una historia son 1080×1920: publicar el cuadrado tal cual era dejar
+   que recortase la plataforma, por el centro y sin avisar. Ahora lo decide el
+   sistema, y es gratis —FFmpeg y aritmética, ni una clave—. El ajuste se elige
+   solo: recorta cuando se pierde poco, difumina los lados cuando se perdería
+   media imagen. Cada versión queda apuntada con de quién viene y en qué formato
+   (migración `0017`), así que pedirla dos veces no vuelve a codificar nada. En la
+   biblioteca, cada imagen lleva su desplegable —Historia, Muro, Cuadrado,
+   Miniatura— con un «ya está» en las que existen.
 
 ## Lo siguiente, en orden
 
@@ -145,8 +154,10 @@ vacío, que sirve de testigo del aislamiento.
 4. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
    el agente que barra la carpeta y arranque el trabajo al ver algo nuevo. Es lo
    que resuelve el vídeo largo: lo que no cabe en 8 MB entra por ahí.
-5. **Editar y componer imágenes** (recortar a 9:16, texto encima, collage). La
-   generación ya está; esto es FFmpeg y plantillas, sin coste nuevo.
+5. **Texto encima de una imagen y collages.** Recortar al lienzo ya está hecho;
+   falta componer. El texto debe ir por el camino que ya usa el vídeo —subtítulos
+   ASS— y no por `drawtext`, que en este repositorio ya se descartó tras
+   estrellarse contra la realidad.
 6. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
    modelo gratuito la mapee a una de las diecisiete habilidades —nunca a una
    acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
