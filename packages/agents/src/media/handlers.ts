@@ -19,7 +19,19 @@ import {
 // Las medidas canónicas de cada formato ya viven en el motor de vídeo, y son
 // las mismas: un 9:16 son 1080×1920 lo pinte Remotion o lo recorte FFmpeg.
 // Copiarlas aquí sería tener dos tablas que algún día dirán cosas distintas.
-import { ASPECTS, ASPECT_SIZES, type Aspect } from '@contentos/video'
+import {
+  ASPECTS,
+  ASPECT_SIZES,
+  type Aspect,
+  cardEdl,
+  collageEdl,
+  collageGrid,
+  MAXIMO_VINETAS,
+  type Posicion,
+  type StillRequest,
+  type StillResult,
+  type Theme,
+} from '@contentos/video'
 
 /**
  * Pipeline de comprensión de vídeo.
@@ -42,6 +54,19 @@ export interface MediaDeps {
   /** Directorio de trabajo para audio extraído y fotogramas. */
   workDir: string
   quota: QuotaStore
+  /**
+   * Motor de imagen fija, para los rótulos y los collages.
+   *
+   * Se puede inyectar, y si no se inyecta se construye con FFmpeg. Existe la
+   * costura para poder probar el paso sin binario: comprobar que la tarjeta se
+   * guarda con la variante correcta no debería exigir un codificador.
+   */
+  still?: MotorDeImagen
+}
+
+/** Lo único que el rótulo necesita de un motor: escribir un fotograma. */
+export interface MotorDeImagen {
+  renderStill(req: StillRequest): Promise<StillResult>
 }
 
 async function sha256(path: string): Promise<Buffer> {
@@ -1271,6 +1296,335 @@ export function createMediaImageFormat(deps: MediaDeps): StepHandler {
       formatos: hechas,
       nuevas,
       motivo: null,
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 7 · Rótulos: el texto encima de la imagen, y los collages
+// ---------------------------------------------------------------------------
+
+const POSICIONES = ['top', 'center', 'bottom'] as const
+
+function posicionPedida(valor: JsonValue | undefined): Posicion | undefined {
+  const v = String(valor ?? '')
+  return (POSICIONES as readonly string[]).includes(v) ? (v as Posicion) : undefined
+}
+
+/** Texto de un parámetro, recortado y con techo: un titular no es un artículo. */
+function textoPedido(valor: JsonValue | undefined, tope: number): string | undefined {
+  const v = String(valor ?? '').trim()
+  return v ? v.slice(0, tope) : undefined
+}
+
+/**
+ * Sobre qué imágenes se compone.
+ *
+ * Una lista y no un id, porque la diferencia entre una tarjeta y un collage es
+ * exactamente esa: una foto ocupa el lienzo entero, varias se reparten la
+ * rejilla. Si no se dice ninguna se hereda la del paso anterior, y si tampoco
+ * hay, el rótulo sale sobre el color de la marca —que es una pieza publicable,
+ * no un error.
+ */
+function fondosPedidos(
+  params: JsonObject,
+  outputs: Readonly<Record<string, JsonValue>>,
+  input: JsonObject,
+): string[] {
+  const crudos = params['imageIds'] ?? params['assetIds'] ?? input['imageIds'] ?? input['assetIds']
+  const lista = Array.isArray(crudos)
+    ? crudos.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : []
+  if (lista.length > 0) return [...new Set(lista)].slice(0, MAXIMO_VINETAS)
+  const uno = leerAssetId(params, outputs, input)
+  return uno ? [uno] : []
+}
+
+/** El slug del EDL sale del titular: minúsculas, dígitos y guiones o no pasa. */
+function slugDeRotulo(titulo: string): string {
+  return nombreDesde(titulo).replace(/\.jpg$/, '')
+}
+
+/** `Las vacas...` → `las-vacas-9x16.jpg`. */
+function nombreDeRotulo(titulo: string, aspect: Aspect): string {
+  return `${slugDeRotulo(titulo)}-${aspect.replace(':', 'x')}.jpg`
+}
+
+interface Foto extends Fuente {
+  id: string
+}
+
+/**
+ * Deja la foto ya encajada en la caja donde va a ir.
+ *
+ * Es el paso que impide que el rótulo se salte `planLienzo`. La capa de imagen
+ * del EDL se dibuja con `cover`, o sea recortando por el centro y sin preguntar
+ * —justo lo que este repositorio decidió no hacer—. Encajando antes, lo que
+ * llega al compositor ya tiene la forma de su hueco y `cover` no recorta nada:
+ * si perder la mitad de la foto era demasiado, los lados salen difuminados,
+ * igual que en cualquier otra derivada.
+ */
+async function encajarEn(
+  ctx: StepContext,
+  deps: MediaDeps,
+  foto: Foto,
+  caja: { width: number; height: number },
+  ajuste: Ajuste | 'auto',
+  color: string | undefined,
+): Promise<string> {
+  const ruta = await rutaLocal(ctx, deps, foto)
+  const medidas =
+    foto.width && foto.height
+      ? { width: foto.width, height: foto.height }
+      : medirImagen(await readFile(ruta))
+  if (!medidas) {
+    throw new ContentOsError(
+      `No se pueden leer las medidas de "${foto.filename ?? foto.id}": sin ellas no hay nada que encuadrar.`,
+      { class: 'terminal' },
+    )
+  }
+
+  const plan = planLienzo(medidas, caja, ajuste, color ? { color } : {})
+  if (plan.identico) return ruta
+
+  const salida = join(deps.workDir, `encaje-${foto.id}-${caja.width}x${caja.height}.jpg`)
+  await deps.stack.probe.adaptarImagen(ruta, salida, plan, { signal: ctx.signal })
+  return salida
+}
+
+/**
+ * Texto encima de una imagen, y varias imágenes en un lienzo.
+ *
+ * Es la pieza que faltaba entre generar una imagen y publicarla: casi nada se
+ * publica desnudo —lleva un titular, una fuente, la cuenta— y hasta ahora eso
+ * había que ponerlo a mano en otra herramienta.
+ *
+ * Cuatro decisiones, y las cuatro son «no construyas una segunda cosa»:
+ *
+ * 1 · **Una tarjeta es un EDL de un fotograma.** No hay un segundo compositor
+ *     ni un segundo dialecto de maquetación: el mismo documento que describe un
+ *     vídeo, congelado. Por eso la portada de un vídeo y la tarjeta que lo
+ *     acompaña se parecen sin que nadie tenga que sincronizar dos plantillas.
+ *
+ * 2 · **El texto va por ASS**, el mismo camino que los subtítulos. `drawtext`
+ *     ya se descartó en este repositorio después de estrellarse con el escapado
+ *     de comillas y rutas de Windows; no hay motivo para repetirlo.
+ *
+ * 3 · **El fondo pasa antes por `planLienzo`.** Ver `encajarEn`: lo contrario
+ *     sería recortar por el centro, que es la decisión que el sistema existe
+ *     para no dejar en manos de nadie.
+ *
+ * 4 · **No se comprueba si ya estaba.** Render y encaje son FFmpeg puro: mismos
+ *     ingredientes, mismos bytes, y el almacén los reconoce por su hash. Un
+ *     pre-chequeo por `(origen, variante)` sería peor que no tenerlo, porque
+ *     devolvería la tarjeta de ayer cuando lo que cambió es el titular.
+ *
+ * Cuesta cero euros: ni clave, ni cuota, ni una llamada a nadie.
+ */
+export function createMediaImageCard(deps: MediaDeps): StepHandler {
+  return async (ctx) => {
+    const titulo = textoPedido(
+      ctx.params['titulo'] ?? ctx.params['headline'] ?? ctx.input['titulo'],
+      240,
+    )
+    if (!titulo) {
+      throw new ContentOsError(
+        'media.image_card sin titulo: un rótulo sin texto es la foto que ya estaba.',
+        { class: 'terminal' },
+      )
+    }
+
+    const motor = deps.still
+    if (!motor) {
+      throw new ContentOsError(
+        'media.image_card se registró sin motor de imagen: no hay con qué escribir el fotograma.',
+        { class: 'terminal' },
+      )
+    }
+
+    const fotos: Foto[] = []
+    for (const id of fondosPedidos(ctx.params, ctx.outputs, ctx.input)) {
+      const fila = await ctx.db.run((sql) =>
+        sql.maybeOne<Fuente>(
+          `select path, storage_key, filename, kind, width, height from assets where id = $1`,
+          [id],
+        ),
+      )
+      if (!fila) {
+        throw new ContentOsError(`No existe el activo ${id}`, { class: 'terminal' })
+      }
+      if (fila.kind !== 'image') {
+        throw new ContentOsError(
+          `El activo ${id} es ${fila.kind}, no una imagen: un rótulo se compone sobre fotos.`,
+          { class: 'terminal' },
+        )
+      }
+      fotos.push({ ...fila, id })
+    }
+
+    // La sonda solo hace falta para encajar los fondos. Una tarjeta de solo
+    // texto no la necesita, y exigirla sería fallar por algo que no se usa.
+    if (fotos.length > 0) {
+      const disponible = await deps.stack.probe.isAvailable()
+      if (!disponible.ok) {
+        throw new ContentOsError(disponible.reason ?? 'FFmpeg no disponible', {
+          class: 'needs_auth',
+          provider: 'ffmpeg',
+        })
+      }
+    }
+
+    const subtitulo = textoPedido(ctx.params['subtitulo'] ?? ctx.params['subtitle'], 500)
+    const pie = textoPedido(ctx.params['pie'] ?? ctx.params['footer'], 120)
+    const posicion = posicionPedida(ctx.params['posicion'] ?? ctx.params['position'])
+    const velo = typeof ctx.params['velo'] === 'number' ? ctx.params['velo'] : undefined
+    const ajuste = ajustePedido(ctx.params['ajuste'])
+    const color = await colorDeMarca(ctx)
+    // El color de la marca entra como acento —la barrita y el pie—, no como
+    // fondo: un rótulo sobre foto casi nunca enseña el fondo, y cuando lo
+    // enseña conviene que siga siendo oscuro para que el blanco se lea.
+    const tema: Theme = color ? { primary: color } : {}
+    const formatos = formatosPedidos(ctx.params['formats'] ?? ctx.input['formats'])
+    const slug = slugDeRotulo(titulo)
+
+    const hechos: {
+      formato: Aspect
+      assetId: string
+      nueva: boolean
+      bytes: number
+      width: number
+      height: number
+    }[] = []
+
+    for (const formato of formatos) {
+      const lienzo = ASPECT_SIZES[formato]
+      // Una sola foto ocupa el lienzo entero; varias, su viñeta. Es la misma
+      // rejilla que después dibuja el collage, así que cada foto se encaja
+      // exactamente en la forma del hueco donde va a caer.
+      const rejilla = fotos.length > 1 ? collageGrid(fotos.length, formato) : []
+      const rutas: string[] = []
+      for (const [i, foto] of fotos.entries()) {
+        const vineta = rejilla[i]
+        const caja = vineta
+          ? {
+              width: Math.max(2, Math.round(vineta.width * lienzo.width)),
+              height: Math.max(2, Math.round(vineta.height * lienzo.height)),
+            }
+          : lienzo
+        rutas.push(await encajarEn(ctx, deps, foto, caja, ajuste, color))
+      }
+
+      const comun = {
+        slug,
+        aspect: formato,
+        headline: titulo,
+        subtitle: subtitulo,
+        footer: pie,
+        position: posicion,
+        theme: tema,
+        ...(velo !== undefined ? { scrim: velo } : {}),
+      }
+      const edl =
+        rutas.length > 1
+          ? collageEdl({ ...comun, images: rutas })
+          : cardEdl({ ...comun, ...(rutas[0] ? { image: rutas[0] } : {}) })
+
+      const salida = join(deps.workDir, `rotulo-${ctx.scope.runId}-${formato.replace(':', 'x')}.jpg`)
+      const pintado = await motor.renderStill({
+        edl,
+        aspect: formato,
+        outputPath: salida,
+        workDir: deps.workDir,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      })
+      const bytes = new Uint8Array(await readFile(salida))
+
+      const guardado = await ctx.db.run(async (sql) => {
+        const objeto = await guardarObjeto(sql, ctx.scope.projectId, {
+          body: bytes,
+          mimeType: 'image/jpeg',
+          carpeta: 'imagenes',
+          origin: 'generated',
+        })
+        // La variante lleva el formato dentro (`rotulo:9:16`) y no un `rotulo`
+        // a secas: el mismo fondo puede dar cuatro rótulos, uno por lienzo, y
+        // con la variante desnuda chocarían entre ellos.
+        const fila = await sql.one<{ id: string }>(
+          `insert into assets
+             (project_id, kind, origin, storage_key, filename, bytes, checksum,
+              width, height, prompt, generator, source_asset_id, variant, status)
+           values ($1,'image','generated',$2,$3,$4,$5,$6,$7,$8,'ffmpeg-rotulo',$9,$10,'ready')
+           on conflict (project_id, checksum) do update
+              set storage_key = coalesce(assets.storage_key, excluded.storage_key),
+                  source_asset_id = coalesce(assets.source_asset_id, excluded.source_asset_id),
+                  variant = coalesce(assets.variant, excluded.variant)
+           returning id`,
+          [
+            ctx.scope.projectId,
+            objeto.key,
+            nombreDeRotulo(titulo, formato),
+            objeto.bytes,
+            Buffer.from(huellaDe(bytes), 'hex'),
+            pintado.width,
+            pintado.height,
+            titulo.slice(0, 2000),
+            fotos[0]?.id ?? null,
+            `rotulo:${formato}`,
+          ],
+        )
+        return { id: fila.id, nuevo: objeto.nuevo }
+      })
+
+      hechos.push({
+        formato,
+        assetId: guardado.id,
+        nueva: guardado.nuevo,
+        bytes: pintado.bytes,
+        width: pintado.width,
+        height: pintado.height,
+      })
+    }
+
+    const nuevas = hechos.filter((h) => h.nueva).length
+    const primero = hechos[0]
+    await ctx.emit({
+      kind: 'media.image_card_made',
+      severity: 'info',
+      summary:
+        `${fotos.length > 1 ? `Collage de ${fotos.length} fotos` : 'Rótulo'} en ` +
+        `${hechos.map((h) => h.formato).join(', ')}: "${titulo.slice(0, 120)}"` +
+        (nuevas === hechos.length ? '' : ` · ${hechos.length - nuevas} ya estaba(n)`),
+      data: {
+        titulo: titulo.slice(0, 500),
+        fondos: fotos.map((f) => f.id),
+        formatos: hechos.map((h) => h.formato),
+        collage: fotos.length > 1,
+        nuevas,
+      },
+      subjectType: 'asset',
+      ...(primero ? { subjectId: primero.assetId } : {}),
+    })
+
+    if (nuevas > 0) {
+      await ctx.spend({
+        category: 'render',
+        provider: 'ffmpeg-rotulo',
+        units: nuevas,
+        unitType: 'requests',
+        costCents: 0,
+        free: true,
+        meta: { kind: 'rotulo', formatos: hechos.map((h) => h.formato), fondos: fotos.length },
+      })
+    }
+
+    return {
+      assetId: primero?.assetId ?? null,
+      assetIds: hechos.map((h) => h.assetId),
+      formatos: hechos,
+      fondos: fotos.map((f) => f.id),
+      collage: fotos.length > 1,
+      titulo,
+      nuevas,
     }
   }
 }

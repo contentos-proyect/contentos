@@ -26,7 +26,7 @@ export default async function Gino({ params }: ParamsProyecto) {
   const { proyecto } = await cargarProyecto(slug)
   const turnos = await conversacionGino(proyecto.id)
 
-  // Seis, no las dieciocho: una fila de sugerencias que no cabe de un vistazo deja
+  // Seis, no las diecinueve: una fila de sugerencias que no cabe de un vistazo deja
   // de ser una ayuda y se convierte en un menú que hay que leer.
   const sugerencias = MENU.slice(0, 6)
 

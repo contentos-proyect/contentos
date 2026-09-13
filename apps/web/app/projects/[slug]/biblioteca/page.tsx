@@ -4,7 +4,12 @@ import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { bibliotecaProyecto } from '../../../../lib/queries'
 import { tamano, TOPE_BYTES } from '../../../../lib/subida'
-import { adaptarImagenAction, generarImagenAction, ingerirVideoAction } from '../../../acciones'
+import {
+  adaptarImagenAction,
+  generarImagenAction,
+  ingerirVideoAction,
+  rotularImagenAction,
+} from '../../../acciones'
 import { Subir } from './subir'
 
 export const dynamic = 'force-dynamic'
@@ -31,8 +36,33 @@ function soloFormato(variante: string): string {
   return variante.split(':').slice(0, 2).join(':')
 }
 
+const ROTULO = 'rotulo:'
+
+/** Un rótulo es otra cosa que un recorte: la misma foto, pero con texto encima. */
+function esRotulo(variante: string): boolean {
+  return variante.startsWith(ROTULO)
+}
+
+/**
+ * Qué lienzos tiene ya hechos esta imagen.
+ *
+ * Los rótulos quedan fuera a propósito. Son derivadas de la misma imagen —el
+ * fondo es esta— pero no son «la imagen en 9:16»: contarlos inflaría el
+ * recuento de formatos y haría que el desplegable diera por hecho un lienzo que
+ * nadie ha recortado.
+ */
 function formatosHechos(variantes: string | null): Set<string> {
-  return new Set((variantes ?? '').split(',').filter(Boolean).map(soloFormato))
+  return new Set(
+    (variantes ?? '')
+      .split(',')
+      .filter((v) => v.length > 0 && !esRotulo(v))
+      .map(soloFormato),
+  )
+}
+
+/** Lo que se lee en la etiqueta de una derivada. */
+function etiquetaDeVariante(variante: string): string {
+  return esRotulo(variante) ? `rótulo ${variante.slice(ROTULO.length)}` : soloFormato(variante)
 }
 
 /**
@@ -65,6 +95,10 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
   const activos = await bibliotecaProyecto(proyecto.id)
+  // Solo originales, y solo lo que esté en el almacén: rotular una derivada
+  // sería componer sobre un recorte, y lo que vive en el disco de otra máquina
+  // no se puede leer desde aquí. Es la misma condición del botón de adaptar.
+  const rotulables = activos.filter((a) => a.kind === 'image' && !a.variant && a.storage_key)
 
   return (
     <main>
@@ -107,6 +141,64 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         <div className="pie-form">
           <span className="spacer" />
           <BotonEnviar className="principal">Generar imagen</BotonEnviar>
+        </div>
+      </form>
+
+      {/* Rotular va justo después de generar porque es el paso siguiente casi
+          siempre: casi nada se publica desnudo, lleva un titular encima. */}
+      <form action={rotularImagenAction} className="card" style={{ marginBottom: 22 }}>
+        <input type="hidden" name="projectId" value={proyecto.id} />
+        <input type="hidden" name="slug" value={slug} />
+        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Poner un titular encima</h2>
+        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+          El texto se compone por el mismo camino que los subtítulos del vídeo, y la foto se encaja
+          antes al lienzo que toca en vez de recortarse por el centro. Es FFmpeg y aritmética: no
+          gasta cuota ni llama a nadie. Sin foto sale igual, sobre el color de la marca.
+        </p>
+        <div className="campo">
+          <label htmlFor="titulo">Titular</label>
+          <input
+            id="titulo"
+            name="titulo"
+            placeholder="Las vacas dan más leche con música clásica"
+            maxLength={240}
+          />
+        </div>
+        <div className="campo">
+          <label htmlFor="subtitulo">Segunda línea (opcional)</label>
+          <input
+            id="subtitulo"
+            name="subtitulo"
+            placeholder="Un estudio de la Universidad de Leicester, medido durante nueve semanas"
+            maxLength={500}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+          <div className="campo" style={{ minWidth: 240, flex: 1 }}>
+            <label htmlFor="assetId">Sobre qué imagen</label>
+            <select id="assetId" name="assetId" defaultValue={rotulables[0]?.id ?? ''}>
+              <option value="">Sin foto, solo texto</option>
+              {rotulables.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.filename ?? a.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="campo" style={{ maxWidth: 220 }}>
+            <label htmlFor="formato-rotulo">Lienzo</label>
+            <select id="formato-rotulo" name="formato" defaultValue="9:16">
+              {LIENZOS.map((l) => (
+                <option key={l.key} value={l.key}>
+                  {l.etiqueta}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="pie-form">
+          <span className="spacer" />
+          <BotonEnviar className="principal">Componer rótulo</BotonEnviar>
         </div>
       </form>
 
@@ -228,7 +320,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   es ruido: eso no se transcribe nunca. */}
               {a.kind === 'image' ? (
                 <span className={`tag ${a.variant ? 'ok' : a.prompt ? 'ok' : ''}`}>
-                  {a.variant ? soloFormato(a.variant) : a.prompt ? 'generada' : 'imagen'}
+                  {a.variant ? etiquetaDeVariante(a.variant) : a.prompt ? 'generada' : 'imagen'}
                 </span>
               ) : a.kind === 'document' ? (
                 <span className="tag">documento</span>

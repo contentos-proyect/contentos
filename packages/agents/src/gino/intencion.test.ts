@@ -6,7 +6,9 @@ import {
   esAccion,
   extraerLienzos,
   extraerPrompt,
+  extraerTitular,
   leerVentana,
+  lienzosDelRotulo,
   MENU,
   normalizarFrase,
   suficiente,
@@ -122,6 +124,10 @@ describe('hacer', () => {
     ['adapta la ultima imagen a historia', 'adaptar'],
     ['recorta la imagen para tiktok', 'adaptar'],
     ['adaptala a cuadrado', 'adaptar'],
+    ['ponle un titular que diga «Abrimos los domingos»', 'rotular'],
+    ['pon el titular Rebajas de enero', 'rotular'],
+    ['rotula la imagen con el texto «Menu del dia»', 'rotular'],
+    ['hazme un collage con las ultimas fotos y el titular «Verano»', 'rotular'],
     ['haz el plan del mes', 'planificar'],
     ['gestiona el contenido de este proyecto', 'planificar'],
     // «adapta» señala el recorte y «el plan» la planificación: gana la frase
@@ -267,6 +273,74 @@ describe('a qué lienzo', () => {
   /** Falta un dato con valor razonable, no el objeto de la orden: se ejecuta. */
   it('una orden de adaptar sin lienzo se ejecuta igual', () => {
     expect(suficiente(entender('adapta la ultima imagen'))).toBe(true)
+  })
+})
+
+describe('el titular del rótulo', () => {
+  /**
+   * Lo entrecomillado gana a todo porque un titular es texto literal: se pinta
+   * tal cual, con sus tildes y sus mayúsculas. Cortarlo por el verbo funciona,
+   * pero adivina dónde acaba; las comillas lo dicen.
+   */
+  it('lo entrecomillado sale tal cual, con tildes y mayúsculas', () => {
+    expect(extraerTitular('ponle un titular que diga «Abrimos los DOMINGOS ☀»')).toBe(
+      'Abrimos los DOMINGOS ☀',
+    )
+    expect(extraerTitular('rotula la foto con el texto "Menú del día"')).toBe('Menú del día')
+  })
+
+  it('sin comillas se corta por el prefijo', () => {
+    expect(extraerTitular('pon el titular Rebajas de enero')).toBe('Rebajas de enero')
+    expect(extraerTitular('hazme una tarjeta que diga Volvemos el lunes')).toBe(
+      'Volvemos el lunes',
+    )
+  })
+
+  /**
+   * «pon el titular X en historia» acaba diciendo el formato, no el titular. Sin
+   * este recorte, «en historia» se pintaría encima de la foto.
+   */
+  it('el formato del final no entra en el titular', () => {
+    expect(extraerTitular('pon el titular Las vacas dan mas leche en historia')).toBe(
+      'Las vacas dan mas leche',
+    )
+    expect(extraerTitular('pon el titular Rebajas para cuadrado')).toBe('Rebajas')
+  })
+
+  it('sin nada que poner, no hay titular', () => {
+    expect(extraerTitular('hazme una tarjeta')).toBeNull()
+    expect(extraerTitular('que imagenes tengo')).toBeNull()
+  })
+
+  /** Misma regla que en `imagen`: sin objeto no se ejecuta, se pregunta. */
+  it('un rótulo sin texto se pregunta en vez de componerse', () => {
+    const i = entender('hazme una tarjeta')
+    expect(i.habilidad).toBe('rotular')
+    expect(i.argumento).toBeNull()
+    expect(suficiente(i)).toBe(false)
+  })
+
+  it('el titular viaja en el argumento y la orden se ejecuta', () => {
+    const i = entender('ponle un titular que diga «Abrimos los domingos»')
+    expect(i.argumento).toBe('Abrimos los domingos')
+    expect(suficiente(i)).toBe(true)
+  })
+
+  /**
+   * El caso que justifica que el lienzo no se lea de la frase entera: la palabra
+   * «historia» está dentro del texto que va PINTADO, no es el formato pedido.
+   * Sin quitar el titular antes, el rótulo saldría en vertical sin que nadie lo
+   * hubiera pedido — y nadie lo vería hasta ver la imagen.
+   */
+  it('una palabra de formato dentro del titular no cambia el formato', () => {
+    const texto = 'ponle un titular que diga «Historia de una vaca»'
+    expect(extraerLienzos(texto)).toEqual(['9:16'])
+    expect(lienzosDelRotulo(texto, entender(texto).argumento)).toEqual([])
+  })
+
+  it('el formato pedido fuera del titular sí cuenta', () => {
+    const texto = 'ponle un titular que diga «Historia de una vaca» en cuadrado'
+    expect(lienzosDelRotulo(texto, entender(texto).argumento)).toEqual(['1:1'])
   })
 })
 

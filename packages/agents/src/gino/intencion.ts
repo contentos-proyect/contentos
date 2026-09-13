@@ -52,6 +52,8 @@ export type Habilidad =
   | 'imagen'
   /** Llevar una imagen que ya existe al lienzo que pide cada sitio. */
   | 'adaptar'
+  /** Componer un titular —y si hace falta un collage— encima de una imagen. */
+  | 'rotular'
   /** Salir a buscar en las fuentes. */
   | 'investigar'
   /** Proponer ideas y escribir. */
@@ -74,6 +76,7 @@ export type Habilidad =
 const LISTA_ACCIONES = [
   'imagen',
   'adaptar',
+  'rotular',
   'investigar',
   'escribir',
   'planificar',
@@ -495,6 +498,48 @@ const REGLAS: Regla[] = [
     ],
   },
   {
+    habilidad: 'rotular',
+    /**
+     * Tres maneras de pedir lo mismo, y las tres están: el titular («pon un
+     * titular»), el texto encima («pon texto sobre la foto») y el collage
+     * («monta un collage»). Son la misma operación porque salen del mismo paso
+     * —`media.image_card`—, y separarlas en dos habilidades obligaría a Alberto
+     * a saber qué hace por dentro para elegir el verbo.
+     *
+     * «collage» va suelto y «titular» no: el primero no lo escribe nadie para
+     * preguntar nada, mientras que el segundo aparece dentro de «con el
+     * titular…», que ya cuenta como frase larga y gana por sí sola.
+     */
+    frases: [
+      'texto encima de la imagen',
+      'texto encima de la foto',
+      'texto sobre la imagen',
+      'texto sobre la foto',
+      'ponle un titular',
+      'pon un titular',
+      'pon el titular',
+      'ponle un texto',
+      'pon un texto encima',
+      'pon texto encima',
+      'anade un titular',
+      'anadele un titular',
+      'rotula la imagen',
+      'rotula la foto',
+      'hazme una tarjeta',
+      'haz una tarjeta',
+      'quiero una tarjeta',
+      'necesito una tarjeta',
+      'hazme un collage',
+      'haz un collage',
+      'monta un collage',
+      'junta las fotos',
+      'junta las imagenes',
+      'rotulala',
+      'rotula',
+      'collage',
+    ],
+  },
+  {
     habilidad: 'investigar',
     frases: [
       'investiga',
@@ -577,7 +622,7 @@ const PREGUNTA =
  * empiezan así —«quiero una imagen de…»— ya puntúan alto por sí solas.
  */
 const ORDEN_AL_PRINCIPIO =
-  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta|adapta|adaptame|adaptala|recorta|recortame|recortala|ajusta|redimensiona|convierte|pasa)\b/
+  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta|adapta|adaptame|adaptala|recorta|recortame|recortala|ajusta|redimensiona|convierte|pasa|pon|ponle|ponla|anade|anadele|rotula|rotulame|rotulala|monta|junta|titula)\b/
 
 const PREFIJOS_IMAGEN = [
   'generarme una imagen de',
@@ -622,13 +667,13 @@ const PREFIJOS_IMAGEN = [
  * un carácter se come la primera letra del prompt. Comparando palabra a palabra
  * el punto de corte es exacto por construcción.
  */
-export function extraerPrompt(original: string): string | null {
+function restoTrasPrefijo(original: string, prefijos: readonly string[]): string | null {
   const palabras = original.match(/\S+/g) ?? []
   // Cada palabra del original, normalizada por separado. Conservar la
   // correspondencia uno a uno es lo que permite cortar donde toca.
   const normales = palabras.map((p) => normalizarFrase(p))
 
-  for (const prefijo of PREFIJOS_IMAGEN) {
+  for (const prefijo of prefijos) {
     const objetivo = prefijo.split(' ')
     for (let i = 0; i + objetivo.length <= normales.length; i++) {
       if (!objetivo.every((palabra, j) => normales[i + j] === palabra)) continue
@@ -645,6 +690,10 @@ export function extraerPrompt(original: string): string | null {
     }
   }
   return null
+}
+
+export function extraerPrompt(original: string): string | null {
+  return restoTrasPrefijo(original, PREFIJOS_IMAGEN)
 }
 
 // ---------------------------------------------------------------------------
@@ -737,6 +786,89 @@ export function extraerLienzos(texto: string): Aspect[] {
   return [...TODOS_LOS_LIENZOS].filter((a) => pedidos.includes(a))
 }
 
+// ---------------------------------------------------------------------------
+// Titulares
+// ---------------------------------------------------------------------------
+
+/**
+ * Los pares de comillas que puede escribir alguien de verdad.
+ *
+ * Las angulares primero porque son las españolas, y las rectas al final porque
+ * el apóstrofo también las escribe sin querer. El mínimo de tres caracteres es
+ * lo que impide que un «no» entrecomillado se convierta en un titular.
+ */
+const ENTRECOMILLADO: readonly RegExp[] = [
+  /«([^»]{3,240})»/,
+  /“([^”]{3,240})”/,
+  /"([^"]{3,240})"/,
+  /'([^']{3,240})'/,
+]
+
+const PREFIJOS_TITULAR = [
+  'que ponga',
+  'que diga',
+  'con el titular',
+  'con el texto',
+  'con el titulo',
+  'el titular',
+  'el titulo',
+  'diciendo',
+  'titular',
+  'titulo',
+]
+
+/**
+ * Los nombres de lienzo que son una palabra suelta, para poder recortarlos.
+ *
+ * Sale del mismo catálogo que los reconoce, y no de una lista escrita otra vez:
+ * añadir «short» ahí arriba tiene que arreglar esto también.
+ */
+const COLA_DE_LIENZO = new RegExp(
+  `[\\s,]+(?:en|para|a)\\s+(?:${Object.keys(NOMBRES_DE_LIENZO)
+    .filter((n) => /^[a-z]+$/.test(n))
+    .join('|')})\\s*$`,
+  'i',
+)
+
+/**
+ * Qué texto hay que componer encima de la imagen.
+ *
+ * Lo entrecomillado gana a todo, y por eso el ejemplo del menú lleva comillas:
+ * un titular es texto literal —con sus tildes, su caja y sus comas— y las
+ * comillas son la única forma de decir dónde empieza y dónde acaba sin
+ * adivinarlo. Sin ellas se corta por el verbo, como en `extraerPrompt`.
+ *
+ * El lienzo se recorta del final porque es lo que más se escribe: «pon el
+ * titular Las vacas dan más leche en historia» acaba en «en historia», y eso es
+ * el formato, no parte del titular. Va después del recorte por prefijo para que
+ * un titular entrecomillado no lo sufra nunca.
+ */
+export function extraerTitular(original: string): string | null {
+  for (const patron of ENTRECOMILLADO) {
+    const m = patron.exec(original)
+    const texto = m?.[1]?.trim()
+    if (texto && texto.length >= 3) return texto
+  }
+
+  const resto = restoTrasPrefijo(original, PREFIJOS_TITULAR)
+  if (!resto) return null
+  const limpio = resto.replace(COLA_DE_LIENZO, '').trim()
+  return limpio.length >= 3 ? limpio : null
+}
+
+/**
+ * A qué lienzos va un rótulo, sin hacer caso de lo que diga el titular.
+ *
+ * «ponle un titular que diga «Historia de una vaca»» no pide formato de
+ * historia: esa palabra va PINTADA, no es parte del encargo. Quitar el titular
+ * antes de buscar el lienzo es lo único que separa una palabra de la orden de
+ * una palabra del contenido, y sin ello el formato cambiaría en silencio según
+ * lo que se escriba encima de la foto.
+ */
+export function lienzosDelRotulo(texto: string, titular: string | null): Aspect[] {
+  return extraerLienzos(titular ? texto.replace(titular, ' ') : texto)
+}
+
 /**
  * Qué quiere decir esta frase.
  *
@@ -821,6 +953,12 @@ export function entender(texto: string): Intencion {
     // donde sin prompt no hay nada que dibujar—.
     const lienzos = extraerLienzos(texto)
     argumento = lienzos.length > 0 ? lienzos.join(',') : null
+  } else if (mejor.habilidad === 'rotular') {
+    // Misma regla que en `imagen`, y por el mismo motivo: sin texto no hay
+    // rótulo que poner, solo la foto que ya estaba. El lienzo, en cambio, sí se
+    // puede elegir por defecto —lo hace quien ejecuta, y lo dice—.
+    argumento = extraerTitular(texto)
+    if (!argumento) confianza = Math.min(confianza, 0.2)
   }
 
   return { habilidad: mejor.habilidad, confianza, ventana, argumento, porque: `«${mejor.señal}»` }
@@ -872,6 +1010,13 @@ export const MENU: FichaHabilidad[] = [
     habilidad: 'adaptar',
     titulo: 'Adaptar imagen',
     ejemplo: 'adapta la última imagen a historia',
+  },
+  {
+    habilidad: 'rotular',
+    titulo: 'Poner un titular',
+    // Con comillas a propósito: es la forma de que el titular llegue tal cual,
+    // y el ejemplo es lo primero que se copia.
+    ejemplo: 'ponle un titular que diga «Abrimos los domingos»',
   },
   { habilidad: 'investigar', titulo: 'Investigar', ejemplo: 'investiga' },
   { habilidad: 'escribir', titulo: 'Escribir', ejemplo: 'dame ideas' },

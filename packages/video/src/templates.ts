@@ -19,7 +19,14 @@ export interface Theme {
   foreground?: string
 }
 
-const TEMA_POR_DEFECTO = {
+/**
+ * El tema cuando no se dice otro.
+ *
+ * Se exporta porque las plantillas de imagen fija (`still.ts`) parten del mismo
+ * sitio: dos tablas de colores por defecto acabarían dando una tarjeta que no
+ * se parece al vídeo del mismo proyecto.
+ */
+export const TEMA_POR_DEFECTO = {
   fontFamily: 'Inter, system-ui, sans-serif',
   primary: '#f0b429',
   background: '#0b0d10',

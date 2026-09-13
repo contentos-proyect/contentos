@@ -67,10 +67,11 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
   // par sin ataduras de licencia (ADR-0018 y LICENSING.md). La elección real
   // la hace `chooseRenderer` según lo que pida cada timeline.
   const paths = await defaultRemotionPaths()
-  const renderers: VideoRenderer[] = [
-    new RemotionRenderer(paths),
-    new FfmpegRenderer({ publicDir: paths.publicDir }),
-  ]
+  // El mismo FFmpeg sirve dos cosas: renderiza vídeo y escribe fotogramas
+  // sueltos. Se nombra porque los rótulos lo necesitan aparte —Remotion no
+  // escribe imágenes fijas, así que eso no cabe en el puerto de vídeo.
+  const ffmpeg = new FfmpegRenderer({ publicDir: paths.publicDir })
+  const renderers: VideoRenderer[] = [new RemotionRenderer(paths), ffmpeg]
 
   // Capa multimedia: lo que no tenga credencial no aparece como candidato.
   const media = buildMediaStack(env)
@@ -94,7 +95,12 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
       publicDir: paths.publicDir,
       workDir: join(paths.outDir, 'tmp'),
     },
-    media: { stack: media, workDir: join(paths.outDir, 'media'), quota: usage },
+    media: {
+      stack: media,
+      workDir: join(paths.outDir, 'media'),
+      quota: usage,
+      still: ffmpeg,
+    },
     content: { router },
     publish: { publishers: publish.publishers },
     learning: { publishers: publish.publishers },

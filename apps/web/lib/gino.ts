@@ -227,6 +227,20 @@ export function noEntiendo(intencion: Intencion, texto: string): Respuesta {
     }
   }
 
+  // El rótulo falla por lo mismo que la imagen —falta el objeto— pero se pide de
+  // otra manera: aquí el texto es literal, así que hay que enseñar las comillas.
+  if (intencion.habilidad === 'rotular' && intencion.argumento === null) {
+    return {
+      intencion,
+      titular: 'Te la compongo, pero dime qué tiene que poner.',
+      lineas: [
+        'Entre comillas y lo copio tal cual: «ponle un titular que diga «Abrimos los domingos»».',
+        'Si añades «en cuadrado» o «en historia», la dejo en ese formato; si no, va a Historia · 9:16.',
+      ],
+      enlace: null,
+    }
+  }
+
   const ejemplos = MENU.slice(0, 6).map((f) => `«${f.ejemplo}»`)
   return {
     intencion,
@@ -264,6 +278,11 @@ export function describirAccion(intencion: Intencion): string {
         ? `Adaptando la última imagen a ${lienzos}.`
         : 'Adaptando la última imagen de la biblioteca.'
     }
+    case 'rotular':
+      // El titular se repite entero y entre comillas por la misma razón que el
+      // prompt de la imagen: es texto literal que va a acabar pintado, y verlo
+      // antes es la única oportunidad de corregir una errata sin rehacerlo.
+      return `Componiendo el titular «${intencion.argumento ?? ''}» encima de la imagen.`
     case 'investigar':
       return 'Saliendo a mirar las fuentes.'
     case 'escribir':

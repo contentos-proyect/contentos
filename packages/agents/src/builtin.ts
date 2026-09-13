@@ -10,6 +10,7 @@ import { researchClaims } from './research/claims-handler'
 import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
 import {
   createMediaImage,
+  createMediaImageCard,
   createMediaImageFormat,
   createMediaIngest,
   createMediaTranscribe,
@@ -205,6 +206,10 @@ export function createRegistry({
       .register('media.image_format', {
         handler: createMediaImageFormat(media),
         description: 'Lleva una imagen al lienzo de cada sitio con FFmpeg, sin coste',
+      })
+      .register('media.image_card', {
+        handler: createMediaImageCard(media),
+        description: 'Compone titular y collage sobre la imagen, por el camino del vídeo',
       })
   }
 
@@ -481,6 +486,29 @@ export const IMAGE_FORMAT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
+ * El titular encima de la foto.
+ *
+ * También un solo paso, y por el mismo motivo que `image.format`: la foto sobre
+ * la que se compone casi nunca se acaba de generar. Lo que se rotula es lo que
+ * ya está en la biblioteca.
+ *
+ * La clave del paso es `image` —la misma que en los otros dos— a propósito:
+ * así `leerAssetId` encuentra el activo que dejó el paso anterior sin que haya
+ * que enseñarle un nombre nuevo, y los tres workflows de imagen se pueden
+ * encadenar en cualquier orden.
+ *
+ * Carril pesado y 300 segundos porque encaja cada foto y luego escribe un
+ * fotograma: son varias pasadas de FFmpeg, no una. Cuesta cero euros.
+ */
+export const IMAGE_CARD_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'image.card',
+  version: 1,
+  description: 'Compone titular y collage sobre una imagen con FFmpeg, sin coste',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'image', uses: 'media.image_card', lane: 'heavy', priority: 3, timeoutS: 300 }],
+})
+
+/**
  * De lo investigado a algo publicable.
  *
  * Los tres pasos gastan modelo, así que el orden importa por otra razón que en
@@ -686,6 +714,7 @@ export const BUILTIN_WORKFLOWS = [
   MEDIA_UNDERSTAND_WORKFLOW,
   IMAGE_WORKFLOW,
   IMAGE_FORMAT_WORKFLOW,
+  IMAGE_CARD_WORKFLOW,
   CONTENT_WORKFLOW,
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,

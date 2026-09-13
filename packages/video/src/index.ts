@@ -10,3 +10,4 @@ export {
 } from './remotion/renderer'
 export { compositionId } from './remotion/ids'
 export * from './templates'
+export * from './still'

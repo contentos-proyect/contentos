@@ -17,11 +17,13 @@ import {
   CONTENT_WORKFLOW,
   entender,
   esAccion,
+  IMAGE_CARD_WORKFLOW,
   IMAGE_FORMAT_WORKFLOW,
   IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
   LEARNING_WORKFLOW,
+  lienzosDelRotulo,
   MEDIA_UNDERSTAND_WORKFLOW,
   nombreDeLienzo,
   PLAN_WORKFLOW,
@@ -656,6 +658,50 @@ export async function adaptarImagenAction(formData: FormData): Promise<void> {
 }
 
 /**
+ * Compone un titular encima de una imagen.
+ *
+ * Cuesta lo mismo que adaptar —cero— y va por el mismo carril pesado, porque es
+ * el mismo binario: encaja la foto en el lienzo y escribe un fotograma con el
+ * texto por el camino de los subtítulos.
+ *
+ * La clave de idempotencia lleva el titular dentro, y ahí está la diferencia con
+ * `adaptarImagenAction`: pulsar dos veces con el mismo texto no encola dos
+ * ejecuciones, pero cambiar una palabra sí es otro rótulo y tiene que encolar.
+ */
+export async function rotularImagenAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const assetId = String(formData.get('assetId') ?? '').trim()
+  const titulo = String(formData.get('titulo') ?? '').trim()
+  const subtitulo = String(formData.get('subtitulo') ?? '').trim()
+  const formato = String(formData.get('formato') ?? '9:16').trim()
+  if (!titulo) return
+
+  const database = await db()
+  await createRun(database, {
+    projectId,
+    spec: {
+      ...IMAGE_CARD_WORKFLOW,
+      steps: IMAGE_CARD_WORKFLOW.steps.map((paso) => ({
+        ...paso,
+        with: {
+          ...(assetId ? { assetId } : {}),
+          titulo,
+          ...(subtitulo ? { subtitulo } : {}),
+          formats: [formato],
+        },
+      })),
+    },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `rotulo:${assetId || 'sin-fondo'}:${formato}:${titulo.slice(0, 140)}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
  * Conecta el canal de ensayo.
  *
  * Es el único destino que se puede dar de alta sin salir de la aplicación,
@@ -968,7 +1014,7 @@ export async function ginoAction(formData: FormData): Promise<void> {
     respuesta = {
       intencion,
       titular: describirAccion(intencion),
-      lineas: await ejecutarGino(projectId, intencion),
+      lineas: await ejecutarGino(projectId, intencion, texto),
       enlace: { href: `/projects/${slug}`, texto: 'Ver el proyecto' },
     }
   } else {
@@ -998,8 +1044,18 @@ export async function ginoAction(formData: FormData): Promise<void> {
  * sistema ya sabe que va a pasar: si el proyecto está en pausa, que el trabajo se
  * queda esperando. Prometer «ya voy» cuando el motor está parado sería la forma
  * más rápida de que GINO pierda la confianza que tiene que tener.
+ *
+ * Recibe también la frase original porque una intención solo lleva UN argumento,
+ * y hay un encargo que necesita dos: el rótulo quiere el titular y el lienzo. El
+ * titular va en el argumento —es lo que no se puede adivinar— y el lienzo se
+ * vuelve a leer aquí. Ensanchar `Intencion` por este caso cambiaría la forma de
+ * los turnos ya guardados, que es un precio muy alto por un segundo campo.
  */
-async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise<string[]> {
+async function ejecutarGino(
+  projectId: ProjectId,
+  intencion: Intencion,
+  texto: string,
+): Promise<string[]> {
   const database = await db()
 
   if (intencion.habilidad === 'pausar') {
@@ -1036,6 +1092,12 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
     return ['Me falta de qué. Dime «genera una imagen de…» y la hago.']
   }
 
+  // Lo mismo para el rótulo: sin texto no hay nada que componer, solo la foto
+  // que ya estaba. Y el texto se pide entrecomillado porque es literal.
+  if (intencion.habilidad === 'rotular' && !intencion.argumento) {
+    return ['Me falta qué poner. Dime «ponle un titular que diga «…»» y la compongo.']
+  }
+
   // Lo que se le dice al paso, y lo que se le cuenta a Alberto de vuelta. Los
   // parámetros viajan por donde viajan desde los formularios de la biblioteca:
   // un camino, no dos.
@@ -1066,6 +1128,26 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
       intencion.argumento === null
         ? `No dijiste el formato, así que la dejo en ${nombreDeLienzo(POR_DEFECTO)}. Si querías otro: «adapta la imagen a cuadrado».`
         : `La dejo en ${lienzos.map(nombreDeLienzo).join(' y ')}. El original no se toca.`,
+    )
+  } else if (intencion.habilidad === 'rotular') {
+    // La foto de fondo se busca igual que en `adaptar`, pero aquí NO es
+    // imprescindible: una tarjeta de solo texto es un resultado válido, así que
+    // no encontrarla no cancela el encargo —se dice y se sigue—.
+    const imagen = await ultimaImagenOriginal(projectId)
+    const lienzos = lienzosDelRotulo(texto, intencion.argumento)
+    const formatos = lienzos.length > 0 ? lienzos : [POR_DEFECTO]
+    conParametros = conPaso(spec, 'image', {
+      ...(imagen ? { assetId: imagen.id } : {}),
+      titulo: intencion.argumento,
+      formats: formatos,
+    })
+    antes.push(
+      imagen
+        ? `La pongo sobre la última: «${imagen.filename ?? 'sin nombre'}», de ${hace(imagen.created_at)}.`
+        : 'No hay ninguna imagen original en la biblioteca, así que la hago de solo texto con los colores de la marca.',
+      lienzos.length > 0
+        ? `En ${formatos.map(nombreDeLienzo).join(' y ')}. El original no se toca.`
+        : `No dijiste el formato, así que la dejo en ${nombreDeLienzo(POR_DEFECTO)}. Si querías otro: «ponle un titular que diga «…» en cuadrado».`,
     )
   }
 
@@ -1108,6 +1190,7 @@ function conPaso(spec: WorkflowSpec, key: string, params: JsonObject): WorkflowS
 const ESPECIFICACIONES: Record<Accion, WorkflowSpec | null> = {
   imagen: IMAGE_WORKFLOW,
   adaptar: IMAGE_FORMAT_WORKFLOW,
+  rotular: IMAGE_CARD_WORKFLOW,
   investigar: RESEARCH_WORKFLOW,
   escribir: CONTENT_WORKFLOW,
   planificar: PLAN_WORKFLOW,

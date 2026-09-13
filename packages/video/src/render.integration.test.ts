@@ -1,11 +1,13 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chooseRenderer } from './ports'
-import { FfmpegRenderer } from './ffmpeg/renderer'
+import { FfmpegRenderer, resolveFfmpeg } from './ffmpeg/renderer'
 import { RemotionRenderer, defaultRemotionPaths } from './remotion/renderer'
-import { newsDigestEdl, quoteCardEdl } from './templates'
+import { cardEdl, collageEdl } from './still'
+import { captionedClipEdl, newsDigestEdl, quoteCardEdl } from './templates'
 
 /**
  * Pruebas de integración: renderizan vídeo DE VERDAD.
@@ -120,6 +122,146 @@ describe.skipIf(EN_CI)('FFmpeg renderiza de verdad', () => {
     expect(r.bytes).toBeGreaterThan(1000)
     expect(r.durationMs).toBe(edl.durationMs)
   }, 240_000)
+})
+
+/**
+ * Luminancia media del archivo, medida por el propio FFmpeg.
+ *
+ * Es la única forma honesta de comprobar que algo se pintó: mirar los bytes de
+ * salida solo dice que hay archivo, y un fotograma en negro también es un
+ * archivo perfectamente válido.
+ */
+async function luminanciaMedia(ruta: string): Promise<number> {
+  const bin = await resolveFfmpeg()
+  if (!bin) throw new Error('FFmpeg no disponible')
+  return new Promise((resolve, reject) => {
+    const p = spawn(
+      bin,
+      [
+        '-hide_banner',
+        '-i',
+        ruta,
+        '-vf',
+        'signalstats,metadata=print:key=lavfi.signalstats.YAVG',
+        '-f',
+        'null',
+        '-',
+      ],
+      { shell: false },
+    )
+    let salida = ''
+    p.stderr.on('data', (d) => (salida += String(d)))
+    p.on('error', reject)
+    p.on('close', () => {
+      const m = /YAVG=([\d.]+)/.exec(salida)
+      m ? resolve(Number(m[1])) : reject(new Error(`sin YAVG en:\n${salida.slice(-500)}`))
+    })
+  })
+}
+
+describe.skipIf(EN_CI)('FFmpeg escribe imágenes fijas', () => {
+  const renderer = () => new FfmpegRenderer({ publicDir })
+
+  it('una tarjeta con texto sale en JPEG', async () => {
+    const out = join(workDir, 'tarjeta.jpg')
+    const r = await renderer().renderStill({
+      edl: cardEdl({
+        slug: 'tarjeta',
+        aspect: '1:1',
+        headline: 'Las vacas dan mas leche con musica clasica',
+        subtitle: 'Un estudio de la Universidad de Leicester lo midio durante nueve semanas',
+        footer: '@lacuenta',
+      }),
+      aspect: '1:1',
+      outputPath: out,
+      workDir,
+    })
+
+    expect(r.renderer).toBe('ffmpeg')
+    expect(r.width).toBe(1080)
+    expect(r.height).toBe(1080)
+    expect(r.costCents).toBe(0)
+    expect(r.bytes).toBeGreaterThan(2000)
+
+    // Cabecera JPEG: el archivo es lo que dice ser, no un MP4 con otro nombre.
+    const bytes = await readFile(out)
+    expect(bytes[0]).toBe(0xff)
+    expect(bytes[1]).toBe(0xd8)
+  }, 120_000)
+
+  /**
+   * La prueba que justifica `stillEdl`.
+   *
+   * Si congelar no apagara las animaciones, el `\fad` de ASS dejaría el texto
+   * transparente en el milisegundo cero y la tarjeta saldría igual de oscura que
+   * su fondo. Esto lo mide en vez de suponerlo.
+   */
+  it('el texto se pinta de verdad, no sale en negro', async () => {
+    const base = { slug: 'brillo', aspect: '1:1' } as const
+    const conTexto = join(workDir, 'con-texto.jpg')
+    const sinTexto = join(workDir, 'sin-texto.jpg')
+
+    await renderer().renderStill({
+      edl: cardEdl({ ...base, headline: 'TEXTO BLANCO SOBRE FONDO OSCURO REPETIDO VARIAS VECES' }),
+      aspect: '1:1',
+      outputPath: conTexto,
+      workDir,
+    })
+    await renderer().renderStill({
+      edl: cardEdl({ ...base, headline: ' ' }),
+      aspect: '1:1',
+      outputPath: sinTexto,
+      workDir,
+    })
+
+    const claro = await luminanciaMedia(conTexto)
+    const oscuro = await luminanciaMedia(sinTexto)
+    expect(claro).toBeGreaterThan(oscuro + 2)
+  }, 180_000)
+
+  it('un collage compone varias fotos en un lienzo', async () => {
+    // Las fotos son los propios fotogramas ya escritos: así la prueba no depende
+    // de ningún binario en el repositorio.
+    const out = join(workDir, 'collage.jpg')
+    const r = await renderer().renderStill({
+      edl: collageEdl({
+        slug: 'collage',
+        aspect: '4:5',
+        images: [join(workDir, 'tarjeta.jpg'), join(workDir, 'con-texto.jpg')],
+        headline: 'Dos fotos en un lienzo',
+      }),
+      aspect: '4:5',
+      outputPath: out,
+      workDir,
+    })
+    expect(r.width).toBe(1080)
+    expect(r.height).toBe(1350)
+    expect(r.bytes).toBeGreaterThan(2000)
+  }, 120_000)
+
+  /** Una miniatura no es un diseño aparte: es la propia pieza, en un instante. */
+  it('la portada de un vídeo sale del propio vídeo', async () => {
+    const video = join(workDir, 'ffmpeg.mp4')
+    expect((await stat(video)).size).toBeGreaterThan(0)
+
+    const out = join(workDir, 'portada.jpg')
+    const r = await renderer().renderStill({
+      edl: captionedClipEdl({
+        slug: 'portada',
+        videoSrc: video,
+        durationMs: 1200,
+        cues: [{ fromMs: 0, toMs: 1200, text: 'lo que se decia en ese momento' }],
+      }),
+      aspect: '9:16',
+      outputPath: out,
+      workDir,
+      // Medio segundo dentro del clip: si el puntero del archivo no avanzara,
+      // saldría el primer fotograma con el subtítulo del segundo.
+      atMs: 600,
+    })
+    expect(r.bytes).toBeGreaterThan(2000)
+    expect(await luminanciaMedia(out)).toBeGreaterThan(0)
+  }, 120_000)
 })
 
 describe.skipIf(EN_CI)('Remotion renderiza de verdad', () => {

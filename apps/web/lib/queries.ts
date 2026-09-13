@@ -630,7 +630,13 @@ export interface ActivoRow {
   /** Clave en el almacén de objetos. `null` = vive en el disco de la máquina. */
   storage_key: string | null
   prompt: string | null
-  /** `'<formato>:<ajuste>'` si esto es la versión de otra imagen; `null` si es original. */
+  /**
+   * Qué versión de otra imagen es esto; `null` si es original.
+   *
+   * Dos familias, y la primera palabra las distingue: `'<formato>:<ajuste>'`
+   * es la misma imagen llevada a otro lienzo (`'9:16:difuminar'`), y
+   * `'rotulo:<formato>'` es la imagen con un titular compuesto encima.
+   */
   variant: string | null
   /** De qué imagen salió, cuando salió de una. */
   source_asset_id: string | null

@@ -47,12 +47,13 @@ pregunta y se le manda, en una frase:
 | `cuánto he gastado esta semana`                  | El gasto por categoría, gratis contra de pago |
 | `genera una imagen de un plato de pasta servido` | Encola el ciclo de imagen con ese prompt      |
 | `adapta la última imagen a historia`             | Recorta la última imagen al lienzo que digas  |
+| `ponle un titular que diga «Abrimos los domingos»` | Compone ese texto encima de la última imagen |
 | `investiga` · `dame ideas` · `haz el plan`       | Lanza el ciclo correspondiente                |
 | `pausa el proyecto` · `reanuda`                  | Para y arranca el motor de ese proyecto       |
 
 Tres cosas que conviene saber de él antes de juzgarlo:
 
-- **Entiende una lista cerrada** (dieciocho cosas: once de leer, siete de hacer)
+- **Entiende una lista cerrada** (diecinueve cosas: once de leer, ocho de hacer)
   y cuando no se aclara lo dice y pone ejemplos. Es deliberado, no una versión
   provisional: una frase que se traduce a una acción arbitraria es una inyección
   de prompt con interfaz de chat ([ADR-0003](docs/ADR/0003-orquestacion-determinista.md),
@@ -145,6 +146,19 @@ vacío, que sirve de testigo del aislamiento.
    vocabulario de lienzos es ahora uno solo, el mismo que usa el desplegable de la
    biblioteca. Y añadir una habilidad de hacer sin decir qué ciclo lanza ya no
    compila: la tabla de ciclos es `Record<Accion, …>`.
+7. **Titulares y collages encima de la imagen, también gratis.** Era la pieza que
+   faltaba entre generar una imagen y publicarla: casi nada se publica desnudo.
+   Una tarjeta es **un EDL de un solo fotograma** —el mismo documento que
+   describe un vídeo, congelado—, así que no hay un segundo compositor ni una
+   segunda plantilla que sincronizar: la portada de un vídeo y la tarjeta que lo
+   acompaña salen del mismo sitio. El texto va por **ASS**, el camino de los
+   subtítulos, y no por `drawtext`, que en este repositorio ya se estrelló contra
+   el escapado. El fondo pasa antes por el mismo encuadre que el recorte al
+   lienzo, y en un collage **cada viñeta se encuadra a su propia caja**, no al
+   lienzo entero. En la biblioteca hay un formulario, y GINO lo entiende
+   hablando: «ponle un titular que diga «Abrimos los domingos» en cuadrado». El
+   titular se pide entre comillas porque es texto literal, y una palabra de
+   formato dentro del titular ya no cambia el formato del rótulo.
 
 ## Lo siguiente, en orden
 
@@ -163,12 +177,8 @@ vacío, que sirve de testigo del aislamiento.
 4. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
    el agente que barra la carpeta y arranque el trabajo al ver algo nuevo. Es lo
    que resuelve el vídeo largo: lo que no cabe en 8 MB entra por ahí.
-5. **Texto encima de una imagen y collages.** Recortar al lienzo ya está hecho;
-   falta componer. El texto debe ir por el camino que ya usa el vídeo —subtítulos
-   ASS— y no por `drawtext`, que en este repositorio ya se descartó tras
-   estrellarse contra la realidad.
-6. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
-   modelo gratuito la mapee a una de las dieciocho habilidades —nunca a una
+5. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
+   modelo gratuito la mapee a una de las diecinueve habilidades —nunca a una
    acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
 
 ## Lo que hace falta de Alberto

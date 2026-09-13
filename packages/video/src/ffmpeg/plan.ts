@@ -47,6 +47,16 @@ export interface PlanOptions {
   crf?: number
   preset?: string
   scale?: number
+  /**
+   * Escribe UN fotograma en vez de un vídeo.
+   *
+   * Es lo que convierte este compilador en un motor de imagen fija sin
+   * duplicarlo: el mismo grafo —capas, recortes, formas y el ASS por encima—
+   * termina en un JPEG en lugar de en un MP4. Ver `still.ts`.
+   */
+  still?: boolean
+  /** Calidad JPEG del fotograma, 1 (mejor) a 31. Solo con `still`. */
+  quality?: number
 }
 
 // ---------------------------------------------------------------------------
@@ -422,7 +432,10 @@ export function buildFfmpegPlan(edl: Edl, aspect: Aspect, opts: PlanOptions): Ff
   }
 
   // --- Audio ---
-  for (const layer of capas) {
+  // Un fotograma no suena. Se salta la sección entera y no solo el `-map`:
+  // abrir la pista sería decodificar un archivo para nada, y si ese archivo
+  // faltara, una imagen fija fallaría por culpa de la música.
+  for (const layer of opts.still ? [] : capas) {
     if (layer.kind !== 'audio') continue
     const src = resolverSrc(layer.src)
     inputPaths.push(src)
@@ -461,6 +474,17 @@ export function buildFfmpegPlan(edl: Edl, aspect: Aspect, opts: PlanOptions): Ff
 
   args.push('-filter_complex', filtros.join(';'))
   args.push('-map', `[${etiqueta}]`)
+
+  // --- Un fotograma ---
+  // `-frames:v 1` y `-update 1` son justo lo que separa «escribe una imagen» de
+  // «escribe una secuencia numerada». Sin ellos FFmpeg intentaría `salida.jpg`
+  // como patrón y escribiría un archivo por fotograma, o ninguno.
+  if (opts.still) {
+    const q = Math.max(1, Math.min(31, Math.round(opts.quality ?? 2)))
+    args.push('-frames:v', '1', '-update', '1', '-q:v', String(q), opts.outputPath)
+    return { args, sidecars, inputPaths, width, height, fps, durationMs: edl.durationMs }
+  }
+
   if (etiquetaAudio) args.push('-map', `[${etiquetaAudio}]`, '-c:a', 'aac', '-b:a', '192k')
   args.push(
     '-c:v',

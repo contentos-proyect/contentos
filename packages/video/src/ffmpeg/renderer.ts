@@ -8,8 +8,11 @@ import type {
   RenderCapabilities,
   RenderRequest,
   RenderResult,
+  StillRequest,
+  StillResult,
   VideoRenderer,
 } from '../ports'
+import { buildStillPlan } from '../still'
 import { buildFfmpegPlan } from './plan'
 
 /**
@@ -140,27 +143,116 @@ export class FfmpegRenderer implements VideoRenderer {
 
     const totalFrames = Math.max(1, Math.round((edl.durationMs / 1000) * plan.fps))
 
-    await new Promise<void>((resolve, reject) => {
+    await this.ejecutar(bin, plan.args, req.workDir, req.signal, (frame) => {
+      req.onProgress?.({
+        progress: Math.min(0.99, frame / totalFrames),
+        stage: 'rendering',
+        renderedFrames: frame,
+        totalFrames,
+      })
+    })
+
+    const info = await stat(req.outputPath)
+    req.onProgress?.({ progress: 1, stage: 'done' })
+
+    return {
+      outputPath: req.outputPath,
+      bytes: info.size,
+      width: plan.width,
+      height: plan.height,
+      durationMs: edl.durationMs,
+      elapsedMs: Date.now() - inicio,
+      renderer: this.name,
+      engineVersion: (await ffmpegVersion(bin)) ?? 'desconocida',
+      costCents: 0,
+    }
+  }
+
+  /**
+   * Un fotograma: una tarjeta, un collage o la portada de un vídeo.
+   *
+   * Es el mismo camino entero —el mismo EDL, el mismo grafo de filtros, el
+   * mismo texto por ASS— con la salida en JPEG. Lo único que cambia de verdad
+   * está en `stillEdl`, que apaga las animaciones antes de compilar: una capa
+   * con entrada en fundido es transparente en el milisegundo cero, así que sin
+   * apagarlas la tarjeta saldría en negro.
+   */
+  async renderStill(req: StillRequest): Promise<StillResult> {
+    const inicio = Date.now()
+    const bin = await resolveFfmpeg(this.opts.binaryPath)
+    if (!bin) {
+      throw new ContentOsError('FFmpeg no está disponible', {
+        class: 'terminal',
+        provider: 'ffmpeg',
+      })
+    }
+
+    await mkdir(req.workDir, { recursive: true })
+    await mkdir(dirname(req.outputPath), { recursive: true })
+
+    const plan = buildStillPlan(req.edl, req.aspect, {
+      outputPath: req.outputPath,
+      workDir: req.workDir,
+      publicDir: this.opts.publicDir,
+      ...(req.atMs !== undefined ? { atMs: req.atMs } : {}),
+      ...(req.quality !== undefined ? { quality: req.quality } : {}),
+      ...(req.scale !== undefined ? { scale: req.scale } : {}),
+    })
+
+    for (const s of plan.sidecars) {
+      await writeFile(join(req.workDir, s.name), s.content, 'utf8')
+    }
+
+    await this.ejecutar(bin, plan.args, req.workDir, req.signal)
+
+    const info = await stat(req.outputPath)
+    return {
+      outputPath: req.outputPath,
+      bytes: info.size,
+      width: plan.width,
+      height: plan.height,
+      elapsedMs: Date.now() - inicio,
+      renderer: this.name,
+      engineVersion: (await ffmpegVersion(bin)) ?? 'desconocida',
+      costCents: 0,
+    }
+  }
+
+  /**
+   * Lanza FFmpeg y espera.
+   *
+   * Único sitio del paquete donde se abre un proceso. Está compartido porque un
+   * vídeo y una imagen se equivocan igual: el tiempo máximo, la cancelación y el
+   * recorte del stderr tienen que comportarse igual en los dos o el día que
+   * falle uno no se parecerá en nada al día que falle el otro.
+   */
+  private async ejecutar(
+    bin: string,
+    args: string[],
+    workDir: string,
+    signal?: AbortSignal,
+    onFrame?: (frame: number) => void,
+  ): Promise<void> {
+    const limite = this.opts.timeoutMs ?? 600_000
+
+    return new Promise<void>((resolve, reject) => {
       // `cwd` en el directorio de trabajo NO es cosmético: el grafo de filtros
       // referencia los auxiliares por nombre relativo justo para no tener que
       // escapar la letra de unidad de Windows dentro del filtro.
-      const proc = spawn(bin, plan.args, { shell: false, cwd: req.workDir })
+      const proc = spawn(bin, args, { shell: false, cwd: workDir })
       let stderr = ''
 
       const timeout = setTimeout(() => {
         proc.kill('SIGKILL')
         reject(
-          new ContentOsError(
-            `FFmpeg superó el tiempo máximo (${this.opts.timeoutMs ?? 600_000}ms)`,
-            {
-              class: 'retryable',
-              provider: 'ffmpeg',
-            },
-          ),
+          new ContentOsError(`FFmpeg superó el tiempo máximo (${limite}ms)`, {
+            class: 'retryable',
+            provider: 'ffmpeg',
+          }),
         )
-      }, this.opts.timeoutMs ?? 600_000)
+      }, limite)
 
-      req.signal?.addEventListener('abort', () => {
+      signal?.addEventListener('abort', () => {
         clearTimeout(timeout)
         proc.kill('SIGKILL')
       })
@@ -171,14 +263,7 @@ export class FfmpegRenderer implements VideoRenderer {
         // y guardarlo entero convierte un error en un volcado ilegible.
         stderr = (stderr + texto).slice(-4000)
         const m = /frame=\s*(\d+)/.exec(texto)
-        if (m) {
-          req.onProgress?.({
-            progress: Math.min(0.99, Number(m[1]) / totalFrames),
-            stage: 'rendering',
-            renderedFrames: Number(m[1]),
-            totalFrames,
-          })
-        }
+        if (m && onFrame) onFrame(Number(m[1]))
       })
 
       proc.on('error', (err) => {
@@ -203,20 +288,5 @@ export class FfmpegRenderer implements VideoRenderer {
         )
       })
     })
-
-    const info = await stat(req.outputPath)
-    req.onProgress?.({ progress: 1, stage: 'done' })
-
-    return {
-      outputPath: req.outputPath,
-      bytes: info.size,
-      width: plan.width,
-      height: plan.height,
-      durationMs: edl.durationMs,
-      elapsedMs: Date.now() - inicio,
-      renderer: this.name,
-      engineVersion: (await ffmpegVersion(bin)) ?? 'desconocida',
-      costCents: 0,
-    }
   }
 }

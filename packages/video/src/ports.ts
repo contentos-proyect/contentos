@@ -71,6 +71,47 @@ export interface Availability {
   version?: string
 }
 
+// ---------------------------------------------------------------------------
+// Imagen fija
+// ---------------------------------------------------------------------------
+
+/**
+ * Un fotograma en vez de un vídeo.
+ *
+ * Vive aquí, junto al puerto de vídeo, porque es el mismo EDL y el mismo motor:
+ * una tarjeta con texto encima de una foto es un documento de una capa de
+ * imagen, una forma y un texto, congelado. Ver `still.ts`.
+ *
+ * No entra en `VideoRenderer` a propósito: Remotion no lo implementa y no se le
+ * va a pedir. Un puerto que obliga a la mitad de sus implementaciones a lanzar
+ * «no lo hago» no es un puerto, es una mentira con tipos.
+ */
+export interface StillRequest {
+  edl: Edl
+  aspect: Aspect
+  /** Ruta absoluta del archivo de salida (.jpg). */
+  outputPath: string
+  workDir: string
+  /** Instante del que se saca el fotograma. Cero para una tarjeta. */
+  atMs?: number
+  /** Calidad JPEG, 1 (mejor) a 31. */
+  quality?: number
+  scale?: number
+  signal?: AbortSignal
+}
+
+export interface StillResult {
+  outputPath: string
+  bytes: number
+  width: number
+  height: number
+  elapsedMs: number
+  renderer: string
+  engineVersion: string
+  /** Renderizado local = 0. Existe para que el libro de costes no mienta. */
+  costCents: number
+}
+
 export interface VideoRenderer {
   readonly name: string
   readonly capabilities: RenderCapabilities

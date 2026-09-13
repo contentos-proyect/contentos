@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ACCIONES,
   entender,
+  IMAGE_CARD_WORKFLOW,
   IMAGE_FORMAT_WORKFLOW,
   IMAGE_WORKFLOW,
   type Habilidad,
@@ -83,6 +84,12 @@ describe('lo que dice antes de ponerse', () => {
     const i = entender('genera una imagen de un niño en el césped')
     expect(describirAccion(i)).toContain('un niño en el césped')
   })
+
+  /** Y el titular igual: va a acabar pintado, así que la errata se ve antes. */
+  it('al rotular repite el titular entero', () => {
+    const i = entender('ponle un titular que diga «Abrimos los domingos»')
+    expect(describirAccion(i)).toContain('Abrimos los domingos')
+  })
 })
 
 describe('cuando no se aclara', () => {
@@ -91,6 +98,19 @@ describe('cuando no se aclara', () => {
     const r = noEntiendo(i, 'genera una imagen')
     expect(r.titular).toContain('dime de qué')
     expect(r.lineas.join(' ')).toContain('estilo visual de la marca')
+  })
+
+  /**
+   * El rótulo falta por lo mismo que la imagen, pero se pide distinto: el texto
+   * es literal, así que la respuesta tiene que enseñar las comillas. Sin ellas,
+   * el titular sale cortado por donde adivine el analizador.
+   */
+  it('una tarjeta sin texto se contesta enseñando las comillas', () => {
+    const i = entender('hazme una tarjeta')
+    const r = noEntiendo(i, 'hazme una tarjeta')
+    expect(i.habilidad).toBe('rotular')
+    expect(r.titular).toContain('qué tiene que poner')
+    expect(r.lineas.some((l) => l.includes('«'))).toBe(true)
   })
 
   it('lo que no se parece a nada enseña ejemplos copiables', () => {
@@ -201,8 +221,8 @@ describe('el reparto entre leer y hacer', () => {
    * cambiara de nombre, el parámetro se perdería sin ruido: el ciclo se encolaría
    * igual y fallaría dentro, lejos de aquí. Por eso el nombre se comprueba.
    */
-  it('los dos ciclos que GINO parametriza tienen su paso «image»', () => {
-    for (const spec of [IMAGE_WORKFLOW, IMAGE_FORMAT_WORKFLOW]) {
+  it('los ciclos que GINO parametriza tienen su paso «image»', () => {
+    for (const spec of [IMAGE_WORKFLOW, IMAGE_FORMAT_WORKFLOW, IMAGE_CARD_WORKFLOW]) {
       expect(spec.steps.some((paso) => paso.key === 'image')).toBe(true)
     }
   })
