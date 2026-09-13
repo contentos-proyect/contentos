@@ -65,6 +65,8 @@ interface Proveedor {
   respaldo?: boolean
   /** Segundos a esperar tras un 429 que no dice cuánto. */
   enfriarS?: number
+  /** Cuesta dinero: no entra sin ALLOW_PAID_MODELS=true. */
+  dePago?: boolean
 }
 
 interface Candidato {
@@ -114,6 +116,39 @@ const gratisConImagen = (m: unknown): boolean =>
  */
 export const esPequeno = (modelo: string): boolean =>
   /nano|-a\d+b\b|(?:^|[-/:_])(?:[1-9]|1[0-5])b\b/i.test(modelo)
+
+/**
+ * Pasarela OpenAI-compatible, si quien usa el sistema ha configurado una.
+ *
+ * Hay intermediarios que ofrecen modelos con visión por rutas gratuitas. Ninguno
+ * se escribe aquí, y es deliberado: lo que ofrecen cambia sin avisar y sin
+ * documentación oficial estable no hay nada que verificar. Lo que sí se sostiene
+ * es la forma, que es la de OpenAI. Quien quiera usar una pone las variables y
+ * entra en la rueda como cualquier otro, con sus modelos declarados a mano
+ * porque su catálogo no se puede dar por sabido.
+ *
+ * Lo que se manda por una pasarela de terceros sale del proyecto. El aviso de
+ * privacidad está junto a la variable, en .env.example.
+ */
+const pasarela = (env: Record<string, string | undefined>): Proveedor[] => {
+  const base = env['AI_GATEWAY_BASE_URL']
+  const clave = env['AI_GATEWAY_API_KEY']
+  const modelos = (env['AI_GATEWAY_VISION_MODELS'] ?? '')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+  if (!base || !clave || modelos.length === 0) return []
+  return [
+    {
+      nombre: env['AI_GATEWAY_NAME'] ?? 'pasarela',
+      base: base.replace(/\/$/, ''),
+      clave,
+      reserva: modelos,
+      extras: {},
+      maxTokens: 2048,
+    },
+  ]
+}
 
 /** En orden de preferencia. Solo se usan los que tienen su clave puesta. */
 export const PROVEEDORES = (env: Record<string, string | undefined> = process.env): Proveedor[] => [
@@ -182,6 +217,20 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
     extras: { reasoning: { effort: 'none' } },
     maxTokens: 2048,
   },
+  ...pasarela(env),
+  {
+    // De pago y verificado el 12/09/2026: `deepseek-flash` acepta imágenes y
+    // cuesta 0,15 $ por millón de tokens de entrada en horas valle; no hay plan
+    // gratuito y el `deepseek-v4-pro` no lee imágenes. Entra solo con el
+    // pestillo abierto, así que tener la clave puesta no gasta nada por sí sola.
+    nombre: 'DeepSeek',
+    dePago: true,
+    base: 'https://api.deepseek.com',
+    clave: env['DEEPSEEK_API_KEY'],
+    reserva: ['deepseek-flash'],
+    extras: {},
+    maxTokens: 2048,
+  },
   {
     // Respaldo. En producción, llama-4-scout leyó cuatro capturas inventando
     // cuentas y cifras. Entra solo si los demás no pueden y su lectura se
@@ -199,6 +248,13 @@ export const PROVEEDORES = (env: Record<string, string | undefined> = process.en
     respaldo: true,
   },
 ]
+
+/**
+ * Los que pueden usarse ahora: con su clave puesta y, si cuestan dinero, con el
+ * pestillo abierto. Una clave de pago configurada no es permiso para gastar.
+ */
+export const activos = (env: Record<string, string | undefined> = process.env): Proveedor[] =>
+  PROVEEDORES(env).filter((p) => p.clave && (!p.dePago || env['ALLOW_PAID_MODELS'] === 'true'))
 
 const cacheModelos = new Map<string, { hasta: number; ids: string[] }>()
 // Modelos sin cupo del día, entre peticiones: la instancia se reutiliza y el
@@ -405,7 +461,7 @@ export async function transcribirCapturas(
   /** La cuenta del enlace, si lo hay: la que deben mostrar las capturas. */
   cuentaEsperada?: string | null,
 ): Promise<{ lecturas: Lectura[]; fallos: string[] }> {
-  const proveedores = PROVEEDORES().filter((p) => p.clave)
+  const proveedores = activos()
   if (capturas.length === 0) return { lecturas: [], fallos: [] }
   if (proveedores.length === 0) {
     return {

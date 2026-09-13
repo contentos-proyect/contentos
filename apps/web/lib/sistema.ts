@@ -1,5 +1,7 @@
 import 'server-only'
+import { HUECOS, type Hueco } from '@contentos/core'
 import { db, mediaStack, modelRouter } from './engine'
+import { PROVEEDORES as PROVEEDORES_VISION, activos as activosVision } from './vision'
 
 /**
  * Qué tiene el sistema conectado y qué le falta.
@@ -24,6 +26,8 @@ export interface Proveedor {
 
 export interface EstadoSistema {
   proveedores: Proveedor[]
+  /** Lo que falta por construir, del catálogo de @contentos/core. */
+  huecos: Hueco[]
   pestilloDePago: boolean
   baseLocal: boolean
   carrilPesado: { configurado: boolean; motivo: string }
@@ -40,6 +44,15 @@ const COMO_ACTIVAR: Record<string, string> = {
   'cloudflare-flux': 'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
   'openrouter-free': 'Clave gratuita en openrouter.ai/keys → OPENROUTER_API_KEY',
   ollama: 'Solo si quieres correr un modelo en tu propio ordenador. No hace falta.',
+  // El lector de capturas nombra a los suyos en mayúscula: son los mismos
+  // proveedores, pero se registran aparte porque hacen otro trabajo.
+  Gemini: 'Clave gratuita en aistudio.google.com/apikey → GOOGLE_AI_API_KEY',
+  Mistral:
+    'Clave gratuita en console.mistral.ai/api-keys → MISTRAL_API_KEY (en el plan gratuito Mistral puede entrenar con lo que se le manda)',
+  OpenRouter: 'Clave gratuita en openrouter.ai/keys → OPENROUTER_API_KEY',
+  Cloudflare: 'Cuenta gratuita en Cloudflare → CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN',
+  DeepSeek:
+    'De pago, sin plan gratuito: DEEPSEEK_API_KEY y abrir el pestillo. Solo si alguna vez hace falta leer mucho de golpe.',
 }
 
 export async function estadoSistema(): Promise<EstadoSistema> {
@@ -103,6 +116,29 @@ export async function estadoSistema(): Promise<EstadoSistema> {
     }
   }
 
+  // --- Leer capturas de pantalla ---
+  // No salen del router de modelos: el lector mantiene su propia cadena porque
+  // necesita cosas que el router no tiene (elegir modelo por modalidad, cupos
+  // por modelo y por día, releer cuando un modelo se inventa la cuenta). Si no
+  // se listaran aquí, esta pantalla diría que hay menos proveedores de los que
+  // trabajan, que es lo que pasaba hasta hoy.
+  const leen = new Set(activosVision().map((p) => p.nombre))
+  for (const p of PROVEEDORES_VISION()) {
+    const disponible = leen.has(p.nombre)
+    proveedores.push({
+      nombre: p.nombre,
+      para: 'leer capturas de pantalla',
+      disponible,
+      ...(disponible
+        ? {}
+        : { motivo: p.clave ? 'de pago: el pestillo está cerrado' : 'falta la clave' }),
+      gratis: !p.dePago,
+      usadoHoy: 0,
+      limiteDiario: null,
+      ...(COMO_ACTIVAR[p.nombre] ? { comoActivar: COMO_ACTIVAR[p.nombre]! } : {}),
+    })
+  }
+
   // --- FFmpeg: la única pieza que no necesita nada ---
   const sonda = await media.probe.isAvailable()
   proveedores.unshift({
@@ -120,6 +156,7 @@ export async function estadoSistema(): Promise<EstadoSistema> {
 
   return {
     proveedores,
+    huecos: HUECOS,
     pestilloDePago: process.env['ALLOW_PAID_MODELS'] === 'true',
     baseLocal: !process.env['DATABASE_URL'],
     carrilPesado: {

@@ -110,6 +110,31 @@ export default async function AjustesSistema() {
       )}
 
       <section className="seccion">
+        <h2>Qué falta por construir</h2>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13.5 }}>
+          Esto no es una lista de deseos: es lo que el sistema sabe que le falta. Sale del catálogo
+          de proveedores, y una prueba impide que una capacidad se quede sin nadie detrás sin
+          aparecer aquí.
+        </p>
+        <div className="lista">
+          {estado.huecos.map((h) => (
+            <div className="fila" key={h.que}>
+              <div className="cuerpo">
+                <b>{h.titulo}</b>
+                <p>
+                  {h.falta}
+                  {h.bloqueadoPor ? ` Espera algo de fuera: ${h.bloqueadoPor}` : ''}
+                </p>
+              </div>
+              <span className={`tag ${h.bloqueadoPor ? 'warn' : ''}`}>
+                {h.bloqueadoPor ? 'te toca a ti' : 'por construir'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="seccion">
         <h2>Trabajo pesado</h2>
         <div className="card">
           <div className="between">

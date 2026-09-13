@@ -84,8 +84,49 @@ export function buildProviders(env: EnvLike = process.env): ModelProvider[] {
     )
   }
 
-  // 5 · De PAGO. Se registran para que el sistema sepa que existen, pero el
+  // 5 · Pasarela OpenAI-compatible puesta a mano. Cualquier intermediario que
+  //     hable el formato de OpenAI entra por aquí sin tocar código. No hay
+  //     adaptador para ninguna en concreto a propósito: su catálogo cambia sin
+  //     avisar y sin documentación oficial estable no hay nada que verificar.
+  //     Por eso el modelo es obligatorio: no se inventa un identificador que no
+  //     se ha podido comprobar.
+  const pasarela = env['AI_GATEWAY_BASE_URL']
+  if (pasarela && env['AI_GATEWAY_API_KEY'] && env['AI_GATEWAY_MODEL']) {
+    providers.push(
+      new OpenAiCompatProvider({
+        name: env['AI_GATEWAY_NAME'] ?? 'pasarela',
+        baseUrl: pasarela.replace(/\/$/, ''),
+        apiKey: env['AI_GATEWAY_API_KEY'],
+        model: env['AI_GATEWAY_MODEL'],
+        // Se presume gratuita porque la configura quien la usa; si la suya
+        // cobra, AI_GATEWAY_PAID=true la mete bajo el pestillo como a las demás.
+        free: env['AI_GATEWAY_PAID'] !== 'true',
+        tiers: ['fast', 'balanced'],
+        dailyLimit: Number(env['AI_GATEWAY_DAILY_LIMIT'] ?? 100),
+      }),
+    )
+  }
+
+  // 6 · De PAGO. Se registran para que el sistema sepa que existen, pero el
   //     router los ignora salvo ALLOW_PAID_MODELS=true.
+  if (env['DEEPSEEK_API_KEY']) {
+    providers.push(
+      new OpenAiCompatProvider({
+        name: 'deepseek',
+        baseUrl: 'https://api.deepseek.com',
+        apiKey: env['DEEPSEEK_API_KEY'],
+        model: env['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
+        free: false,
+        tiers: ['fast', 'balanced', 'deep'],
+        dailyLimit: null,
+        // Tarifa de horas valle publicada el 12/09/2026. Fuera de ellas cobra
+        // más, así que el libro de costes calcula un suelo, no el gasto exacto.
+        costPerMTokenInCents: 15,
+        costPerMTokenOutCents: 60,
+      }),
+    )
+  }
+
   if (env['OPENAI_API_KEY']) {
     providers.push(
       new OpenAiCompatProvider({

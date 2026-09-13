@@ -192,7 +192,16 @@ Tu §29 lo pide bien: no basta una sola fuente.
 
 ## 9. Registro de verificación
 
-Se rellena al implementar cada integración. Vacío a propósito: **es deuda pendiente, y quiero que se vea.**
+Se rellena al verificar cada integración, no al imaginarla. Las plataformas
+siguen sin verificar porque siguen sin construirse: **es deuda pendiente, y
+quiero que se vea.** Los proveedores de IA y multimedia, en cambio, ya tienen su
+fila, porque ya se usan.
+
+Una nota sobre TikTok: cambió su API el 4 de agosto de 2026 (OAuth 2.0, nuevos
+`Get User Info`, `List Videos` y `Query Videos`). No rompe nada **porque no hay
+integración**: lo único que existe es el canal de prueba, que deja el borrador y
+dice que falta pasar su auditoría. Cuando se construya, se construye contra la
+API nueva y esta fila se rellena entonces.
 
 | Proveedor     | Verificado el | Por | Cuotas | Limitaciones | Doc |
 | ------------- | ------------- | --- | ------ | ------------ | --- |
@@ -204,3 +213,21 @@ Se rellena al implementar cada integración. Vacío a propósito: **es deuda pen
 | Google Drive  | —             | —   | —      | —            | —   |
 | Canva         | —             | —   | —      | —            | —   |
 | Transcripción | —             | —   | —      | —            | —   |
+
+### Proveedores de IA y multimedia
+
+Verificado leyendo la documentación oficial o midiéndolo en producción. Lo que no
+se pudo verificar se dice así, y no se integra hasta verificarlo.
+
+| Proveedor        | Verificado el | Cómo                  | Cuotas                               | Limitaciones medidas                                                                                                            | Doc                                  |
+| ---------------- | ------------- | --------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| Google AI Studio | 12/09/2026    | en producción         | por día Y por modelo                 | su 429 del día es idéntico al del minuto salvo por el `quotaId` del cuerpo                                                      | ai.google.dev/gemini-api/docs        |
+| Mistral          | 12/09/2026    | en producción         | amplia, pocas peticiones por segundo | su 429 es por segundo (3 s, no 15); en el plan gratuito puede entrenar con lo enviado                                           | docs.mistral.ai                      |
+| OpenRouter       | 12/09/2026    | en producción         | por ruta `:free`                     | solo modelos que declaran aceptar imágenes; `ling-3.0-flash-vl` inventó dos cuentas y un «KIDS - MEXICO»                        | openrouter.ai/docs                   |
+| Cloudflare       | 12/09/2026    | en producción         | 10.000 neuronas/día COMPARTIDAS      | `llama-4-scout` inventó cuentas y cifras en cuatro lecturas: solo de respaldo                                                   | developers.cloudflare.com/workers-ai |
+| Groq             | 12/09/2026    | en producción         | ~1 captura/minuto en visión          | su `qwen` inventó la cuenta en 3 de 3 lecturas: **fuera** del lector de capturas, sigue en texto y audio                        | console.groq.com/docs                |
+| DeepSeek         | 12/09/2026    | documentación oficial | **ninguna gratuita**                 | `deepseek-flash` lee imágenes a 0,15/0,60 $ por millón en horas valle; `deepseek-v4-pro` NO lee imágenes                        | api-docs.deepseek.com                |
+| Token Harbor     | 12/09/2026    | **NO VERIFICABLE**    | desconocidas                         | su `/docs/models` devuelve 404 y la retención solo consta en reseñas de terceros: entra por la pasarela genérica, sin adaptador | tokenharbor.ai                       |
+| fal.ai           | 12/09/2026    | **SIN VERIFICAR**     | se dice 5/día en su sandbox          | todo lo que sabemos viene de un resumen, no de su página: hay que leerla antes de integrar                                      | docs.fal.ai                          |
+| OpenRouter vídeo | 12/09/2026    | **SIN VERIFICAR**     | rutas `:free` con límite             | generar vídeo no se pide por `/chat/completions`; falta leer la forma de su API                                                 | openrouter.ai/docs                   |
+| FFmpeg           | 12/09/2026    | en producción         | ninguna                              | es un binario: si no está instalado, `MediaProbe` lo dice                                                                       | ffmpeg.org/documentation.html        |

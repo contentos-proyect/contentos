@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **25 de agosto de 2026**. 457 pruebas en verde, todo commiteado.
+> Última sesión: **12 de septiembre de 2026**. 496 pruebas en verde, todo commiteado.
 
 ## Arrancar otra vez
 
@@ -87,7 +87,41 @@ verificar cuenta, enviar y reconciliar sin mandar nada a ninguna parte.
 - **Las credenciales se cifran atadas al proyecto.** Copiar la fila a otro
   proyecto no sirve: no descifra.
 
+## Lo que se hizo el 12 de septiembre
+
+Dos cosas, y la segunda importa más que la primera.
+
+**El lector de capturas dejó de perder minutos.** El sexto análisis real tardaba
+porque tomaba el cupo del día de Gemini por un límite pasajero y esperaba tres
+veces por modelo. Ahora el `quotaId` del cuerpo los distingue, Groq salió del
+lector (su `qwen` inventó la cuenta en las tres lecturas que hizo) y los 429 de
+Mistral se esperan 3 s en vez de 15. Las cinco situaciones están en
+`apps/web/lib/vision.test.ts`, que antes era un script del scratchpad.
+
+**El sistema dejó de mentir sobre sí mismo.** Había tres sitios que construían
+proveedores y la pantalla de Configuración mostraba dos: cuatro proveedores de
+visión trabajaban sin aparecer. Ahora hay un catálogo único en
+`packages/core/src/providers.ts` y tres pruebas que impiden que envejezca. La
+auditoría completa, las decisiones y su motivo están en
+[docs/AUTONOMOUS_CONTENT_OS.md](docs/AUTONOMOUS_CONTENT_OS.md), que es por donde
+hay que empezar a leer en la sesión siguiente.
+
+La conclusión de esa auditoría, por si no se lee nada más: **casi toda la
+arquitectura del sistema autónomo ya estaba construida**. Lo que falta es una
+pieza concreta, y es la de abajo.
+
 ## Lo siguiente, en orden
+
+### 0 · El plan de contenido (la pieza que falta)
+
+Sin esto, «gestiona el contenido de los próximos treinta días» no tiene dónde
+vivir. El diseño está acordado y escrito en
+[docs/AUTONOMOUS_CONTENT_OS.md](docs/AUTONOMOUS_CONTENT_OS.md): migración 0015
+con `content_plans` y `content_plan_slots`, agente planificador, bucle de
+adaptación que versiona el plan en vez de sobrescribirlo, y pantalla de
+calendario. **Parar el servidor antes de migrar** (la trampa de PGlite de arriba).
+
+### Después, lo que ya estaba en la lista
 
 1. **Adaptador real de YouTube.** El motor de publicación está probado; falta
    la implementación contra su API, y sobre todo decidir honestamente si puede
