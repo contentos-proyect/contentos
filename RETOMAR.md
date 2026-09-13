@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 716 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 755 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -74,7 +74,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 0 · Cimientos          | completa                                                  |
 | 1 · Fundación          | completa                                                  |
 | 2 · Investigación      | completa · **Drive: arquitectura lista, falta autorizar** |
-| 3 · Ingesta multimedia | completa                                                  |
+| 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB          |
 | 4 · Motor de vídeo     | completa: Remotion + FFmpeg                               |
 | 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles      |
 | 6 · Publicación        | motor completo · faltan las cuentas reales                |
@@ -84,7 +84,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta  |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                      |
 
-**716 pruebas en verde** en 41 ficheros (`npm test`). Lint, formato, tipos y
+**755 pruebas en verde** en 43 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -119,6 +119,14 @@ vacío, que sirve de testigo del aislamiento.
 3. **Ningún enlace roto en todo el producto.** GINO salió enlazando a `/plan` y
    a `/aprendizajes`, que no existen. Arreglado, y con dos pruebas que impiden
    que vuelva a pasar en cualquier pantalla.
+4. **Se sube un archivo desde el navegador** (imagen, audio, vídeo o documento,
+   hasta 8 MB). Se guarda ANTES de procesarse, en una sola transacción: si fuese
+   al revés, un vídeo subido con FFmpeg caído se perdería sin rastro. A una
+   imagen se le miran los bytes y no la extensión, porque la ruta que sirve los
+   objetos manda `nosniff` y un PNG etiquetado como JPEG no se vería nunca. Y el
+   motor aprendió a leer del almacén: un activo sin ruta se vuelca a disco la
+   primera vez que FFmpeg lo necesita, con el hash por nombre, así que la
+   segunda vez sale gratis.
 
 ## Lo siguiente, en orden
 
@@ -130,18 +138,16 @@ vacío, que sirve de testigo del aislamiento.
    motor avanza cuando alguien abre la web o corre `npm run worker`. Activarlo es
    lo que convierte «gestiona los próximos treinta días» en algo que pasa sin
    que nadie mire.
-3. **Subida de archivos desde el navegador.** Ya hay almacén de objetos, así que
-   esto dejó de depender de nada externo: es la pieza más barata que queda y
-   quita la última cosa que se pide por ruta de archivo.
-4. **Adaptador real de YouTube.** El motor de publicación está probado; falta la
+3. **Adaptador real de YouTube.** El motor de publicación está probado; falta la
    implementación contra su API, y sobre todo decidir honestamente si puede
    implementar `findByIdempotency`
    ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
-5. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
-   el agente que barra la carpeta y arranque el trabajo al ver algo nuevo.
-6. **Editar y componer imágenes** (recortar a 9:16, texto encima, collage). La
+4. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
+   el agente que barra la carpeta y arranque el trabajo al ver algo nuevo. Es lo
+   que resuelve el vídeo largo: lo que no cabe en 8 MB entra por ahí.
+5. **Editar y componer imágenes** (recortar a 9:16, texto encima, collage). La
    generación ya está; esto es FFmpeg y plantillas, sin coste nuevo.
-7. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
+6. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
    modelo gratuito la mapee a una de las diecisiete habilidades —nunca a una
    acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
 
@@ -207,7 +213,7 @@ Y cuando toque desplegar de verdad:
 
 ## Notas de la máquina (ahorran tiempo en la sesión siguiente)
 
-- **La herramienta Bash devuelve vacío** en este equipo: siete comprobaciones,
+- **La herramienta Bash devuelve vacío** en este equipo: ocho comprobaciones,
   ni `echo` sale. Todo el trabajo de consola va por PowerShell con rutas
   absolutas.
 - **Los here-strings de PowerShell rompen `git commit -m`.** El mensaje se
