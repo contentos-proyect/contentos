@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asProjectId, type ProjectId } from '@contentos/core'
+import { asProjectId, type ProjectId, type WorkflowSpec } from '@contentos/core'
 import {
   createRun,
   enEspera,
@@ -847,20 +847,28 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
   const spec = ESPECIFICACIONES[intencion.habilidad]
   if (!spec) return ['No sé hacer eso todavía.']
 
+  // Sin objeto no se dibuja. `suficiente` ya lo impide —una imagen sin prompt no
+  // pasa del 0,2 de confianza—, pero encolar un run con el prompt vacío gastaría
+  // una llamada para devolver una imagen de nada, y eso vale una comprobación.
+  if (intencion.habilidad === 'imagen' && !intencion.argumento) {
+    return ['Me falta de qué. Dime «genera una imagen de…» y la hago.']
+  }
+
   // El prompt de la imagen viaja como parámetro del paso, igual que desde el
   // formulario de la biblioteca: un camino, no dos.
-  const esImagen = intencion.habilidad === 'imagen'
-  await createRun(database, {
-    projectId,
-    spec: esImagen
+  const conPrompt: WorkflowSpec =
+    intencion.habilidad === 'imagen'
       ? {
-          ...IMAGE_WORKFLOW,
-          steps: IMAGE_WORKFLOW.steps.map((paso) =>
+          ...spec,
+          steps: spec.steps.map((paso) =>
             paso.key === 'image' ? { ...paso, with: { prompt: intencion.argumento, n: 1 } } : paso,
           ),
         }
-      : // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (spec as any),
+      : spec
+
+  await createRun(database, {
+    projectId,
+    spec: conPrompt,
     trigger: { type: 'manual', detail: { origin: 'gino' } },
     idempotencyKey: `gino:${intencion.habilidad}:${Date.now()}`,
   })
@@ -874,7 +882,7 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
 }
 
 /** Qué ciclo lanza cada encargo. Los que no están aquí no son ciclos. */
-const ESPECIFICACIONES: Partial<Record<Habilidad, { key: string; version: number }>> = {
+const ESPECIFICACIONES: Partial<Record<Habilidad, WorkflowSpec>> = {
   imagen: IMAGE_WORKFLOW,
   investigar: RESEARCH_WORKFLOW,
   escribir: CONTENT_WORKFLOW,
