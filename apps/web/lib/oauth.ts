@@ -1,6 +1,6 @@
 import 'server-only'
 import type { ProjectId } from '@contentos/core'
-import { cifrar, descifrar, leerKek, secretoAleatorio } from '@contentos/core'
+import { cifrar, descifrar, leerKek, secretoAleatorio, SinClaveMaestra } from '@contentos/core'
 import { db } from './engine'
 
 /**
@@ -227,15 +227,6 @@ async function alargarTokenMeta(corto: TokenCanjeado): Promise<TokenCanjeado> {
 // ---------------------------------------------------------------------------
 // Guardar y recuperar, siempre cifrado
 // ---------------------------------------------------------------------------
-
-export class SinClaveMaestra extends Error {
-  constructor() {
-    super(
-      'Falta CONTENTOS_KEK. Sin clave maestra no se guardan credenciales: ' +
-        'dejarlas en claro «de momento» es exactamente cómo se filtran.',
-    )
-  }
-}
 
 export interface CredencialGuardada {
   accessToken: string

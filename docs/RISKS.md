@@ -100,15 +100,15 @@ No es hipotético: en cuanto rastreas contenido abierto, aparece.
 
 ## Riesgos menores, vigilados
 
-| #   | Riesgo                                 | Mitigación                                                        |
-| --- | -------------------------------------- | ----------------------------------------------------------------- |
-| R12 | Canales de Drive caducados en silencio | Renovación programada + barrido diario de reconciliación          |
-| R13 | Pérdida del KEK                        | Copia en gestor de contraseñas; asumido como punto único de fallo |
-| R14 | Doble publicación por reintento        | Clave de idempotencia + reconciliación en dos fases               |
-| R15 | El tick muere y nadie se entera        | Alerta de latido a los 10 min sin tick                            |
-| R16 | Deriva de calidad al cambiar de modelo | Evals por agente antes de cambiar                                 |
-| R17 | Base de conocimiento envejecida        | `expires_at` + limpieza periódica                                 |
-| R18 | Estado de Supabase Vault / pgsodium    | Cifrado a nivel de aplicación como plan por defecto               |
+| #   | Riesgo                                 | Mitigación                                                                                           |
+| --- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| R12 | Canales de Drive caducados en silencio | **Eliminado por diseño:** no hay canales. Solo barrido ([ADR-0025](ADR/0025-material-donde-esta.md)) |
+| R13 | Pérdida del KEK                        | Copia en gestor de contraseñas; asumido como punto único de fallo                                    |
+| R14 | Doble publicación por reintento        | Clave de idempotencia + reconciliación en dos fases                                                  |
+| R15 | El tick muere y nadie se entera        | Alerta de latido a los 10 min sin tick                                                               |
+| R16 | Deriva de calidad al cambiar de modelo | Evals por agente antes de cambiar                                                                    |
+| R17 | Base de conocimiento envejecida        | `expires_at` + limpieza periódica                                                                    |
+| R18 | Estado de Supabase Vault / pgsodium    | Cifrado a nivel de aplicación como plan por defecto                                                  |
 
 ---
 

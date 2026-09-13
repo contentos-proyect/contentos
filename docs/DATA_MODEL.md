@@ -209,16 +209,22 @@ create table assets (
   project_id   uuid not null references projects(id) on delete cascade,
   kind         text not null,   -- video|image|audio|document
   origin       text not null,   -- drive|upload|generated|external
-  storage_key  text not null,
+  -- Las TRES formas de llegar al contenido, por lo que cuesta cada una:
+  path         text,            -- disco del proceso; muere con la invocación
+  storage_key  text,            -- tabla `objects`, hasta 8 MB (ADR-0024)
+  remote_uri   text,            -- 'drive:<fileId>@<version>' (ADR-0025)
+  filename     text,
   bytes        bigint,
-  checksum     bytea,
+  checksum     bytea not null,
   duration_ms  int,
   width        int,
   height       int,
-  drive_file_id text,
+  status       text not null,   -- registered|probing|ready|failed
   meta         jsonb,
   created_at   timestamptz not null default now(),
-  unique (project_id, checksum)   -- el mismo vídeo subido dos veces no se procesa dos veces
+  unique (project_id, checksum),  -- el mismo vídeo subido dos veces no se procesa dos veces
+  constraint assets_tiene_contenido
+    check (path is not null or storage_key is not null or remote_uri is not null)
 );
 
 create table transcripts (
@@ -235,6 +241,8 @@ create table transcripts (
 ```
 
 **`unique (project_id, checksum)` sobre `assets` es una de las líneas más rentables del esquema.** Transcribir y renderizar es lo caro; que un re-sync de Drive vuelva a procesar el mismo archivo es el error más fácil y más caro de cometer.
+
+**`assets_tiene_contenido` es la invariante que impide el activo fantasma:** una fila con ficha, transcripción y análisis, y ningún sitio de donde sacar los bytes. Un activo siempre sabe dónde está su contenido, por uno de los tres caminos, y quien lo necesita los pide en ese orden —disco, almacén, remoto— porque ese es el orden de lo que cuestan.
 
 `storage_key` apunta al almacén de objetos, y mientras no haya bucket ese almacén es una tabla más ([ADR-0024](ADR/0024-objetos-pequenos-en-postgres.md)):
 
@@ -254,6 +262,36 @@ create table objects (
 ```
 
 El techo de 8 MB es una barrera de diseño, no prudencia: impide que la base de datos se convierta en un almacén de vídeo por inercia. Y como la clave se deriva del contenido, un reintento del motor guarda los mismos bytes bajo la misma clave y no ocupa nada nuevo.
+
+Lo que no cabe ahí entra por `remote_uri`, y las dos tablas que lo hacen posible son las carpetas vigiladas y lo ya visto ([ADR-0025](ADR/0025-material-donde-esta.md)):
+
+```sql
+create table drive_folders (
+  id           uuid primary key default uuid_generate_v7(),
+  project_id   uuid not null references projects(id) on delete cascade,
+  folder_id    text not null,            -- el de Drive, el que sale en la URL
+  folder_name  text not null,
+  enabled      boolean not null default true,
+  on_new       text not null             -- ignore|ingest|understand
+                 check (on_new in ('ignore','ingest','understand')),
+  page_token   text,                     -- sin usar, y a propósito: ver ADR-0025
+  last_sync_at timestamptz,
+  last_error   jsonb,                    -- {at, motivo}: lo enseña Conexiones
+  unique (project_id, folder_id)
+);
+
+create table drive_seen (
+  project_id  uuid not null references projects(id) on delete cascade,
+  folder_id   text not null,
+  file_id     text not null,
+  version     text not null,             -- la de Drive: sube al editar sin cambiar el id
+  asset_id    uuid,
+  seen_at     timestamptz not null default now(),
+  primary key (project_id, file_id)
+);
+```
+
+`on_new` es lo que decide qué pasa con lo que aparece, y vive en la **carpeta**, no en el workflow: cambiar de «solo regístralo» a «procésalo entero» no toca código ni versiona nada. Y `drive_seen` guarda la versión, no solo el identificador, porque es la única forma de distinguir «ya lo tengo» de «lo editaron».
 
 ```sql
 create table edls (                       -- el timeline declarativo, ver ADR-0006

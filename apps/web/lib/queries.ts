@@ -629,6 +629,15 @@ export interface ActivoRow {
   analizado: boolean
   /** Clave en el almacén de objetos. `null` = vive en el disco de la máquina. */
   storage_key: string | null
+  /**
+   * El archivo del que salió, cuando sigue viviendo fuera (ADR-0025).
+   *
+   * Es la tercera forma de localizar el contenido, y la única para lo que no
+   * cabe en el almacén. Aquí importa porque un activo sin `storage_key` no se
+   * puede abrir desde el navegador, y la pantalla tiene que decir **por qué**:
+   * «en Drive» es una explicación; una fila sin enlace ni nota parece un error.
+   */
+  remote_uri: string | null
   prompt: string | null
   /**
    * Qué versión de otra imagen es esto; `null` si es original.
@@ -655,8 +664,8 @@ export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRo
   return database.withProject(projectId, (sql) =>
     sql.query<ActivoRow>(
       `select a.id, a.kind, a.filename, a.bytes::text as bytes, a.duration_ms,
-              a.width, a.height, a.status, a.created_at, a.storage_key, a.prompt,
-              a.variant, a.source_asset_id,
+              a.width, a.height, a.status, a.created_at, a.storage_key, a.remote_uri,
+              a.prompt, a.variant, a.source_asset_id,
               (select string_agg(d.variant, ',')
                  from assets d where d.source_asset_id = a.id) as variantes,
               exists(select 1 from transcripts t where t.asset_id = a.id) as transcrito,
@@ -1106,7 +1115,7 @@ export interface CarpetaDrive {
   enabled: boolean
   on_new: string
   last_sync_at: string | null
-  last_error: { motivo?: string } | null
+  last_error: { at?: string; motivo?: string } | null
   created_at: string
 }
 

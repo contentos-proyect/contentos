@@ -18,6 +18,7 @@ import {
   mediaFactcheck,
   type MediaDeps,
 } from './media/handlers'
+import { createDriveSync, type DriveDeps } from './drive/handlers'
 import {
   createContentIdeas,
   createContentScript,
@@ -124,6 +125,7 @@ export interface RegistryDeps {
   research?: ResearchDeps
   video?: VideoDeps
   media?: MediaDeps
+  drive?: DriveDeps
   content?: ContentDeps
   publish?: PublishDeps
   learning?: LearningDeps
@@ -134,6 +136,7 @@ export function createRegistry({
   research,
   video,
   media,
+  drive,
   content,
   publish,
   learning,
@@ -211,6 +214,13 @@ export function createRegistry({
         handler: createMediaImageCard(media),
         description: 'Compone titular y collage sobre la imagen, por el camino del vídeo',
       })
+  }
+
+  if (drive) {
+    registry.register('drive.sync', {
+      handler: createDriveSync(drive),
+      description: 'Revisa las carpetas vigiladas de Drive y trae lo que haya aparecido',
+    })
   }
 
   if (content) {
@@ -707,11 +717,46 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * Ir a buscar lo que apareció en Drive.
+ *
+ * Un solo paso, en el carril pesado y con quince minutos de plazo, y las tres
+ * cosas por la misma razón: este paso DESCARGA. Un vídeo de media hora son
+ * cientos de megas por la red y luego un hash sobre todos ellos; eso no cabe en
+ * el presupuesto de una función serverless ni debe intentarlo.
+ *
+ * Se dispara solo desde el reloj —cada pocas horas basta— y también a mano
+ * desde la pantalla de conexiones, para cuando alguien acaba de dejar un
+ * archivo en la carpeta y no quiere esperar al siguiente barrido.
+ *
+ * Lo que hace con lo que encuentra NO está aquí: está en cada carpeta, en su
+ * columna `on_new`. Es decisión de quien vigila la carpeta, no del workflow, y
+ * puede cambiar sin tocar código ni versionar nada.
+ */
+export const DRIVE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'drive.sync',
+  version: 1,
+  description: 'Revisa las carpetas vigiladas de Drive y trae el material nuevo',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'sync',
+      uses: 'drive.sync',
+      lane: 'heavy',
+      priority: 5,
+      timeoutS: 900,
+      retries: 1,
+      with: { maxFiles: 15, maxMb: 600 },
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  DRIVE_WORKFLOW,
   IMAGE_WORKFLOW,
   IMAGE_FORMAT_WORKFLOW,
   IMAGE_CARD_WORKFLOW,

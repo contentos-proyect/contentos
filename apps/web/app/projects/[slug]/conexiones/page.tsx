@@ -10,6 +10,7 @@ import {
   conectarEnsayoAction,
   desconectarAction,
   quitarCarpetaAction,
+  sincronizarDriveAction,
 } from '../../../acciones'
 
 export const dynamic = 'force-dynamic'
@@ -25,6 +26,21 @@ const MENSAJES: Record<string, { cls: string; texto: string }> = {
   'sin-token': { cls: 'err', texto: 'La plataforma no devolvió ningún token utilizable.' },
   'canje-fallido': { cls: 'err', texto: 'No se pudo canjear el código por un token.' },
   'proveedor-desconocido': { cls: 'err', texto: 'Ese proveedor no existe.' },
+}
+
+/**
+ * Qué le pasa de verdad a una carpeta vigilada.
+ *
+ * La columna guarda `understand` / `ingest` / `ignore`, que son las palabras del
+ * esquema, no las de nadie. Y `ignore` en verde junto a «revisada hace 2 h»
+ * diría lo contrario de lo que ocurre: esa carpeta ni siquiera se mira, porque
+ * el barrido la descarta en la consulta.
+ */
+const ESTADO: Record<string, { cls: string; texto: string }> = {
+  understand: { cls: 'ok', texto: 'se procesa entero' },
+  ingest: { cls: 'ok', texto: 'solo se registra' },
+  ignore: { cls: '', texto: 'sin revisar' },
+  pausada: { cls: '', texto: 'pausada' },
 }
 
 /**
@@ -242,31 +258,55 @@ export default async function Conexiones({
             </form>
 
             {carpetas.length > 0 && (
-              <div className="lista">
-                {carpetas.map((c) => (
-                  <div className="fila" key={c.id}>
-                    <span style={{ color: 'var(--muted)' }}>
-                      <Icon name="nube" size={16} />
-                    </span>
-                    <div className="cuerpo">
-                      <b>{c.folder_name}</b>
-                      <p className="mono">
-                        {c.folder_id} ·{' '}
-                        {c.last_sync_at ? `revisada ${hace(c.last_sync_at)}` : 'sin revisar aún'}
-                      </p>
-                    </div>
-                    <span className={`tag ${c.enabled ? 'ok' : ''}`}>
-                      {c.enabled ? c.on_new : 'pausada'}
-                    </span>
-                    <form action={quitarCarpetaAction}>
-                      <input type="hidden" name="projectId" value={proyecto.id} />
-                      <input type="hidden" name="slug" value={slug} />
-                      <input type="hidden" name="folderId" value={c.id} />
-                      <BotonEnviar className="ghost peligro">Quitar</BotonEnviar>
-                    </form>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="between" style={{ marginBottom: 4 }}>
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    {carpetas.length === 1
+                      ? '1 carpeta vigilada'
+                      : `${carpetas.length} carpetas vigiladas`}
+                    . Se revisan solas cada pocas horas.
+                  </span>
+                  <form action={sincronizarDriveAction}>
+                    <input type="hidden" name="projectId" value={proyecto.id} />
+                    <input type="hidden" name="slug" value={slug} />
+                    <BotonEnviar className="ghost">Sincronizar ahora</BotonEnviar>
+                  </form>
+                </div>
+
+                <div className="lista">
+                  {carpetas.map((c) => {
+                    const estado = ESTADO[c.enabled ? c.on_new : 'pausada'] ?? ESTADO['pausada']!
+                    return (
+                      <div className="fila" key={c.id}>
+                        <span style={{ color: 'var(--muted)' }}>
+                          <Icon name="nube" size={16} />
+                        </span>
+                        <div className="cuerpo">
+                          <b>{c.folder_name}</b>
+                          <p className="mono">
+                            {c.folder_id} ·{' '}
+                            {c.last_sync_at
+                              ? `revisada ${hace(c.last_sync_at)}`
+                              : 'sin revisar aún'}
+                          </p>
+                          {c.last_error?.motivo && (
+                            <p style={{ color: 'var(--err)' }}>
+                              Última revisión fallida: {c.last_error.motivo}
+                            </p>
+                          )}
+                        </div>
+                        <span className={`tag ${estado.cls}`}>{estado.texto}</span>
+                        <form action={quitarCarpetaAction}>
+                          <input type="hidden" name="projectId" value={proyecto.id} />
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="folderId" value={c.id} />
+                          <BotonEnviar className="ghost peligro">Quitar</BotonEnviar>
+                        </form>
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
             )}
           </>
         )}

@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 907 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 920 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -75,7 +75,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | ---------------------- | ----------------------------------------------------------- |
 | 0 · Cimientos          | completa                                                    |
 | 1 · Fundación          | completa                                                    |
-| 2 · Investigación      | completa · **Drive: arquitectura lista, falta autorizar**   |
+| 2 · Investigación      | completa · **Drive barre solo; falta conectar la cuenta**   |
 | 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB            |
 | 4 · Motor de vídeo     | completa: Remotion + FFmpeg                                 |
 | 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles        |
@@ -86,7 +86,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta    |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**907 pruebas en verde** en 48 ficheros (`npm test`). Lint, formato, tipos y
+**920 pruebas en verde** en 49 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -159,6 +159,25 @@ vacío, que sirve de testigo del aislamiento.
    hablando: «ponle un titular que diga «Abrimos los domingos» en cuadrado». El
    titular se pide entre comillas porque es texto literal, y una palabra de
    formato dentro del titular ya no cambia el formato del rótulo.
+8. **Dejas el vídeo en una carpeta de Drive y el sistema lo recoge.** Era el
+   único agujero que quedaba para el material grande: el navegador sube hasta
+   8 MB y un vídeo de media hora no cabe. Ahora un activo puede decir dónde está
+   su contenido de **tres** formas —disco, almacén, o `drive:<id>@<versión>`
+   (migración `0018`, [ADR-0025](docs/ADR/0025-material-donde-esta.md))—, y quien
+   necesita los bytes los pide en ese orden. Lo que cabe en 8 MB entra en el
+   almacén y se comporta igual que una subida; lo que no, se queda apuntando a
+   Drive y se trae cuando hace falta. El `checksum` sigue siendo el SHA-256 de
+   los bytes de verdad —no el MD5 que regala Drive—, así que el mismo vídeo
+   subido antes desde el móvil y visto después en la carpeta es **una** fila. La
+   carpeta decide qué pasa con lo nuevo (`on_new`), y con «procesarlo entero»
+   arranca sola la transcripción y la comprensión. Lo que no se pudo traer
+   —demasiado grande, tipo no tratado, documento nativo de Google— deja un
+   evento con su motivo y **no se marca como visto**, así que subir el techo lo
+   recoge en el siguiente barrido. Un fallo de una carpeta se escribe en su fila
+   y se enseña en Conexiones, donde además hay un botón «Sincronizar ahora».
+   Trece pruebas, con el doble puesto en `fetch` y no en el cliente: la
+   construcción de la consulta, la paginación, la descarga en streaming y el
+   hash se ejecutan de verdad.
 
 ## Lo siguiente, en orden
 
@@ -174,10 +193,7 @@ vacío, que sirve de testigo del aislamiento.
    implementación contra su API, y sobre todo decidir honestamente si puede
    implementar `findByIdempotency`
    ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
-4. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
-   el agente que barra la carpeta y arranque el trabajo al ver algo nuevo. Es lo
-   que resuelve el vídeo largo: lo que no cabe en 8 MB entra por ahí.
-5. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
+4. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
    modelo gratuito la mapee a una de las diecinueve habilidades —nunca a una
    acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
 

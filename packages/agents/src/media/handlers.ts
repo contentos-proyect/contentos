@@ -32,6 +32,7 @@ import {
   type StillResult,
   type Theme,
 } from '@contentos/video'
+import { traerRemoto } from '../drive/handlers'
 
 /**
  * Pipeline de comprensión de vídeo.
@@ -88,25 +89,33 @@ async function sha256(path: string): Promise<Buffer> {
 interface DondeEsta {
   path: string | null
   storage_key: string | null
+  remote_uri: string | null
 }
 
 /**
  * Ruta local de un activo, venga de donde venga.
  *
- * Un activo tiene su contenido en uno de dos sitios: en el disco de la máquina
- * que ejecuta el trabajo (`path`, lo que se ingiere por ruta) o en el almacén de
- * objetos (`storage_key`, lo que se sube desde el navegador). FFmpeg solo sabe
- * leer archivos, así que lo segundo se vuelca a `workDir` la primera vez que
- * hace falta.
+ * Un activo tiene su contenido en uno de TRES sitios, y el orden en que se
+ * miran es el orden de lo que cuesta llegar a ellos:
  *
- * No es una caché con invalidación ni falta que hace: el nombre del archivo
- * lleva el hash del contenido, así que si ya está ahí ES el contenido correcto.
- * Por eso se puede saltar la escritura sin comprobar nada más.
+ *   1. `path`        — ya está en el disco de esta máquina. Gratis.
+ *   2. `storage_key` — en el almacén de objetos. Una consulta y una escritura.
+ *   3. `remote_uri`  — fuera, en Drive. Hay que ir a buscarlo por la red.
+ *
+ * El tercero es lo que hace que un vídeo de media hora exista aquí sin ocupar
+ * la base de datos: el almacén tiene un techo de 8 MB por fila, así que lo
+ * grande se queda donde está y viene cuando se le llama (migración 0018).
+ *
+ * En los tres casos, si el archivo ya está escrito se usa tal cual. No es una
+ * caché con invalidación ni falta que hace: el nombre del archivo lleva dentro
+ * la identidad del contenido —su hash en el almacén, su versión en Drive—, así
+ * que si está ahí ES el contenido correcto.
  */
 async function rutaLocal(ctx: StepContext, deps: MediaDeps, asset: DondeEsta): Promise<string> {
   if (asset.path) return asset.path
   const clave = asset.storage_key
   if (!clave) {
+    if (asset.remote_uri) return await traerRemoto(ctx, asset.remote_uri, deps.workDir)
     throw new ContentOsError('El activo no tiene ni ruta ni clave: no hay contenido que leer', {
       class: 'terminal',
     })
@@ -122,6 +131,10 @@ async function rutaLocal(ctx: StepContext, deps: MediaDeps, asset: DondeEsta): P
 
   const objeto = await ctx.db.run((sql) => leerObjeto(sql, clave))
   if (!objeto) {
+    // La fila del almacén desapareció —una poda agresiva, una restauración a
+    // medias—. Si el activo sabe además de dónde vino, se va a buscarlo antes
+    // que declararlo perdido: el original sigue estando donde siempre.
+    if (asset.remote_uri) return await traerRemoto(ctx, asset.remote_uri, deps.workDir)
     throw new ContentOsError(`El almacén no tiene "${clave}"`, { class: 'terminal' })
   }
   await mkdir(deps.workDir, { recursive: true })
@@ -146,7 +159,7 @@ async function sondarGuardado(
 ): Promise<JsonValue> {
   const asset = await ctx.db.run((sql) =>
     sql.maybeOne<DondeEsta & { filename: string | null; status: string }>(
-      `select path, storage_key, filename, status from assets where id = $1`,
+      `select path, storage_key, remote_uri, filename, status from assets where id = $1`,
       [assetId],
     ),
   )
@@ -361,9 +374,11 @@ export function createMediaTranscribe(deps: MediaDeps): StepHandler {
     const asset = await ctx.db.run((sql) =>
       sql.maybeOne<
         DondeEsta & { has_audio: boolean; duration_ms: number; filename: string | null }
-      >(`select path, storage_key, has_audio, duration_ms, filename from assets where id = $1`, [
-        assetId,
-      ]),
+      >(
+        `select path, storage_key, remote_uri, has_audio, duration_ms, filename
+           from assets where id = $1`,
+        [assetId],
+      ),
     )
     if (!asset) throw new ContentOsError(`No existe el activo ${assetId}`, { class: 'terminal' })
     if (!asset.has_audio) {
@@ -572,7 +587,8 @@ export function createMediaUnderstand(deps: MediaDeps): StepHandler {
 
     const asset = await ctx.db.run((sql) =>
       sql.one<DondeEsta & { filename: string | null; duration_ms: number; probe: JsonObject }>(
-        `select path, storage_key, filename, duration_ms, probe from assets where id = $1`,
+        `select path, storage_key, remote_uri, filename, duration_ms, probe
+           from assets where id = $1`,
         [assetId],
       ),
     )
@@ -1121,7 +1137,8 @@ export function createMediaImageFormat(deps: MediaDeps): StepHandler {
 
     const fuente = await ctx.db.run((sql) =>
       sql.maybeOne<Fuente>(
-        `select path, storage_key, filename, kind, width, height from assets where id = $1`,
+        `select path, storage_key, remote_uri, filename, kind, width, height
+             from assets where id = $1`,
         [assetId],
       ),
     )
@@ -1446,7 +1463,8 @@ export function createMediaImageCard(deps: MediaDeps): StepHandler {
     for (const id of fondosPedidos(ctx.params, ctx.outputs, ctx.input)) {
       const fila = await ctx.db.run((sql) =>
         sql.maybeOne<Fuente>(
-          `select path, storage_key, filename, kind, width, height from assets where id = $1`,
+          `select path, storage_key, remote_uri, filename, kind, width, height
+             from assets where id = $1`,
           [id],
         ),
       )

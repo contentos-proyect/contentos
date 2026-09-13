@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import type { Logger } from '@contentos/core'
 import type { Db } from '@contentos/db'
-import { registerWorkflow, type EngineDeps } from '@contentos/engine'
+import { createRun, registerWorkflow, type EngineDeps } from '@contentos/engine'
 import { FetchAdapter, createRouter, type ModelRouter } from '@contentos/adapters'
 import {
   FfmpegRenderer,
@@ -11,7 +11,7 @@ import {
 } from '@contentos/video'
 import { buildMediaStack, type MediaStack } from '@contentos/media'
 import { buildPublishStack, type PublishStack } from '@contentos/publish'
-import { BUILTIN_WORKFLOWS } from './builtin'
+import { BUILTIN_WORKFLOWS, MEDIA_UNDERSTAND_WORKFLOW } from './builtin'
 import { createRegistry } from './builtin'
 import { DbUsageStore } from './usage-store'
 
@@ -100,6 +100,30 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
       workDir: join(paths.outDir, 'media'),
       quota: usage,
       still: ffmpeg,
+    },
+    drive: {
+      // EL MISMO directorio que multimedia, y no es un descuido: lo que el
+      // barrido acaba de bajar es exactamente lo que la sonda va a pedir un
+      // minuto después. Dos directorios serían el mismo vídeo descargado dos
+      // veces.
+      workDir: join(paths.outDir, 'media'),
+      env,
+      // Lo que cierra el circuito: de «apareció un archivo en la carpeta» a
+      // «el sistema ya lo entendió», sin que nadie pulse nada.
+      //
+      // Va inyectado porque un paso solo recibe la transacción acotada de su
+      // proyecto, y arrancar una ejecución necesita la conexión entera. Aquí sí
+      // la hay. La clave de idempotencia es el activo: si el mismo archivo
+      // vuelve a pasar por el barrido —una carpeta movida, un reintento— no se
+      // crea una segunda comprensión del mismo vídeo.
+      entender: (projectId, assetId) =>
+        createRun(db, {
+          projectId,
+          spec: MEDIA_UNDERSTAND_WORKFLOW,
+          trigger: { type: 'event', detail: { origin: 'system', source: 'drive.sync' } },
+          input: { assetId },
+          idempotencyKey: `media.understand:${assetId}`,
+        }),
     },
     content: { router },
     publish: { publishers: publish.publishers },

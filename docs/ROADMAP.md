@@ -6,28 +6,32 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 
 ---
 
-## Estado a 22 de agosto de 2026
+## Estado a 13 de septiembre de 2026
 
-| Fase                     | Estado                          | Verificación                            |
-| ------------------------ | ------------------------------- | --------------------------------------- |
-| 0 · Cimientos            | **completa**                    | canarios de aislamiento en CI           |
-| 1 · Fundación            | **completa**                    | panel y latido verificados en navegador |
-| 2 · Drive + Research     | **casi completa** · falta Drive | 60 hallazgos reales · contradicciones   |
-| 4 · Edición (adelantada) | **motor completo**              | MP4 reales con Remotion y FFmpeg        |
-| 3, 5–8                   | pendientes                      |                                         |
+| Fase                     | Estado             | Verificación                                             |
+| ------------------------ | ------------------ | -------------------------------------------------------- |
+| 0 · Cimientos            | **completa**       | canarios de aislamiento en CI                            |
+| 1 · Fundación            | **completa**       | panel y latido verificados en navegador                  |
+| 2 · Drive + Research     | **completa**       | 60 hallazgos reales · contradicciones · barrido de Drive |
+| 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
+| 3, 5–8                   | pendientes         |                                                          |
 
-**296 pruebas en verde.** Lo verificado de punta a punta:
+**920 pruebas en verde, en 49 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
 - Investigación real contra un RSS público, con fuente y fecha.
 - Cifras incompatibles entre fuentes: se avisa y **no se sobrescribe** ninguna.
 - Los hallazgos se convierten en vídeo 9:16 y 1:1 desde un solo timeline.
+- Un archivo que aparece en una carpeta de Drive se registra solo, con el hash de
+  sus bytes, y arranca su comprensión sin que nadie toque nada.
 - Aislamiento entre proyectos en datos, investigación y vídeo.
 - Todo **sin gastar un céntimo y sin Docker**.
 
-El motor de vídeo (fase 4) se adelantó a petición. Lo que falta de la fase 2
-es el adapter de Google Drive, bloqueado en credenciales de Google.
+El motor de vídeo (fase 4) se adelantó a petición. El barrido de Drive cerró la
+fase 2 el 13/09/2026: el código está entero y probado contra un doble de la API,
+y lo único que falta para verlo con archivos de verdad es que Alberto conecte su
+cuenta de Google en «Conexiones».
 
 ---
 
@@ -80,7 +84,7 @@ El sistema respira: hay proyectos, hay trabajos, y algo se mueve solo.
 
 Aquí aparece por primera vez el comportamiento que describías: creas _VACAS_, te vas, y a la vuelta hay trabajo hecho.
 
-- Adapter de Drive: OAuth, `changes.list` incremental, watches + renovación + barrido de reconciliación
+- ~~Adapter de Drive: OAuth, `changes.list` incremental, watches + renovación + barrido de reconciliación~~ → **hecho, y más simple: solo barrido.** Sin watches (un canal caducado deja de notificar sin dar error) y sin `changes.list` (su testigo es de la cuenta, no de la carpeta). [ADR-0025](ADR/0025-material-donde-esta.md)
 - Fuentes por proyecto, planificador adaptativo, ETag/fingerprint
 - Research Agent: fetch → extraer → deduplicar → evaluar → `knowledge_items`
 - `claims` + detección de contradicciones

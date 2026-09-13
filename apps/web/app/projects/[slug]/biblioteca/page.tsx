@@ -280,7 +280,10 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   {tam(a.bytes)}
                   {a.duration_ms ? ` · ${duracion(a.duration_ms)}` : ''}
                   {a.width ? ` · ${a.width}×${a.height}` : ''}
-                  {a.storage_key ? ' · en el almacén' : ''}
+                  {/* Dónde están los bytes. Un activo sin enlace y sin nota
+                      parece roto; «en Drive» explica por qué no se abre desde
+                      aquí y a la vez que el sistema sí sabe alcanzarlo. */}
+                  {a.storage_key ? ' · en el almacén' : a.remote_uri ? ' · en Drive' : ''}
                   {a.variantes ? ` · ${formatosHechos(a.variantes).size} formatos` : ''}
                 </p>
               </div>

@@ -100,25 +100,26 @@ Lo que recuerdo: la API v2 tiene niveles de acceso, el gratuito es muy limitado 
 
 ---
 
-## 4. Google Drive
+## 4. Google Drive · **construido** (13/09/2026)
 
-La integración con mejor relación valor/esfuerzo de todo el proyecto, y la que hace realidad tu §10.
+La integración con mejor relación valor/esfuerzo de todo el proyecto, y la que hace realidad tu §10: dejas el vídeo en la carpeta y el sistema lo recoge.
 
-**Sincronización incremental correcta** (esto sí lo tengo firme):
+Está implementada y salió **más simple** que el plan de arriba. Lo que se construyó:
 
-- `changes.list` con `pageToken` da los cambios desde la última vez. Nada de listar carpetas enteras.
-- `files.watch` / `changes.watch` da notificaciones push a un endpoint HTTPS.
-- **Los canales de notificación caducan** (del orden de días, con un máximo). Hay que **renovarlos con un job programado**. Un canal caducado no da error: simplemente deja de notificar, y la sincronización muere en silencio.
+- Cliente propio de Drive v3, a mano, sin `googleapis` — de esa API se usan exactamente dos llamadas, y el paquete oficial son decenas de megas de clientes generados para doscientas.
+- `files.list` con `q` por carpeta, `supportsAllDrives` e `includeItemsFromAllDrives` siempre puestos (sin ellos una unidad compartida sale vacía **sin que nada falle**).
+- Descarga por `alt=media` en _streaming_, con el SHA-256 calculado sobre los mismos bytes que se escriben.
+- Renovación del acceso contra `oauth2.googleapis.com/token`, persistiendo el token nuevo.
+- Paso `drive.sync` en el carril pesado, ámbito `drive.readonly`, y botón «Sincronizar ahora» en Conexiones.
 
-Por eso el diseño lleva:
+**Lo que cambió respecto al plan, y por qué.** El plan pedía `changes.list` + `files.watch` + renovación de canales + barrido de reconciliación. No se hizo ninguna de las dos primeras:
 
-```
-drive_watches(project_id, folder_id, channel_id, resource_id, page_token, expires_at)
-```
+- **`changes.list` no se usa** porque su `pageToken` es de la **cuenta entera**, no de una carpeta: no cabe en `drive_folders`, que es por carpeta. El barrido pide `modifiedTime > última revisión` con cinco minutos de margen y `drive_seen` filtra lo repetido.
+- **`files.watch` no se usa** porque exige endpoint público con certificado y renovar el canal cada pocos días, y un canal caducado **no da error**: deja de notificar y la sincronización muere en silencio. El propio plan ya identificaba ese riesgo ([R12](RISKS.md)) y lo tapaba con un barrido de reconciliación. Si el barrido hace falta igual, tener las dos cosas es tener dos caminos y un modo de fallo silencioso de propina. Se quedó el barrido.
 
-...y un job de prioridad crítica que renueva cualquier canal a menos de 24 h de caducar, **más un barrido de reconciliación diario** con `changes.list` por si se perdió una notificación. Push para latencia baja, _polling_ espaciado como red de seguridad. Confiar solo en push es cómo se pierden archivos sin enterarse.
+Todo esto, con lo que descarta y lo que cuesta, en [ADR-0025](ADR/0025-material-donde-esta.md).
 
-**A verificar:** requisitos actuales del endpoint receptor (HTTPS con certificado válido; posible verificación de dominio), y ámbitos OAuth mínimos. Pedir el ámbito más restrictivo que funcione — `drive.readonly` si solo leemos.
+**Verificado contra la documentación oficial vigente** (developers.google.com/workspace/drive/api, 13/09/2026): parámetros de `files.list`, descarga binaria por `alt=media`, el techo de 10 MB de la exportación de documentos nativos —por el que quedan fuera— y el canje de `refresh_token`.
 
 ---
 
@@ -203,16 +204,16 @@ integración**: lo único que existe es el canal de prueba, que deja el borrador
 dice que falta pasar su auditoría. Cuando se construya, se construye contra la
 API nueva y esta fila se rellena entonces.
 
-| Proveedor     | Verificado el | Por | Cuotas | Limitaciones | Doc |
-| ------------- | ------------- | --- | ------ | ------------ | --- |
-| YouTube       | —             | —   | —      | —            | —   |
-| TikTok        | —             | —   | —      | —            | —   |
-| Instagram     | —             | —   | —      | —            | —   |
-| Facebook      | —             | —   | —      | —            | —   |
-| X             | —             | —   | —      | —            | —   |
-| Google Drive  | —             | —   | —      | —            | —   |
-| Canva         | —             | —   | —      | —            | —   |
-| Transcripción | —             | —   | —      | —            | —   |
+| Proveedor     | Verificado el | Por                                          | Cuotas                                                                                                                       | Limitaciones                                                                                                                          | Doc                                       |
+| ------------- | ------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| YouTube       | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| TikTok        | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| Instagram     | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| Facebook      | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| X             | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| Google Drive  | 13/09/2026    | documentación oficial (endpoints, no cuotas) | sin medir: el 429 se trata como `rate_limited` con su `Retry-After`, y cada barrido anota sus llamadas en el libro de costes | los documentos nativos (Docs, Hojas) no se descargan: hay que exportarlos, con techo de 10 MB, a formatos que este sistema no procesa | developers.google.com/workspace/drive/api |
+| Canva         | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| Transcripción | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
 
 ### Proveedores de IA y multimedia
 

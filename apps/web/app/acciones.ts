@@ -15,6 +15,7 @@ import {
 } from '@contentos/engine'
 import {
   CONTENT_WORKFLOW,
+  DRIVE_WORKFLOW,
   entender,
   esAccion,
   IMAGE_CARD_WORKFLOW,
@@ -967,6 +968,23 @@ export async function quitarCarpetaAction(formData: FormData): Promise<void> {
     sql.query(`delete from drive_folders where id = $1`, [id]),
   )
   revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * «Mira Drive ahora», sin esperar al barrido.
+ *
+ * Es el mismo ciclo que lanza el reloj, y eso es deliberado: un botón que
+ * hiciera una versión abreviada de la sincronización sería una segunda
+ * implementación del barrido, y la segunda implementación de cualquier cosa es
+ * la que se queda sin arreglar.
+ *
+ * En Vercel este paso no se ejecuta aquí —es del carril pesado, y `latido` lo
+ * despacha a donde ese trabajo cabe gratis—, así que el botón vuelve enseguida
+ * y lo que encuentre aparecerá en la actividad del proyecto. En local sí se
+ * drena entero, que es lo que permite verlo funcionar.
+ */
+export async function sincronizarDriveAction(formData: FormData): Promise<void> {
+  await lanzarCiclo(formData, DRIVE_WORKFLOW, 'drive')
 }
 
 // ---------------------------------------------------------------------------
