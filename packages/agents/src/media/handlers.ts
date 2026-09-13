@@ -1529,7 +1529,10 @@ export function createMediaImageCard(deps: MediaDeps): StepHandler {
           ? collageEdl({ ...comun, images: rutas })
           : cardEdl({ ...comun, ...(rutas[0] ? { image: rutas[0] } : {}) })
 
-      const salida = join(deps.workDir, `rotulo-${ctx.scope.runId}-${formato.replace(':', 'x')}.jpg`)
+      const salida = join(
+        deps.workDir,
+        `rotulo-${ctx.scope.runId}-${formato.replace(':', 'x')}.jpg`,
+      )
       const pintado = await motor.renderStill({
         edl,
         aspect: formato,

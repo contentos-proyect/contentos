@@ -291,9 +291,7 @@ describe('el titular del rótulo', () => {
 
   it('sin comillas se corta por el prefijo', () => {
     expect(extraerTitular('pon el titular Rebajas de enero')).toBe('Rebajas de enero')
-    expect(extraerTitular('hazme una tarjeta que diga Volvemos el lunes')).toBe(
-      'Volvemos el lunes',
-    )
+    expect(extraerTitular('hazme una tarjeta que diga Volvemos el lunes')).toBe('Volvemos el lunes')
   })
 
   /**

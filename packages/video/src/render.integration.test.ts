@@ -154,7 +154,8 @@ async function luminanciaMedia(ruta: string): Promise<number> {
     p.on('error', reject)
     p.on('close', () => {
       const m = /YAVG=([\d.]+)/.exec(salida)
-      m ? resolve(Number(m[1])) : reject(new Error(`sin YAVG en:\n${salida.slice(-500)}`))
+      if (m) resolve(Number(m[1]))
+      else reject(new Error(`sin YAVG en:\n${salida.slice(-500)}`))
     })
   })
 }

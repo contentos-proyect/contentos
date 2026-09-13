@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 816 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 907 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -39,17 +39,17 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 `/projects/<proyecto>/gino`, la primera entrada de la barra lateral. Se le
 pregunta y se le manda, en una frase:
 
-| Escribe esto                                     | Hace esto                                     |
-| ------------------------------------------------ | --------------------------------------------- |
-| `dame un resumen de las últimas publicaciones`   | Lee las publicadas y las agrupa por cuenta    |
-| `qué se ha publicado en la última hora`          | Lo mismo con la ventana que digas             |
-| `qué toca hoy`                                   | El hueco del plan de hoy y el siguiente       |
-| `cuánto he gastado esta semana`                  | El gasto por categoría, gratis contra de pago |
-| `genera una imagen de un plato de pasta servido` | Encola el ciclo de imagen con ese prompt      |
-| `adapta la última imagen a historia`             | Recorta la última imagen al lienzo que digas  |
-| `ponle un titular que diga «Abrimos los domingos»` | Compone ese texto encima de la última imagen |
-| `investiga` · `dame ideas` · `haz el plan`       | Lanza el ciclo correspondiente                |
-| `pausa el proyecto` · `reanuda`                  | Para y arranca el motor de ese proyecto       |
+| Escribe esto                                       | Hace esto                                     |
+| -------------------------------------------------- | --------------------------------------------- |
+| `dame un resumen de las últimas publicaciones`     | Lee las publicadas y las agrupa por cuenta    |
+| `qué se ha publicado en la última hora`            | Lo mismo con la ventana que digas             |
+| `qué toca hoy`                                     | El hueco del plan de hoy y el siguiente       |
+| `cuánto he gastado esta semana`                    | El gasto por categoría, gratis contra de pago |
+| `genera una imagen de un plato de pasta servido`   | Encola el ciclo de imagen con ese prompt      |
+| `adapta la última imagen a historia`               | Recorta la última imagen al lienzo que digas  |
+| `ponle un titular que diga «Abrimos los domingos»` | Compone ese texto encima de la última imagen  |
+| `investiga` · `dame ideas` · `haz el plan`         | Lanza el ciclo correspondiente                |
+| `pausa el proyecto` · `reanuda`                    | Para y arranca el motor de ese proyecto       |
 
 Tres cosas que conviene saber de él antes de juzgarlo:
 
@@ -86,7 +86,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta    |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**836 pruebas en verde** en 46 ficheros (`npm test`). Lint, formato, tipos y
+**907 pruebas en verde** en 48 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
