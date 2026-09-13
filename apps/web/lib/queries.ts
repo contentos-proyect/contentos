@@ -1,6 +1,6 @@
 import 'server-only'
 import { asProjectId, type ProjectId } from '@contentos/core'
-import { lastHeartbeat, queueStats } from '@contentos/engine'
+import { enEspera, lastHeartbeat, queueStats } from '@contentos/engine'
 import { db } from './engine'
 
 export interface ProjectSummary {
@@ -71,6 +71,17 @@ export async function listProjects(): Promise<ProjectSummary[]> {
 export async function findProjectBySlug(slug: string): Promise<ProjectSummary | null> {
   const all = await listProjects()
   return all.find((p) => p.slug === slug) ?? null
+}
+
+/**
+ * Cuántos trabajos esperan a que se reanude el proyecto.
+ *
+ * Es lo que hace que la pausa se pueda leer: «parado» a secas no dice si queda
+ * algo pendiente o si estaba en reposo. Con el número, reanudar deja de ser un
+ * acto de fe.
+ */
+export async function trabajosEnEspera(projectId: ProjectId): Promise<number> {
+  return enEspera(await db(), projectId)
 }
 
 export interface SystemStatus {

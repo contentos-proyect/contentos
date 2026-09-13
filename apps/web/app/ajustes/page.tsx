@@ -1,7 +1,9 @@
+import { BotonEnviar } from '../ui/boton-enviar'
 import { Cabecera } from '../ui/piezas'
+import { pararTodoAction, reanudarProyectoAction } from '../acciones'
 import { cupos, trabajosListos } from '../../lib/agrupar'
 import { estadoSistema } from '../../lib/sistema'
-import { systemStatus } from '../../lib/queries'
+import { listProjects, systemStatus } from '../../lib/queries'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,10 +20,16 @@ export const dynamic = 'force-dynamic'
  * conseguirlo, que es la parte que de verdad cuesta averiguar.
  */
 export default async function AjustesSistema() {
-  const [estado, salud] = await Promise.all([estadoSistema(), systemStatus()])
+  const [estado, salud, proyectos] = await Promise.all([
+    estadoSistema(),
+    systemStatus(),
+    listProjects(),
+  ])
 
   const activos = estado.proveedores.filter((p) => p.disponible)
   const faltan = estado.proveedores.filter((p) => !p.disponible)
+  const trabajando = proyectos.filter((p) => p.status === 'active')
+  const parados = proyectos.filter((p) => p.status === 'paused')
 
   return (
     <main>
@@ -183,6 +191,81 @@ export default async function AjustesSistema() {
             atascados&nbsp;<b>{salud.queue.dead}</b>
           </span>
         </div>
+      </section>
+
+      {/* La parada de emergencia.
+          Vive en la pantalla global porque es lo que se busca cuando no se sabe
+          QUÉ proyecto está haciendo algo raro: tener que entrar en cada uno
+          para pararlo es justo lo que no se quiere estar haciendo en ese
+          momento. El motor lo respeta en los dos únicos sitios donde empieza
+          trabajo —reclamar de la cola y disparar horarios—, así que no hay un
+          tercer camino por el que algo siga saliendo. */}
+      <section className="seccion">
+        <h2>Parar el sistema</h2>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13.5 }}>
+          {trabajando.length === 0
+            ? 'Ningún proyecto está trabajando ahora mismo.'
+            : trabajando.length === 1
+              ? 'Hay 1 proyecto trabajando.'
+              : `Hay ${trabajando.length} proyectos trabajando.`}{' '}
+          Parar no cancela nada: lo que esté a medias termina, lo encolado espera y los horarios no
+          se reprograman. Al reanudar, cada ciclo vencido dispara una vez.
+        </p>
+
+        {trabajando.length > 0 && (
+          <form action={pararTodoAction} className="card">
+            <div className="between">
+              <div>
+                <b>Parar todo</b>
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+                  {trabajando.length === 1
+                    ? 'Para el proyecto que está trabajando'
+                    : `Para los ${trabajando.length} proyectos que están trabajando`}{' '}
+                  y deja como están los que ya estaban parados.
+                </p>
+              </div>
+              <BotonEnviar
+                className="ghost"
+                confirmar={
+                  trabajando.length === 1
+                    ? 'Se va a parar 1 proyecto. No se cancela nada y puedes reanudarlo cuando quieras. ¿Sigo?'
+                    : `Se van a parar ${trabajando.length} proyectos. No se cancela nada y puedes reanudarlos uno a uno. ¿Sigo?`
+                }
+              >
+                Parar todo
+              </BotonEnviar>
+            </div>
+            <div className="campo" style={{ margin: '14px 0 0', maxWidth: 420 }}>
+              <label htmlFor="motivo-todo">Motivo</label>
+              <input
+                id="motivo-todo"
+                name="motivo"
+                type="text"
+                placeholder="Por ejemplo: salió algo que no debía"
+              />
+              <p className="ayuda">Opcional. Queda en el registro de cada proyecto.</p>
+            </div>
+          </form>
+        )}
+
+        {parados.length > 0 && (
+          <div className="lista" style={{ marginTop: trabajando.length > 0 ? 12 : 0 }}>
+            {parados.map((p) => (
+              <div className="fila" key={p.slug}>
+                <div className="cuerpo">
+                  <b>{p.name}</b>
+                  <p>En pausa. Nada suyo se ejecuta hasta que lo reanudes.</p>
+                </div>
+                {/* Se reanuda de uno en uno a propósito: ver arriba. */}
+                <form action={reanudarProyectoAction}>
+                  <input type="hidden" name="projectId" value={p.id} />
+                  <input type="hidden" name="slug" value={p.slug} />
+                  <BotonEnviar className="ghost">Reanudar</BotonEnviar>
+                </form>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="aviso" style={{ marginTop: 24 }}>

@@ -2,7 +2,15 @@
 
 import { revalidatePath } from 'next/cache'
 import { asProjectId } from '@contentos/core'
-import { createRun, resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
+import {
+  createRun,
+  pausarProyecto,
+  pausarTodo,
+  reanudarProyecto,
+  resumeApprovedStep,
+  tick,
+  upsertSchedule,
+} from '@contentos/engine'
 import {
   CONTENT_WORKFLOW,
   MAINTENANCE_WORKFLOW,
@@ -143,6 +151,62 @@ export async function encargateAction(formData: FormData): Promise<void> {
   )
 
   revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+// ---------------------------------------------------------------------------
+// El freno de mano
+// ---------------------------------------------------------------------------
+
+/**
+ * Para el proyecto entero.
+ *
+ * Es el contrario exacto de «encárgate»: un interruptor, no una lista de
+ * ajustes que haya que recordar dejar como estaban. Y lo importante es lo que
+ * NO hace: no cancela nada. Lo que esté a medias termina, lo encolado se queda
+ * esperando en la cola y los horarios vencidos no se reprograman, así que al
+ * reanudar cada ciclo dispara una vez y el proyecto sigue donde estaba.
+ *
+ * Un botón de pánico que rompiera trabajo a medias no se pulsaría el día que
+ * hace falta, que es justo cuando no hay tiempo de pensar si es seguro.
+ */
+export async function pausarProyectoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const motivo = String(formData.get('motivo') ?? '').trim()
+  const database = await db()
+  await pausarProyecto(database, projectId, { motivo: motivo || undefined })
+  // El punto de la navegación también cambia de color, y vive en el layout
+  // raíz: por eso se revalida desde la raíz y no solo el proyecto.
+  revalidatePath('/', 'layout')
+}
+
+/** Lo vuelve a poner en marcha. Lo que esperaba en la cola sigue su camino. */
+export async function reanudarProyectoAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const database = await db()
+  await reanudarProyecto(database, projectId)
+
+  // Y se le da un empujón ahora mismo en vez de esperar al reloj: quien
+  // reanuda está delante de la pantalla esperando ver que vuelve a moverse.
+  const deps = await engineDeps()
+  await tick(deps, latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+  revalidatePath('/', 'layout')
+}
+
+/**
+ * Para TODOS los proyectos de golpe.
+ *
+ * La parada de emergencia: se pulsa cuando algo va mal y no hay tiempo de
+ * averiguar qué proyecto lo está haciendo. Deja en paz a los que ya estaban
+ * parados, y no existe un «reanudar todo» a juego a propósito: si se hubiera
+ * parado todo por un susto, un botón que lo revive junto reviviría también lo
+ * que llevaba una semana parado por otra razón. Volver se hace proyecto a
+ * proyecto, que es cuando ya hay tiempo de mirar.
+ */
+export async function pararTodoAction(formData: FormData): Promise<void> {
+  const motivo = String(formData.get('motivo') ?? '').trim()
+  const database = await db()
+  await pausarTodo(database, { motivo: motivo || 'parada de emergencia' })
+  revalidatePath('/', 'layout')
 }
 
 /** Enciende o apaga un ciclo recurrente. */

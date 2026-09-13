@@ -49,10 +49,17 @@ export async function runDueSchedules(
   const { db } = deps
   const due = await db.withSystem((sql) =>
     sql.query<DueSchedule>(
-      `select id, project_id, key, workflow_key, payload, priority, interval_s, jitter_s
-         from schedules
-        where enabled and next_run_at <= now()
-        order by next_run_at asc
+      // Un proyecto en pausa (o archivado) no genera ejecuciones, y tampoco se
+      // le toca `next_run_at`: al reanudarlo, cada programación vencida dispara
+      // UNA vez y el proyecto vuelve a trabajar enseguida. Reprogramarlas
+      // mientras está parado sería peor de las dos maneras: o se pierden las
+      // vueltas, o al volver saltan todas juntas.
+      `select s.id, s.project_id, s.key, s.workflow_key, s.payload, s.priority,
+              s.interval_s, s.jitter_s
+         from schedules s
+         join projects p on p.id = s.project_id
+        where s.enabled and s.next_run_at <= now() and p.status = 'active'
+        order by s.next_run_at asc
         limit 100`,
     ),
   )

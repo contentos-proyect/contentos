@@ -1,7 +1,13 @@
 import { BotonEnviar } from '../../../ui/boton-enviar'
-import { guardarAjustesAction, guardarPresupuestoAction } from '../../../acciones'
+import {
+  guardarAjustesAction,
+  guardarPresupuestoAction,
+  pausarProyectoAction,
+  reanudarProyectoAction,
+} from '../../../acciones'
 import { Cabecera } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
+import { trabajosEnEspera } from '../../../../lib/queries'
 import { ACCIONES_AUTONOMIA, NIVELES_AUTONOMIA } from '../../../../lib/config'
 
 export const dynamic = 'force-dynamic'
@@ -21,6 +27,8 @@ export const dynamic = 'force-dynamic'
 export default async function Ajustes({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto, config } = await cargarProyecto(slug)
+  const enPausa = proyecto.status === 'paused'
+  const esperando = enPausa ? await trabajosEnEspera(proyecto.id) : 0
 
   return (
     <main>
@@ -246,6 +254,63 @@ export default async function Ajustes({ params }: ParamsProyecto) {
         <div className="pie-form">
           <span className="spacer" />
           <BotonEnviar className="ghost">Guardar presupuesto</BotonEnviar>
+        </div>
+      </form>
+
+      {/* El freno de mano.
+          Vive al final de los ajustes y no en la cabecera de cada pantalla a
+          propósito: es el interruptor, no el aviso. El aviso —que se ve en
+          TODAS las pantallas mientras está parado— lo pone el marco del
+          proyecto, y desde ahí también se reanuda. Apagar agentes uno por uno
+          también para el trabajo, pero hay que acertar con todos y luego
+          acordarse de cómo estaban; esto es una sola decisión reversible. */}
+      <form
+        action={enPausa ? reanudarProyectoAction : pausarProyectoAction}
+        className="card"
+        style={{ marginTop: 20 }}
+      >
+        <input type="hidden" name="projectId" value={proyecto.id} />
+        <input type="hidden" name="slug" value={slug} />
+        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Parar el sistema</h2>
+        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+          {enPausa ? (
+            <>
+              Este proyecto está <b>en pausa</b>: no reclama trabajos ni dispara ciclos.{' '}
+              {esperando === 0
+                ? 'No hay nada esperando en la cola.'
+                : esperando === 1
+                  ? 'Hay 1 trabajo esperando.'
+                  : `Hay ${esperando} trabajos esperando.`}{' '}
+              Al reanudar, cada ciclo vencido dispara una vez y sigue donde estaba.
+            </>
+          ) : (
+            <>
+              Detiene todo lo que este proyecto hace solo. <b>No cancela nada</b>: lo que esté a
+              medias termina, lo encolado espera y los horarios no se reprograman, así que al
+              reanudar el proyecto sigue donde estaba en vez de dispararse todo de golpe. Las
+              publicaciones ya programadas tampoco salen mientras esté parado.
+            </>
+          )}
+        </p>
+
+        {!enPausa && (
+          <div className="campo" style={{ maxWidth: 420 }}>
+            <label htmlFor="motivo-pausa">Motivo</label>
+            <input
+              id="motivo-pausa"
+              name="motivo"
+              type="text"
+              placeholder="Por ejemplo: está escribiendo sobre el tema equivocado"
+            />
+            <p className="ayuda">Opcional. Queda en el registro junto a la hora.</p>
+          </div>
+        )}
+
+        <div className="pie-form">
+          <span className="spacer" />
+          <BotonEnviar className={enPausa ? 'principal' : 'ghost'}>
+            {enPausa ? 'Reanudar el proyecto' : 'Parar este proyecto'}
+          </BotonEnviar>
         </div>
       </form>
     </main>

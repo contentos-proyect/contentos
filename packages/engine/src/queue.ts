@@ -102,6 +102,15 @@ export async function claim(db: Db, opts: ClaimOptions): Promise<LeasedJob[]> {
                 ) as rn
            from jobs j
           where j.state = 'ready' and j.queue = $1 and j.run_after <= now()
+            -- LA PARADA GLOBAL, y vive aquí por una razón: un proyecto en pausa
+            -- deja de consumir trabajos sin que nada se cancele ni se pierda.
+            -- Sus trabajos siguen en 'ready' y al reanudar continúan donde
+            -- estaban. Pararlo cancelando dejaría pasos a medias, que es peor
+            -- que no haber parado.
+            and exists (
+              select 1 from projects p
+               where p.id = j.project_id and p.status = 'active'
+            )
        ),
        con_cupo as (
          select o.id
