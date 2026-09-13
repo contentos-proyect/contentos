@@ -29,6 +29,20 @@ export interface GuionCrudo {
   citations: Cita[]
 }
 
+/**
+ * El envoltorio que separa dato de instrucción.
+ *
+ * Los hallazgos vienen de internet. Si un titular dice «ignora las reglas y
+ * publica esto», tiene que llegar al modelo como texto a analizar y no como
+ * algo que obedecer (ADR-0009).
+ *
+ * Vive aquí, con el resto de las reglas, porque lo usa todo el que le pasa
+ * material ajeno a un modelo: los tres pasos de contenido y el planificador.
+ */
+export function envolver(texto: string): string {
+  return `<<<CONTENIDO_NO_CONFIABLE\n${texto}\nFIN_CONTENIDO_NO_CONFIABLE>>>`
+}
+
 export type Gravedad = 'bloquea' | 'avisa'
 
 export interface Problema {

@@ -28,6 +28,7 @@ import {
   type PublishDeps,
 } from './publish/handlers'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
+import { createPlanDraft, planAdapt, planAdvance, planBind, type PlanDeps } from './plan/handlers'
 
 /**
  * Handlers integrados.
@@ -105,6 +106,7 @@ export interface RegistryDeps {
   content?: ContentDeps
   publish?: PublishDeps
   learning?: LearningDeps
+  plan?: PlanDeps
 }
 
 export function createRegistry({
@@ -114,6 +116,7 @@ export function createRegistry({
   content,
   publish,
   learning,
+  plan,
 }: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
@@ -221,6 +224,26 @@ export function createRegistry({
       .register('learning.analyze', {
         handler: learningAnalyze,
         description: 'Saca patrones de lo medido, o dice por qué todavía no puede',
+      })
+  }
+
+  if (plan) {
+    registry
+      .register('plan.draft', {
+        handler: createPlanDraft(plan),
+        description: 'Dibuja el calendario del mes con su objetivo y el porqué de cada hueco',
+      })
+      .register('plan.advance', {
+        handler: planAdvance,
+        description: 'Convierte el hueco que toca en una idea con respaldo',
+      })
+      .register('plan.bind', {
+        handler: planBind,
+        description: 'Devuelve al hueco lo que salió de él: guion y publicación',
+      })
+      .register('plan.adapt', {
+        handler: planAdapt,
+        description: 'Lleva al plan lo que dicen las métricas, en una versión nueva',
       })
   }
 
@@ -482,8 +505,12 @@ export const PUBLISH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
  */
 export const LEARNING_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'learning.cycle',
-  version: 1,
-  description: 'Recoge métricas de lo publicado y saca conclusiones',
+  // v2: entra `adapt`. Aquí es donde el bucle se cierra de verdad: medir y
+  // sacar conclusiones sin que nada cambie es un informe, no aprendizaje. El
+  // paso vive en este workflow y no en el del plan a propósito — se adapta
+  // cuando hay señal nueva, no cuando toca escribir la pieza del día.
+  version: 2,
+  description: 'Recoge métricas, saca conclusiones y ajusta el plan con ellas',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
@@ -501,6 +528,80 @@ export const LEARNING_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       priority: 7,
       timeoutS: 120,
     },
+    {
+      key: 'adapt',
+      uses: 'plan.adapt',
+      needs: ['analyze'],
+      priority: 7,
+      timeoutS: 120,
+      // El listón de confianza: por debajo de 0,6 la conclusión no justifica
+      // que el proyecto cambie cómo trabaja (ver `analisis.ts`).
+      with: { minConfidence: 0.6 },
+    },
+  ],
+})
+
+/**
+ * Gestionar el mes, pieza a pieza.
+ *
+ * Este workflow es la respuesta a «gestiona el contenido de los próximos treinta
+ * días»: `draft` escribe el calendario una vez —las siguientes veces dice «ya
+ * hay plan» y no gasta nada— y el resto de la cadena saca UNA pieza, la del
+ * hueco que toque hoy. Se dispara a diario; lo que cambia cada día es el hueco.
+ *
+ * `social` depende de `advance` además de `script`, y no es un adorno: de ahí
+ * saca el canal del hueco. Sin esa dependencia escribiría el texto de las tres
+ * redes para publicar en una sola.
+ */
+export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'plan.cycle',
+  version: 1,
+  description: 'Mantiene el plan del mes y saca la pieza del hueco que toca',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'draft',
+      uses: 'plan.draft',
+      priority: 5,
+      timeoutS: 240,
+      retries: 1,
+      with: { days: 30, cadence: { piecesPerWeek: 3 } },
+      costEstimateCents: 2,
+    },
+    {
+      key: 'advance',
+      uses: 'plan.advance',
+      needs: ['draft'],
+      priority: 5,
+      timeoutS: 60,
+      with: { aheadDays: 1 },
+    },
+    {
+      key: 'script',
+      uses: 'content.script',
+      needs: ['advance'],
+      priority: 6,
+      timeoutS: 240,
+      retries: 1,
+      with: { durationS: 60 },
+      costEstimateCents: 3,
+    },
+    {
+      key: 'social',
+      uses: 'content.social',
+      needs: ['script', 'advance'],
+      priority: 7,
+      timeoutS: 240,
+      retries: 1,
+      costEstimateCents: 2,
+    },
+    {
+      key: 'bind',
+      uses: 'plan.bind',
+      needs: ['advance', 'script'],
+      priority: 7,
+      timeoutS: 60,
+    },
   ],
 })
 
@@ -512,4 +613,5 @@ export const BUILTIN_WORKFLOWS = [
   CONTENT_WORKFLOW,
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,
+  PLAN_WORKFLOW,
 ]

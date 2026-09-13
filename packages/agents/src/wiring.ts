@@ -98,6 +98,9 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
     content: { router },
     publish: { publishers: publish.publishers },
     learning: { publishers: publish.publishers },
+    // El planificador funciona sin router: si no hay modelo, el plan sale con
+    // los temas repartidos desde los hallazgos más relevantes.
+    plan: { router },
   })
 
   const deps: EngineDeps = {

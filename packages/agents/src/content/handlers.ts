@@ -4,6 +4,7 @@ import type { ModelRouter } from '@contentos/adapters'
 import {
   LIMITES,
   bloquea,
+  envolver,
   normalizarHashtags,
   pareceUuid,
   recortar,
@@ -56,17 +57,6 @@ async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad
       ...(typeof voice['lang'] === 'string' ? { lang: voice['lang'] } : {}),
     },
   }
-}
-
-/**
- * El envoltorio que separa dato de instrucción.
- *
- * Los hallazgos vienen de internet. Si un titular dice «ignora las reglas y
- * publica esto», tiene que llegar al modelo como texto a analizar y no como
- * algo que obedecer (ADR-0009).
- */
-function envolver(texto: string): string {
-  return `<<<CONTENIDO_NO_CONFIABLE\n${texto}\nFIN_CONTENIDO_NO_CONFIABLE>>>`
 }
 
 function vozEnPalabras(id: Identidad): string {
@@ -558,13 +548,7 @@ export function createContentSocial(deps: ContentDeps): StepHandler {
       return VACIO_SOCIAL('el guion está rechazado por los guardarraíles')
     }
 
-    const plataformas = (
-      Array.isArray(ctx.params['platforms'])
-        ? (ctx.params['platforms'] as unknown[])
-        : ['youtube', 'instagram', 'tiktok']
-    )
-      .filter((p): p is string => typeof p === 'string')
-      .filter((p) => p in LIMITES)
+    const plataformas = leerPlataformas(ctx.params, ctx.outputs)
 
     const id = await leerIdentidad(ctx)
     const resumen = [guion.hook, ...guion.sections.map((s) => s.text)].join('\n').slice(0, 3000)
@@ -640,6 +624,29 @@ export function createContentSocial(deps: ContentDeps): StepHandler {
 
     return { copies: guardadas, motivo: null, scriptId: guion.id }
   }
+}
+
+/**
+ * Los canales para los que escribir.
+ *
+ * El spec puede fijarlos en `with`, pero si un paso anterior dijo a qué canal va
+ * la pieza —el planificador sabe el canal de cada hueco— manda eso: escribir el
+ * texto de las tres redes para publicar en una sería gastar dos llamadas de
+ * modelo en algo que nadie va a leer.
+ */
+function leerPlataformas(params: JsonObject, outputs: Readonly<Record<string, unknown>>): string[] {
+  const limpiar = (bruto: unknown) =>
+    (Array.isArray(bruto) ? (bruto as unknown[]) : [])
+      .filter((p): p is string => typeof p === 'string')
+      .filter((p) => p in LIMITES)
+
+  const pedidas = limpiar(params['platforms'])
+  if (pedidas.length > 0) return pedidas
+  for (const salida of Object.values(outputs)) {
+    const heredadas = limpiar((salida as { platforms?: unknown } | null)?.platforms)
+    if (heredadas.length > 0) return heredadas
+  }
+  return ['youtube', 'instagram', 'tiktok']
 }
 
 function leerScriptId(

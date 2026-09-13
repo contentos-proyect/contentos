@@ -340,7 +340,7 @@ export const CATALOGO: FichaProveedor[] = [
 /** Lo que falta, dicho en voz alta. Lo muestra el panel de Configuración. */
 export interface Hueco {
   /** La capacidad que falta, o algo que no es un proveedor. */
-  que: Capacidad | 'plan' | 'metricas'
+  que: Capacidad | 'metricas'
   /** Cómo se llama esto para quien lo lee en la pantalla de Configuración. */
   titulo: string
   falta: string
@@ -349,12 +349,6 @@ export interface Hueco {
 }
 
 export const HUECOS: Hueco[] = [
-  {
-    que: 'plan',
-    titulo: 'El plan de contenido',
-    falta:
-      'No existe la entidad «plan de contenido». Hay ideas, guiones y publicaciones, pero nada que agrupe treinta días con objetivos y los reordene según lo que funcione. Es la pieza que convierte ContentOS en autónomo y la siguiente que toca construir.',
-  },
   {
     que: 'almacenar',
     titulo: 'Guardar ficheros',
