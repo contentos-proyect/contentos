@@ -29,10 +29,13 @@ import {
   type Habilidad,
   type Intencion,
 } from '@contentos/agents'
+import { guardarObjeto, huellaDe } from '@contentos/db'
+import { formatoDe, medirImagen } from '@contentos/media'
 import { db, engineDeps, latido } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { findProjectBySlug } from '../lib/queries'
+import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
 
 /**
  * Las acciones del producto.
@@ -406,12 +409,143 @@ export async function publicarAction(formData: FormData): Promise<void> {
 }
 
 /**
+ * Sube un archivo desde el navegador y lo deja en la biblioteca.
+ *
+ * Tres decisiones, en orden de importancia:
+ *
+ * 1 · **Primero se guarda, después se procesa.** La fila de `assets` y los
+ *     bytes en el almacén se escriben en la misma transacción, y solo entonces
+ *     se encola el ciclo que sonda y transcribe. Al revés —encolar y que el
+ *     paso cree la fila— un fallo de FFmpeg se llevaría por delante el archivo
+ *     que alguien acaba de subir, y eso es imperdonable: los bytes ya estaban
+ *     aquí.
+ *
+ * 2 · **A una imagen se le miran los bytes, no la extensión.** Guardarla con el
+ *     tipo equivocado no daría error: daría una imagen que no se ve nunca,
+ *     porque la ruta que sirve el almacén manda `nosniff` y hace bien.
+ *
+ * 3 · **Repetir una subida no duplica nada.** La clave del objeto es el hash del
+ *     contenido y `assets` es única por checksum, así que volver a subir el
+ *     mismo archivo lo dice y no gasta ni espacio ni un análisis nuevo.
+ *
+ * El techo es el del almacén: 8 MB. Un vídeo largo no cabe y para eso sigue
+ * estando la ingesta por ruta, que no mueve el archivo de donde está.
+ */
+export async function subirArchivoAction(
+  _previo: ResultadoSubida | null,
+  formData: FormData,
+): Promise<ResultadoSubida> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const archivo = formData.get('archivo')
+  if (!(archivo instanceof File) || archivo.size === 0) {
+    return { ok: false, mensaje: 'No elegiste ningún archivo.' }
+  }
+
+  const veredicto = revisar(archivo.name, archivo.type, archivo.size)
+  if (!veredicto.ok) return { ok: false, mensaje: veredicto.motivo }
+  const { tipo, nombre } = veredicto
+
+  const bytes = new Uint8Array(await archivo.arrayBuffer())
+  const firma = tipo.kind === 'image' ? formatoDe(bytes) : null
+  if (tipo.kind === 'image' && !firma) {
+    return {
+      ok: false,
+      mensaje:
+        `«${nombre}» tiene nombre de imagen, pero sus bytes no son ninguna imagen que ` +
+        `sepa leer. Si viene de una captura rara, vuelve a exportarlo como PNG o JPG.`,
+    }
+  }
+  const mimeType = firma ?? tipo.mime
+  const medidas = firma ? medirImagen(bytes, mimeType) : null
+
+  const database = await db()
+  const guardado = await database.withProject(projectId, async (sql) => {
+    const objeto = await guardarObjeto(sql, projectId, {
+      body: bytes,
+      mimeType,
+      carpeta: tipo.carpeta,
+      origin: 'upload',
+    })
+    // `on conflict` sobre el checksum: si este contenido ya estaba —ingerido por
+    // ruta, por ejemplo— no se crea un activo gemelo; se le añade la clave del
+    // almacén, que es lo único nuevo que trae esta subida.
+    const fila = await sql.one<{ id: string }>(
+      `insert into assets
+         (project_id, kind, origin, storage_key, filename, bytes, checksum, width, height, status)
+       values ($1,$2,'upload',$3,$4,$5,$6,$7,$8,$9)
+       on conflict (project_id, checksum) do update
+          set storage_key = coalesce(assets.storage_key, excluded.storage_key),
+              filename = coalesce(assets.filename, excluded.filename)
+       returning id`,
+      [
+        projectId,
+        tipo.kind,
+        objeto.key,
+        nombre,
+        objeto.bytes,
+        Buffer.from(huellaDe(bytes), 'hex'),
+        medidas?.width ?? null,
+        medidas?.height ?? null,
+        // Una imagen o un documento ya están listos al llegar. Un medio no: le
+        // falta la sonda, y decir 'ready' antes sería mentir en la lista.
+        tipo.kind === 'image' || tipo.kind === 'document' ? 'ready' : 'registered',
+      ],
+    )
+    await sql.query(
+      `insert into events (project_id, kind, severity, actor, summary, subject_type, subject_id, data)
+       values ($1, 'asset.uploaded', 'info', 'user:alberto', $2, 'asset', $3, $4)`,
+      [
+        projectId,
+        `Subido "${nombre}" (${tamano(objeto.bytes)})${objeto.nuevo ? '' : ', que ya estaba'}`,
+        fila.id,
+        JSON.stringify({ key: objeto.key, mimeType, nuevo: objeto.nuevo }),
+      ],
+    )
+    return { assetId: fila.id, objeto }
+  })
+
+  const esMedio = tipo.kind === 'audio' || tipo.kind === 'video'
+  if (esMedio) {
+    await createRun(database, {
+      projectId,
+      spec: {
+        ...MEDIA_UNDERSTAND_WORKFLOW,
+        steps: MEDIA_UNDERSTAND_WORKFLOW.steps.map((paso) =>
+          paso.key === 'ingest' ? { ...paso, with: { assetId: guardado.assetId } } : paso,
+        ),
+      },
+      trigger: { type: 'manual', detail: { origin: 'user' } },
+      idempotencyKey: `medios:${guardado.objeto.key}`,
+    })
+    const deps = await engineDeps()
+    await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+  }
+
+  revalidatePath(`/projects/${slug}`, 'layout')
+
+  if (!guardado.objeto.nuevo) {
+    return {
+      ok: true,
+      mensaje: `«${nombre}» ya estaba en la biblioteca: es el mismo contenido, así que no se ha guardado otra vez.`,
+    }
+  }
+  return {
+    ok: true,
+    mensaje: esMedio
+      ? `«${nombre}» guardado (${tamano(guardado.objeto.bytes)}). Se está sondando y transcribiendo: la lista de abajo lo irá contando.`
+      : `«${nombre}» guardado (${tamano(guardado.objeto.bytes)}).`,
+  }
+}
+
+/**
  * Ingiere un vídeo por ruta de archivo.
  *
- * Todavía no hay subida desde el navegador —hace falta almacenamiento de
- * objetos y eso es la siguiente pieza—, así que de momento se apunta a un
- * archivo que ya esté en la máquina que ejecuta el trabajo. Es limitado y la
- * pantalla lo dice; lo que no hace es fingir que subió algo.
+ * Sigue existiendo después de que haya subida desde el navegador, y no por
+ * inercia: el almacén admite 8 MB por archivo y un vídeo de verdad no cabe.
+ * Por aquí el archivo NO viaja —se procesa donde está—, así que es el único
+ * camino para lo grande. A cambio exige que el archivo esté en la máquina que
+ * ejecuta el trabajo, y la pantalla lo dice.
  */
 export async function ingerirVideoAction(formData: FormData): Promise<void> {
   const projectId = idDe(formData)

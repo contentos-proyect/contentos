@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { medirImagen, medirJpeg, medirPng } from './medidas'
+import { formatoDe, medirGif, medirImagen, medirJpeg, medirPng, medirWebp } from './medidas'
 
 /**
  * Medir la imagen por sus bytes.
@@ -111,6 +111,93 @@ describe('PNG', () => {
   })
 })
 
+const u16le = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff]
+const u24le = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff]
+const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0))
+
+function gif(width: number, height: number): Uint8Array {
+  return Uint8Array.from([...ascii('GIF89a'), ...u16le(width), ...u16le(height), 0x00, 0x00])
+}
+
+/** RIFF con el trozo que se le diga; el tamaño del contenedor no se lee. */
+function riff(trozo: string, carga: number[]): Uint8Array {
+  const cuerpo = [...ascii('WEBP'), ...ascii(trozo), 0, 0, 0, 0, ...carga]
+  return Uint8Array.from([...ascii('RIFF'), ...u16le(cuerpo.length), 0, 0, ...cuerpo])
+}
+
+function webpConPerdida(width: number, height: number): Uint8Array {
+  return riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, ...u16le(width), ...u16le(height)])
+}
+
+function webpSinPerdida(width: number, height: number): Uint8Array {
+  const w = width - 1
+  const h = height - 1
+  return riff('VP8L', [
+    0x2f,
+    w & 0xff,
+    ((w >> 8) & 0x3f) | ((h & 0x03) << 6),
+    (h >> 2) & 0xff,
+    (h >> 10) & 0x0f,
+  ])
+}
+
+function webpExtendido(width: number, height: number): Uint8Array {
+  return riff('VP8X', [0, 0, 0, 0, ...u24le(width - 1), ...u24le(height - 1)])
+}
+
+describe('GIF', () => {
+  it('lee el tamaño de la pantalla lógica', () => {
+    expect(medirGif(gif(640, 480))).toEqual({ width: 640, height: 480 })
+  })
+
+  it('devuelve null si no es un GIF', () => {
+    expect(medirGif(png(10, 10))).toBeNull()
+  })
+})
+
+describe('WebP', () => {
+  /**
+   * Los tres a propósito: leer solo el primero dejaría sin medir justo a los
+   * WebP modernos, que casi siempre son extendidos.
+   */
+  it('mide los tres formatos del contenedor', () => {
+    expect(medirWebp(webpConPerdida(1024, 576))).toEqual({ width: 1024, height: 576 })
+    expect(medirWebp(webpSinPerdida(1024, 576))).toEqual({ width: 1024, height: 576 })
+    expect(medirWebp(webpExtendido(1024, 576))).toEqual({ width: 1024, height: 576 })
+  })
+
+  it('sin el código de sincronía no inventa un tamaño', () => {
+    const roto = riff('VP8 ', [0, 0, 0, 0, 0, 0, ...u16le(100), ...u16le(100)])
+    expect(medirWebp(roto)).toBeNull()
+  })
+
+  it('un trozo que no conoce se queda en null', () => {
+    expect(medirWebp(riff('ANIM', new Array<number>(20).fill(0)))).toBeNull()
+    expect(medirWebp(png(10, 10))).toBeNull()
+  })
+})
+
+describe('formatoDe', () => {
+  /**
+   * Esto es lo que evita guardar un JPEG etiquetado como PNG. Como la ruta que
+   * sirve los objetos manda `nosniff`, esa imagen no se vería nunca y el fallo
+   * aparecería lejos de donde se cometió.
+   */
+  it('reconoce cada formato por su firma', () => {
+    expect(formatoDe(png(4, 4))).toBe('image/png')
+    expect(formatoDe(jpeg(4, 4))).toBe('image/jpeg')
+    expect(formatoDe(gif(4, 4))).toBe('image/gif')
+    expect(formatoDe(webpExtendido(4, 4))).toBe('image/webp')
+  })
+
+  it('lo que no es una imagen no tiene formato', () => {
+    expect(formatoDe(Uint8Array.from(ascii('%PDF-1.7')))).toBeNull()
+    expect(formatoDe(Uint8Array.from([]))).toBeNull()
+    // RIFF sin WEBP es un WAV: mismo envoltorio, otra cosa.
+    expect(formatoDe(Uint8Array.from([...ascii('RIFF'), 0, 0, 0, 0, ...ascii('WAVE')]))).toBeNull()
+  })
+})
+
 describe('medirImagen', () => {
   it('usa el tipo declarado cuando acierta', () => {
     expect(medirImagen(png(300, 200), 'image/png')).toEqual({ width: 300, height: 200 })
@@ -128,6 +215,11 @@ describe('medirImagen', () => {
 
   it('sin tipo declarado también mide', () => {
     expect(medirImagen(png(8, 8))).toEqual({ width: 8, height: 8 })
+  })
+
+  it('mide también lo que llega por una subida, no solo lo generado', () => {
+    expect(medirImagen(gif(500, 500), 'image/gif')).toEqual({ width: 500, height: 500 })
+    expect(medirImagen(webpConPerdida(720, 1280))).toEqual({ width: 720, height: 1280 })
   })
 
   it('con bytes que no son una imagen devuelve null', () => {

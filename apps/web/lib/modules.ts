@@ -110,7 +110,8 @@ export const MODULOS_PROYECTO: Modulo[] = [
     descripcion: 'Vídeos, audio e imágenes del proyecto',
     icono: 'biblioteca',
     estado: 'parcial',
-    pendiente: 'La subida desde el navegador todavía no está; se ingiere por ruta de archivo.',
+    pendiente:
+      'Se sube desde el navegador hasta 8 MB por archivo; un vídeo largo sigue entrando por ruta.',
   },
   {
     slug: 'calendario',

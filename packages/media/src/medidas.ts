@@ -72,13 +72,113 @@ export function medirPng(bytes: Uint8Array): Medidas | null {
   return width > 0 && height > 0 ? { width, height } : null
 }
 
+const GIF_FIRMA = [0x47, 0x49, 0x46, 0x38] // 'GIF8', que cubre 87a y 89a.
+
+/** Dimensiones de un GIF. Están en la pantalla lógica, y van en little-endian. */
+export function medirGif(bytes: Uint8Array): Medidas | null {
+  if (bytes.length < 10) return null
+  for (let i = 0; i < GIF_FIRMA.length; i++) if (bytes[i] !== GIF_FIRMA[i]) return null
+  const width = (bytes[6] as number) | ((bytes[7] as number) << 8)
+  const height = (bytes[8] as number) | ((bytes[9] as number) << 8)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
+function etiqueta(bytes: Uint8Array, desde: number, largo: number): string {
+  let texto = ''
+  for (let i = desde; i < desde + largo; i++) texto += String.fromCharCode(bytes[i] ?? 0)
+  return texto
+}
+
 /**
- * Mide lo que sea, por el tipo declarado y, si no cuadra, probando.
+ * Dimensiones de un WebP, que son tres formatos en un contenedor.
  *
- * Probar los dos no es pereza: un proveedor que dice devolver JPEG y devuelve
- * PNG es un caso real, y es mejor acertar el tamaño que ser fiel a su etiqueta.
+ * El envoltorio RIFF es el mismo para los tres, pero el tamaño se guarda en un
+ * sitio distinto en cada uno: `VP8 ` con pérdida lo pone en la cabecera del
+ * fotograma, `VP8L` sin pérdida lo empaqueta en catorce bits cada lado, y
+ * `VP8X` —el extendido, el que usan las animaciones— lo lleva en el lienzo.
+ * Leer solo el primero es el error fácil: devolvería `null` justo para los
+ * WebP modernos, que son casi todos.
+ */
+export function medirWebp(bytes: Uint8Array): Medidas | null {
+  if (bytes.length < 20) return null
+  if (etiqueta(bytes, 0, 4) !== 'RIFF' || etiqueta(bytes, 8, 4) !== 'WEBP') return null
+  const b = (i: number): number => bytes[i] as number
+
+  // Cada uno necesita llegar hasta un byte distinto, así que el largo se
+  // comprueba en su rama y no arriba: el sin pérdida es cinco bytes más corto.
+  switch (etiqueta(bytes, 12, 4)) {
+    case 'VP8 ': {
+      if (bytes.length < 30) return null
+      // Código de sincronía del fotograma clave: sin él no hay tamaño que leer.
+      if (b(23) !== 0x9d || b(24) !== 0x01 || b(25) !== 0x2a) return null
+      const width = (b(26) | (b(27) << 8)) & 0x3fff
+      const height = (b(28) | (b(29) << 8)) & 0x3fff
+      return width > 0 && height > 0 ? { width, height } : null
+    }
+    case 'VP8L': {
+      if (bytes.length < 25 || b(20) !== 0x2f) return null
+      const width = 1 + (((b(22) & 0x3f) << 8) | b(21))
+      const height = 1 + (((b(24) & 0x0f) << 10) | (b(23) << 2) | ((b(22) & 0xc0) >> 6))
+      return { width, height }
+    }
+    case 'VP8X': {
+      if (bytes.length < 30) return null
+      // El lienzo se guarda menos uno, en tres bytes y al revés.
+      const width = 1 + (b(24) | (b(25) << 8) | (b(26) << 16))
+      const height = 1 + (b(27) | (b(28) << 8) | (b(29) << 16))
+      return { width, height }
+    }
+    default:
+      return null
+  }
+}
+
+export type FormatoImagen = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'
+
+function empiezaPor(bytes: Uint8Array, firma: number[]): boolean {
+  if (bytes.length < firma.length) return false
+  for (let i = 0; i < firma.length; i++) if (bytes[i] !== firma[i]) return false
+  return true
+}
+
+/**
+ * Qué imagen es esto, según sus bytes y no según quien la trae.
+ *
+ * Importa desde que se puede subir un archivo: el navegador manda el tipo que
+ * deduce de la extensión, y un `.png` que en realidad es un JPEG se guardaría
+ * con la etiqueta equivocada. Como la ruta que los sirve manda `nosniff` —y
+ * hace bien—, esa imagen no se vería NUNCA, y el fallo aparecería lejos de
+ * aquí. Mirar la firma cuesta cuatro bytes.
+ */
+export function formatoDe(bytes: Uint8Array): FormatoImagen | null {
+  if (empiezaPor(bytes, PNG_FIRMA)) return 'image/png'
+  if (empiezaPor(bytes, [0xff, 0xd8, 0xff])) return 'image/jpeg'
+  if (empiezaPor(bytes, GIF_FIRMA)) return 'image/gif'
+  if (bytes.length >= 12 && etiqueta(bytes, 0, 4) === 'RIFF' && etiqueta(bytes, 8, 4) === 'WEBP') {
+    return 'image/webp'
+  }
+  return null
+}
+
+/**
+ * Mide lo que sea, por la firma y, si no la reconoce, probando.
+ *
+ * Probar no es pereza: un proveedor que dice devolver JPEG y devuelve PNG es un
+ * caso real, y es mejor acertar el tamaño que ser fiel a su etiqueta.
  */
 export function medirImagen(bytes: Uint8Array, mimeType?: string): Medidas | null {
+  switch (formatoDe(bytes)) {
+    case 'image/png':
+      return medirPng(bytes)
+    case 'image/jpeg':
+      return medirJpeg(bytes)
+    case 'image/gif':
+      return medirGif(bytes)
+    case 'image/webp':
+      return medirWebp(bytes)
+    default:
+      break
+  }
   if (mimeType === 'image/png') return medirPng(bytes) ?? medirJpeg(bytes)
   return medirJpeg(bytes) ?? medirPng(bytes)
 }

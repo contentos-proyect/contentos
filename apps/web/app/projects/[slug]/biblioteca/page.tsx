@@ -2,15 +2,14 @@ import { BotonEnviar } from '../../../ui/boton-enviar'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { bibliotecaProyecto } from '../../../../lib/queries'
+import { tamano, TOPE_BYTES } from '../../../../lib/subida'
 import { generarImagenAction, ingerirVideoAction } from '../../../acciones'
+import { Subir } from './subir'
 
 export const dynamic = 'force-dynamic'
 
 function tam(bytes: string | null): string {
-  const n = Number(bytes ?? 0)
-  if (!n) return '—'
-  if (n < 1e6) return `${Math.round(n / 1024)} KB`
-  return `${(n / 1e6).toFixed(1)} MB`
+  return tamano(Number(bytes ?? 0))
 }
 
 /**
@@ -88,14 +87,18 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         </div>
       </form>
 
+      <Subir projectId={proyecto.id} slug={slug} />
+
       <div className="aviso">
-        <b>Las imágenes se guardan aquí; los vídeos todavía no se suben.</b>
+        <b>Lo que pesa más de {tamano(TOPE_BYTES)} se procesa donde está.</b>
         <p>
-          Lo que se genera vive en la base de datos, identificado por su contenido, así que repetir
-          la misma petición no duplica nada. Un vídeo no cabe en ese almacén: para procesarlo hay
-          que indicar la ruta de un archivo que ya esté en la máquina que ejecuta el trabajo, y el
-          sistema hace el resto —lo sonda, extrae el audio, lo transcribe, lo entiende y contrasta
-          lo que dices contra lo que este proyecto ha investigado.
+          El almacén guarda cada archivo identificado por su contenido, así que repetir una subida
+          no ocupa el doble; el techo por archivo es de {tamano(TOPE_BYTES)} y un vídeo de verdad no
+          cabe. Para esos está el campo de abajo: se indica la ruta de un archivo que ya esté en la
+          máquina que ejecuta el trabajo y el sistema hace el resto —lo sonda, extrae el audio, lo
+          transcribe, lo entiende y contrasta lo que dices contra lo que este proyecto ha
+          investigado—. El vídeo no se mueve de su sitio: lo que viaja a los modelos es su
+          transcripción y unos ocho fotogramas.
         </p>
       </div>
 
@@ -103,7 +106,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         <input type="hidden" name="projectId" value={proyecto.id} />
         <input type="hidden" name="slug" value={slug} />
         <div className="campo" style={{ marginBottom: 10 }}>
-          <label htmlFor="filePath">Ruta del vídeo</label>
+          <label htmlFor="filePath">Ruta de un vídeo grande</label>
           <input
             id="filePath"
             name="filePath"
@@ -111,8 +114,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
             placeholder="C:\\Users\\...\\mi-video.mp4"
           />
           <p className="ayuda">
-            El vídeo no sale de la máquina: lo que viaja a los modelos es su transcripción y unos
-            ocho fotogramas.
+            La ruta tal y como la ve la máquina que ejecuta el trabajo, que no siempre es esta.
           </p>
         </div>
         <BotonEnviar className="principal">Procesar vídeo</BotonEnviar>
@@ -148,7 +150,17 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                 <span className="tag">{a.kind}</span>
               )}
               <div className="cuerpo">
-                <b>{a.filename ?? 'sin nombre'}</b>
+                {/* Si está en el almacén se puede abrir, y da igual que sea un
+                    PDF o un audio: el nombre es el sitio natural del enlace. */}
+                {a.storage_key ? (
+                  <b>
+                    <a href={urlObjeto(slug, a.storage_key)} target="_blank" rel="noreferrer">
+                      {a.filename ?? 'sin nombre'}
+                    </a>
+                  </b>
+                ) : (
+                  <b>{a.filename ?? 'sin nombre'}</b>
+                )}
                 <p className="mono">
                   {tam(a.bytes)}
                   {a.duration_ms ? ` · ${duracion(a.duration_ms)}` : ''}
@@ -156,12 +168,14 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   {a.storage_key ? ' · en el almacén' : ''}
                 </p>
               </div>
-              {/* «sin transcribir» en una imagen no es información, es ruido:
-                  una imagen no se transcribe nunca. */}
+              {/* «sin transcribir» en una imagen o en un PDF no es información,
+                  es ruido: eso no se transcribe nunca. */}
               {a.kind === 'image' ? (
                 <span className={`tag ${a.prompt ? 'ok' : ''}`}>
                   {a.prompt ? 'generada' : 'imagen'}
                 </span>
+              ) : a.kind === 'document' ? (
+                <span className="tag">documento</span>
               ) : (
                 <>
                   <span className={`tag ${a.transcrito ? 'ok' : ''}`}>

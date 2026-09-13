@@ -47,8 +47,20 @@ const EXTENSION: Record<string, string> = {
   'image/gif': 'gif',
   'audio/mpeg': 'mp3',
   'audio/wav': 'wav',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'ogg',
+  'audio/webm': 'weba',
+  // Vídeo aquí solo cabe si es corto: el techo de 8 MB por fila lo decide, no
+  // esta tabla. Está porque un recorte de medio minuto sí entra, y hasta que
+  // existió la subida desde el navegador no había forma de meterlo.
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
   'application/json': 'json',
+  'application/pdf': 'pdf',
   'text/plain': 'txt',
+  'text/markdown': 'md',
+  'text/csv': 'csv',
   'text/vtt': 'vtt',
   'application/x-subrip': 'srt',
 }
