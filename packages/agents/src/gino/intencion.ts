@@ -482,7 +482,14 @@ const REGLAS: Regla[] = [
   },
   {
     habilidad: 'pausar',
-    frases: ['para el proyecto', 'pausa el proyecto', 'pausa todo', 'detente', 'para todo', 'pausa'],
+    frases: [
+      'para el proyecto',
+      'pausa el proyecto',
+      'pausa todo',
+      'detente',
+      'para todo',
+      'pausa',
+    ],
   },
   {
     habilidad: 'reanudar',
@@ -693,7 +700,11 @@ export const MENU: FichaHabilidad[] = [
     ejemplo: 'qué se ha publicado en la última hora',
   },
   { habilidad: 'que_toca', titulo: 'Qué toca', ejemplo: 'qué toca hoy' },
-  { habilidad: 'investigacion', titulo: 'Investigación', ejemplo: 'qué has encontrado esta semana' },
+  {
+    habilidad: 'investigacion',
+    titulo: 'Investigación',
+    ejemplo: 'qué has encontrado esta semana',
+  },
   { habilidad: 'contenido', titulo: 'Contenido', ejemplo: 'qué ideas hay' },
   { habilidad: 'analitica', titulo: 'Analítica', ejemplo: 'cómo van las publicaciones' },
   { habilidad: 'aprendizajes', titulo: 'Aprendizajes', ejemplo: 'qué has aprendido' },

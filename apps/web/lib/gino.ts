@@ -280,7 +280,11 @@ export async function responderLectura(
   const ir = (destino: Destino) => aPantalla(proyecto.slug, destino)
   const { ventana } = intencion
   const horas = ventana.horas
-  const con = (titular: string, lineas: string[], enlace: Respuesta['enlace'] = null): Respuesta => ({
+  const con = (
+    titular: string,
+    lineas: string[],
+    enlace: Respuesta['enlace'] = null,
+  ): Respuesta => ({
     intencion,
     titular,
     lineas,
@@ -331,15 +335,21 @@ export async function responderLectura(
         const esperando = publicaciones.filter(
           (p) => p.state === 'needs_review' || p.state === 'awaiting_approval',
         )
-        return con(`No se ha publicado nada ${ventana.etiqueta}.`, [
-          canales === 0
-            ? 'Tampoco hay ningún canal conectado todavía, así que no había dónde publicar.'
-            : `${plural(canales, 'canal conectado', 'canales conectados')}.`,
-          programadas.length > 0 ? `${plural(programadas.length, 'pieza', 'piezas')} programadas.` : '',
-          esperando.length > 0
-            ? `${plural(esperando.length, 'pieza', 'piezas')} esperando tu permiso para salir.`
-            : '',
-        ].filter(Boolean), ir('publicaciones'))
+        return con(
+          `No se ha publicado nada ${ventana.etiqueta}.`,
+          [
+            canales === 0
+              ? 'Tampoco hay ningún canal conectado todavía, así que no había dónde publicar.'
+              : `${plural(canales, 'canal conectado', 'canales conectados')}.`,
+            programadas.length > 0
+              ? `${plural(programadas.length, 'pieza', 'piezas')} programadas.`
+              : '',
+            esperando.length > 0
+              ? `${plural(esperando.length, 'pieza', 'piezas')} esperando tu permiso para salir.`
+              : '',
+          ].filter(Boolean),
+          ir('publicaciones'),
+        )
       }
 
       // Por cuenta, que es la mitad de la pregunta que hace Alberto.
@@ -449,10 +459,14 @@ export async function responderLectura(
         ])
       }
       if (a.medidas === 0) {
-        return con(`${plural(a.publicadas, 'pieza publicada', 'piezas publicadas')}, ninguna medida.`, [
-          'Las métricas las da la plataforma, y para eso hace falta la cuenta conectada con permiso de lectura.',
-          'Mientras no lo esté, no me invento los números.',
-        ], ir('analitica'))
+        return con(
+          `${plural(a.publicadas, 'pieza publicada', 'piezas publicadas')}, ninguna medida.`,
+          [
+            'Las métricas las da la plataforma, y para eso hace falta la cuenta conectada con permiso de lectura.',
+            'Mientras no lo esté, no me invento los números.',
+          ],
+          ir('analitica'),
+        )
       }
       const mejor = [...a.filas].sort((x, y) => (y.views ?? 0) - (x.views ?? 0))[0]
       return con(
@@ -522,7 +536,9 @@ export async function responderLectura(
           `${g.gratis} gratis, ${dePago} de pago.`,
           g.porCategoria
             .slice(0, 5)
-            .map((c) => `${c.category}: ${c.cents === 0 ? 'gratis' : euros(c.cents)} (${c.llamadas})`)
+            .map(
+              (c) => `${c.category}: ${c.cents === 0 ? 'gratis' : euros(c.cents)} (${c.llamadas})`,
+            )
             .join(' · '),
           `Este mes: ${euros(g.mesCents)}${g.limiteCents > 0 ? ` de ${euros(g.limiteCents)}` : ' (sin tope configurado)'}.`,
         ],
@@ -560,9 +576,7 @@ export async function responderLectura(
       const enVentana = activos.filter((a) => dentro(a.created_at, ventana))
       const imagenes = activos.filter((a) => a.kind === 'image')
       if (activos.length === 0) {
-        return con('La biblioteca está vacía.', [
-          'Dime «genera una imagen de…» y la lleno yo.',
-        ])
+        return con('La biblioteca está vacía.', ['Dime «genera una imagen de…» y la lleno yo.'])
       }
       return con(
         `${plural(pulso.activos, 'archivo', 'archivos')} en la biblioteca, ${imagenes.length} imágenes.`,

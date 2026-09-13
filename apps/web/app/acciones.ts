@@ -31,13 +31,7 @@ import {
 } from '@contentos/agents'
 import { db, engineDeps, latido } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
-import {
-  aTurno,
-  describirAccion,
-  noEntiendo,
-  responderLectura,
-  type Respuesta,
-} from '../lib/gino'
+import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { findProjectBySlug } from '../lib/queries'
 
 /**
@@ -840,7 +834,10 @@ async function ejecutarGino(projectId: ProjectId, intencion: Intencion): Promise
 
   if (intencion.habilidad === 'reanudar') {
     await reanudarProyecto(database, projectId)
-    await tick(await engineDeps(), latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+    await tick(
+      await engineDeps(),
+      latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }),
+    )
     return ['Le he dado un empujón ahora mismo, sin esperar al reloj.']
   }
 

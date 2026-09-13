@@ -138,9 +138,7 @@ describe('hacer', () => {
    * respondía preguntando qué quería — con la frase delante.
    */
   it('una orden corta tiene confianza de sobra para ejecutarse', () => {
-    expect(entender('dibuja un gato').confianza).toBeGreaterThanOrEqual(
-      CONFIANZA_MINIMA_ACCION,
-    )
+    expect(entender('dibuja un gato').confianza).toBeGreaterThanOrEqual(CONFIANZA_MINIMA_ACCION)
   })
 })
 
@@ -196,9 +194,7 @@ describe('el prompt sale con sus tildes', () => {
    * original y no sobre el normalizado.
    */
   it('conserva tildes, eñes y mayúsculas', () => {
-    expect(extraerPrompt('Genera una imagen de un niño en el césped')).toBe(
-      'un niño en el césped',
-    )
+    expect(extraerPrompt('Genera una imagen de un niño en el césped')).toBe('un niño en el césped')
   })
 
   it('corta por el prefijo más largo que encaje', () => {
@@ -248,9 +244,9 @@ describe('ventanas de tiempo', () => {
    * numérica que pueda aparecer en la misma frase.
    */
   it('«la ultima hora» gana a un numero suelto de la frase', () => {
-    expect(leerVentana(normalizarFrase('que se publico en la ultima hora en las 3 cuentas')).horas).toBe(
-      1,
-    )
+    expect(
+      leerVentana(normalizarFrase('que se publico en la ultima hora en las 3 cuentas')).horas,
+    ).toBe(1)
   })
 
   /** La etiqueta se lee tal cual en la respuesta de GINO: tiene que concordar. */
@@ -258,7 +254,9 @@ describe('ventanas de tiempo', () => {
     expect(leerVentana(normalizarFrase('en las ultimas 3 horas')).etiqueta).toBe(
       'en las últimas 3 horas',
     )
-    expect(leerVentana(normalizarFrase('en los ultimos 5 dias')).etiqueta).toBe('en los últimos 5 días')
+    expect(leerVentana(normalizarFrase('en los ultimos 5 dias')).etiqueta).toBe(
+      'en los últimos 5 días',
+    )
     expect(leerVentana(normalizarFrase('en el ultimo 1 dia')).etiqueta).toBe('en el último día')
     expect(leerVentana(normalizarFrase('de las ultimas 2 semanas')).etiqueta).toBe(
       'en las últimas 2 semanas',

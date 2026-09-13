@@ -122,7 +122,10 @@ describe('el turno guardado y leído', () => {
   })
 
   it('guarda la ventana dicha en palabras, que es lo que se leerá luego', () => {
-    const t = aTurno('qué se publicó en la última hora', respuesta('qué se publicó en la última hora'))
+    const t = aTurno(
+      'qué se publicó en la última hora',
+      respuesta('qué se publicó en la última hora'),
+    )
     expect(t.ventana).toBe('en la última hora')
     expect(t.confianza).toBeGreaterThan(0)
   })

@@ -1,6 +1,7 @@
 # Retomar
 
-> Última sesión: **12 de septiembre de 2026**. 496 pruebas en verde, todo commiteado.
+> Última sesión: **13 de septiembre de 2026**. 716 pruebas en verde, todo
+> commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
 
@@ -24,7 +25,7 @@ Así que: **parar el servidor SIEMPRE antes de migrar**. Si ya ha pasado, la
 salida es reaplicar —las migraciones son idempotentes:
 
 ```bash
-npx tsx scripts/reaplicar-migracion.mjs 0010_drive && npm run db:migrate
+npx tsx scripts/reaplicar-migracion.mjs 0016_objetos && npm run db:migrate
 ```
 
 Y si el puerto queda ocupado, liberarlo por puerto, no por nombre de proceso:
@@ -32,6 +33,39 @@ Y si el puerto queda ocupado, liberarlo por puerto, no por nombre de proceso:
 ```bash
 powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }"
 ```
+
+## Lo primero que hay que probar: háblale a GINO
+
+`/projects/<proyecto>/gino`, la primera entrada de la barra lateral. Se le
+pregunta y se le manda, en una frase:
+
+| Escribe esto                                     | Hace esto                                     |
+| ------------------------------------------------ | --------------------------------------------- |
+| `dame un resumen de las últimas publicaciones`   | Lee las publicadas y las agrupa por cuenta    |
+| `qué se ha publicado en la última hora`          | Lo mismo con la ventana que digas             |
+| `qué toca hoy`                                   | El hueco del plan de hoy y el siguiente       |
+| `cuánto he gastado esta semana`                  | El gasto por categoría, gratis contra de pago |
+| `genera una imagen de un plato de pasta servido` | Encola el ciclo de imagen con ese prompt      |
+| `investiga` · `dame ideas` · `haz el plan`       | Lanza el ciclo correspondiente                |
+| `pausa el proyecto` · `reanuda`                  | Para y arranca el motor de ese proyecto       |
+
+Tres cosas que conviene saber de él antes de juzgarlo:
+
+- **Entiende una lista cerrada** (diecisiete cosas: once de leer, seis de hacer)
+  y cuando no se aclara lo dice y pone ejemplos. Es deliberado, no una versión
+  provisional: una frase que se traduce a una acción arbitraria es una inyección
+  de prompt con interfaz de chat ([ADR-0003](docs/ADR/0003-orquestacion-determinista.md),
+  [ADR-0009](docs/ADR/0009-defensa-inyeccion-prompts.md)). Cuando haya clave
+  configurada, el modelo servirá para UNA cosa: mapear una frase que no reconoce
+  a ese mismo menú.
+- **No publica.** No existe esa habilidad. Investiga, escribe, dibuja y
+  planifica —gestos reversibles—; sacar algo a internet sigue pasando por el
+  visto bueno ([ADR-0013](docs/ADR/0013-publicacion-hitl.md)).
+- **No inventa números.** Cada cifra sale de una consulta. Si no hay datos, lo
+  dice: «todavía no hay nada publicado que medir».
+- Para que **genere imágenes de verdad** hacen falta las dos variables de
+  Cloudflare (abajo). Sin ellas encola el trabajo y el paso falla con un mensaje
+  que dice exactamente qué falta, que es lo correcto: no se finge una imagen.
 
 ## Dónde se quedó
 
@@ -45,41 +79,25 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 | 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles      |
 | 6 · Publicación        | motor completo · faltan las cuentas reales                |
 | 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar |
-| **Producto (web)**     | **13 pantallas conectadas al motor**                      |
+| 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario        |
+| 9 · Imagen             | completa de punta a punta · **necesita clave Cloudflare** |
+| 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta  |
+| **Producto (web)**     | **14 pantallas conectadas al motor**                      |
 
-**496 pruebas en verde** (`npm test`). Lint, formato y build limpios.
+**716 pruebas en verde** en 41 ficheros (`npm test`). Lint, formato, tipos y
+build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
 autónoma activa y 60 hallazgos reales de un RSS público, y _Ropa infantil_,
 vacío, que sirve de testigo del aislamiento.
 
-## Qué se puede hacer hoy, sin conectar nada
-
-Abre http://localhost:3100 y hay una aplicación, no un prototipo. El circuito
-entero es recorrible con el **canal de ensayo**, que pasa por aprobar,
-verificar cuenta, enviar y reconciliar sin mandar nada a ninguna parte.
-
-| Pantalla       | Qué hace de verdad                                               |
-| -------------- | ---------------------------------------------------------------- |
-| Panel          | Estado de todos los proyectos y lo que necesita tu atención      |
-| Crear proyecto | Asistente de 4 etapas con los 16 datos; escribe la ficha real    |
-| Resumen        | Puesta en marcha calculada del estado real, no casillas manuales |
-| Investigación  | Fuentes, búsqueda y «¿qué encontraste en las últimas N horas?»   |
-| Agentes        | 11 agentes; los 6 construidos se encienden y programan de verdad |
-| Contenido      | Ideas y guiones con su respaldo, cada cifra trazada a su fuente  |
-| Biblioteca     | Vídeos con su estado de transcripción y comprensión              |
-| Calendario     | Agenda por días; programar y cancelar envíos                     |
-| Publicaciones  | Historial con estados reales, incluido «en el aire»              |
-| Conexiones     | OAuth entero + pasos exactos de cada plataforma + Drive          |
-| Analítica      | Lo publicado con su última medición                              |
-| Aprendizaje    | Patrones con su evidencia, o por qué todavía no hay ninguno      |
-| Ajustes        | La ficha completa, editable, con historial de cambios            |
-
 **Decisiones que conviene conocer antes de tocar nada:**
 
 - **El registro de módulos manda.** `apps/web/lib/modules.ts` es la única fuente
-  sobre qué existe y en qué estado. Un módulo no puede presentarse como
-  terminado si ahí pone otra cosa.
+  sobre qué existe y en qué estado. Desde hoy eso no es una promesa escrita en un
+  comentario: `apps/web/lib/rutas.test.ts` comprueba contra las carpetas que cada
+  módulo tiene su pantalla, que ninguna pantalla se queda fuera del catálogo y
+  que **ningún enlace del producto lleva a un 404**.
 - **El aprendizaje no usa modelo.** Es estadística con tres umbrales, y se
   calla cuando la muestra no da. Un LLM siempre encontraría un patrón.
 - **El ensayo no inventa métricas.** Devuelve `null`. Números falsos acabarían
@@ -87,51 +105,72 @@ verificar cuenta, enviar y reconciliar sin mandar nada a ninguna parte.
 - **Las credenciales se cifran atadas al proyecto.** Copiar la fila a otro
   proyecto no sirve: no descifra.
 
-## Lo que se hizo el 12 de septiembre
+## Lo que se hizo el 13 de septiembre
 
-Dos cosas, y la segunda importa más que la primera.
-
-**El lector de capturas dejó de perder minutos.** El sexto análisis real tardaba
-porque tomaba el cupo del día de Gemini por un límite pasajero y esperaba tres
-veces por modelo. Ahora el `quotaId` del cuerpo los distingue, Groq salió del
-lector (su `qwen` inventó la cuenta en las tres lecturas que hizo) y los 429 de
-Mistral se esperan 3 s en vez de 15. Las cinco situaciones están en
-`apps/web/lib/vision.test.ts`, que antes era un script del scratchpad.
-
-**El sistema dejó de mentir sobre sí mismo.** Había tres sitios que construían
-proveedores y la pantalla de Configuración mostraba dos: cuatro proveedores de
-visión trabajaban sin aparecer. Ahora hay un catálogo único en
-`packages/core/src/providers.ts` y tres pruebas que impiden que envejezca. La
-auditoría completa, las decisiones y su motivo están en
-[docs/AUTONOMOUS_CONTENT_OS.md](docs/AUTONOMOUS_CONTENT_OS.md), que es por donde
-hay que empezar a leer en la sesión siguiente.
-
-La conclusión de esa auditoría, por si no se lee nada más: **casi toda la
-arquitectura del sistema autónomo ya estaba construida**. Lo que falta es una
-pieza concreta, y es la de abajo.
+1. **Generar una imagen funciona de punta a punta y gratis.** Cloudflare Workers
+   AI, los bytes al almacén de objetos (migración `0016`,
+   [ADR-0024](docs/ADR/0024-objetos-pequenos-en-postgres.md)), un activo que
+   apunta a ellos, el gasto apuntado como petición y la misma imagen dos veces no
+   duplica nada. El estilo visual de la marca se añade al prompt sin repetirlo.
+2. **GINO.** Capa de intención sin modelo y sin claves (77 pruebas), capa de
+   respuestas que solo dice lo que ha leído de la base, y una sola acción de
+   servidor por la que pasa todo lo que ejecuta. Cada turno queda guardado como
+   un hecho del proyecto en `events`, así que lo que se le pide es auditable.
+3. **Ningún enlace roto en todo el producto.** GINO salió enlazando a `/plan` y
+   a `/aprendizajes`, que no existen. Arreglado, y con dos pruebas que impiden
+   que vuelva a pasar en cualquier pantalla.
 
 ## Lo siguiente, en orden
 
-### 0 · El plan de contenido (la pieza que falta)
-
-Sin esto, «gestiona el contenido de los próximos treinta días» no tiene dónde
-vivir. El diseño está acordado y escrito en
-[docs/AUTONOMOUS_CONTENT_OS.md](docs/AUTONOMOUS_CONTENT_OS.md): migración 0015
-con `content_plans` y `content_plan_slots`, agente planificador, bucle de
-adaptación que versiona el plan en vez de sobrescribirlo, y pantalla de
-calendario. **Parar el servidor antes de migrar** (la trampa de PGlite de arriba).
-
-### Después, lo que ya estaba en la lista
-
-1. **Adaptador real de YouTube.** El motor de publicación está probado; falta
-   la implementación contra su API, y sobre todo decidir honestamente si puede
-   implementar `findByIdempotency` ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
-2. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
+1. **Las claves de la lista de abajo.** Es lo único que separa al sistema de
+   trabajar solo de verdad. Con Cloudflare y Google AI ya hay imagen, visión y
+   transcripción; con OpenRouter o Groq, texto.
+2. **El reloj de Vercel está creado pero NO activo**
+   ([ADR-0023](docs/ADR/0023-presupuesto-vercel.md)). Mientras no se active, el
+   motor avanza cuando alguien abre la web o corre `npm run worker`. Activarlo es
+   lo que convierte «gestiona los próximos treinta días» en algo que pasa sin
+   que nadie mire.
+3. **Subida de archivos desde el navegador.** Ya hay almacén de objetos, así que
+   esto dejó de depender de nada externo: es la pieza más barata que queda y
+   quita la última cosa que se pide por ruta de archivo.
+4. **Adaptador real de YouTube.** El motor de publicación está probado; falta la
+   implementación contra su API, y sobre todo decidir honestamente si puede
+   implementar `findByIdempotency`
+   ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
+5. **Sincronización de Drive.** El esquema, el OAuth y la interfaz están; falta
    el agente que barra la carpeta y arranque el trabajo al ver algo nuevo.
-3. **Subida de archivos desde el navegador.** Necesita almacenamiento de
-   objetos; hoy la biblioteca ingiere por ruta de archivo.
-4. **Agentes de tendencias, estrategia, imagen y audio.** Los cuatro dependen
-   de piezas que ya existen a medias; el centro de agentes dice cuál a cada uno.
+6. **Editar y componer imágenes** (recortar a 9:16, texto encima, collage). La
+   generación ya está; esto es FFmpeg y plantillas, sin coste nuevo.
+7. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
+   modelo gratuito la mapee a una de las diecisiete habilidades —nunca a una
+   acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
+
+## Lo que hace falta de Alberto
+
+Nada de esto es urgente para que el sistema arranque, pero sí para que trabaje
+solo. **Todas son gratuitas y ninguna pide tarjeta.** Van a `.env.local` en la
+raíz del repositorio; `.env.example` explica cada una con su porqué.
+
+| Qué                                            | Dónde                                                                          | Para qué                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | https://dash.cloudflare.com/profile/api-tokens (permiso **Workers AI · Read**) | Imágenes y respaldo de audio |
+| `GOOGLE_AI_API_KEY`                            | https://aistudio.google.com/apikey                                             | Visión, OCR y texto          |
+| `GROQ_API_KEY`                                 | https://console.groq.com/keys                                                  | Transcripción y texto        |
+| `OPENROUTER_API_KEY`                           | https://openrouter.ai/keys (modelos `:free`)                                   | Texto                        |
+| `MISTRAL_API_KEY`                              | https://console.mistral.ai/api-keys                                            | Respaldo para leer capturas  |
+| `CONTENTOS_KEK`                                | se genera en casa (el comando está en `.env.example`)                          | Cifrar las credenciales      |
+
+Y cuando toque desplegar de verdad:
+
+1. Proyecto **Supabase** nuevo, región europea. **Pooler en modo transacción**
+   (puerto 6543): el modo sesión tiene techo de clientes y además rompe el
+   aislamiento por RLS.
+2. Proyecto **Sentry** nuevo.
+3. `GITHUB_DISPATCH_TOKEN` (permiso de escritura en Contents) y
+   `GITHUB_REPOSITORY`, para que el carril pesado se despierte solo
+   ([ADR-0020](docs/ADR/0020-carriles-de-computo.md)).
+4. La **app de Meta** y el dominio `app.contentosredes.top` apuntando a la
+   instalación, que es lo que fija la URI de redirección de OAuth.
 
 ## Deuda apuntada, con fecha
 
@@ -150,31 +189,14 @@ calendario. **Parar el servidor antes de migrar** (la trampa de PGlite de arriba
   sistema reintente solo; devolver `null` sin poder demostrarlo es exactamente
   el bug que [ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md) existe para
   impedir.
-
-## Lo que hace falta de Alberto cuando toque desplegar
-
-Nada de esto es urgente — el sistema funciona entero en local sin ello.
-
-1. Repositorio en GitHub (privado).
-2. Proyecto Supabase nuevo, región europea. **Pooler en modo transacción.**
-3. Proyecto Vercel nuevo.
-4. Proyecto Sentry nuevo.
-5. Generar el KEK y guardarlo en el gestor de contraseñas. Si se pierde, hay
-   que reconectar todas las cuentas.
-
-Y para que el carril pesado se drene solo, dos cosas más — todas gratuitas y
-ninguna con tarjeta:
-
-6. `GITHUB_DISPATCH_TOKEN`, un token con permiso de escritura en Contents del
-   repositorio, y `GITHUB_REPOSITORY`. Sin ellos el trabajo pesado espera a que
-   lo drene alguien (`npm run worker:heavy` sirve).
-7. Claves de `GROQ_API_KEY` y `GOOGLE_AI_API_KEY` como secretos del repositorio,
-   para que el corredor las tenga. Ambas son gratuitas y sin tarjeta.
+- **Verificar la API de vídeo de OpenRouter** antes de escribir su adaptador. Lo
+  que se lee por ahí no coincide con su documentación oficial, y esa es la regla:
+  nada de integrar por lo que dice internet.
 
 ## Recordatorio de criterio
 
 - Nada de pago sin autorización explícita. `ALLOW_PAID_MODELS` solo se abre
-  con la cadena exacta `"true"`.
+  con la cadena exacta `"true"`, y `PUBLISH_LIVE` funciona igual para publicar.
 - El ordenador de Alberto **no** es el sustrato de cómputo. Si una solución lo
   necesita encendido, es la solución equivocada: hay que buscarla en la nube.
 - **Vecindad sin dependencia** ([ADR-0022](docs/ADR/0022-vecindad-sin-dependencia.md)):
@@ -182,3 +204,18 @@ ninguna con tarjeta:
   `launch.json`, dependencias— y tampoco depende de él para nada. Si una
   herramienta de desarrollo apunta por error a la configuración del vecino, se
   mueve la herramienta, no se modifica al vecino.
+
+## Notas de la máquina (ahorran tiempo en la sesión siguiente)
+
+- **La herramienta Bash devuelve vacío** en este equipo: siete comprobaciones,
+  ni `echo` sale. Todo el trabajo de consola va por PowerShell con rutas
+  absolutas.
+- **Los here-strings de PowerShell rompen `git commit -m`.** El mensaje se
+  escribe a un fichero del scratchpad y se usa `git commit -F`. Y `Set-Content
+-Encoding utf8` mete BOM: para escribir mensajes hay que usar
+  `[System.IO.File]::WriteAllText` con `UTF8Encoding $false`.
+- **El push ya va solo**: el token vive en el remoto local y caduca el
+  11/12/2026. Nunca imprimir `git remote -v` sin enmascararlo.
+- **`preview_start` lee el `launch.json` del vecino**, así que el servidor de
+  desarrollo de ContentOS no se puede levantar desde la herramienta. El
+  sustituto es `npx turbo run build --filter=@contentos/web`.
