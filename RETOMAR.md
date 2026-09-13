@@ -47,7 +47,7 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 | 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar |
 | **Producto (web)**     | **13 pantallas conectadas al motor**                      |
 
-**457 pruebas en verde** (`npm test`). Lint, formato y build limpios.
+**496 pruebas en verde** (`npm test`). Lint, formato y build limpios.
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
 autónoma activa y 60 hallazgos reales de un RSS público, y _Ropa infantil_,
