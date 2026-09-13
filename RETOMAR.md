@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 920 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 931 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -57,9 +57,14 @@ Tres cosas que conviene saber de él antes de juzgarlo:
   y cuando no se aclara lo dice y pone ejemplos. Es deliberado, no una versión
   provisional: una frase que se traduce a una acción arbitraria es una inyección
   de prompt con interfaz de chat ([ADR-0003](docs/ADR/0003-orquestacion-determinista.md),
-  [ADR-0009](docs/ADR/0009-defensa-inyeccion-prompts.md)). Cuando haya clave
-  configurada, el modelo servirá para UNA cosa: mapear una frase que no reconoce
-  a ese mismo menú.
+  [ADR-0009](docs/ADR/0009-defensa-inyeccion-prompts.md)).
+- **Lo que las reglas no reconocen, lo traduce un modelo** —si hay clave— y lo
+  traduce a ese mismo menú, nunca a una acción libre
+  ([ADR-0026](docs/ADR/0026-el-modelo-elige-ficha.md)). Así «píntame algo con una
+  vaca en un campo de girasoles» acaba siendo una imagen. El texto que va al
+  generador tiene que estar **en la frase**: si el modelo se lo inventa, se tira y
+  GINO pregunta de qué. Sin clave configurada no pide nada y enseña el menú, que
+  es como funcionaba antes.
 - **No publica.** No existe esa habilidad. Investiga, escribe, dibuja y
   planifica —gestos reversibles—; sacar algo a internet sigue pasando por el
   visto bueno ([ADR-0013](docs/ADR/0013-publicacion-hitl.md)).
@@ -83,10 +88,10 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar   |
 | 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario          |
 | 9 · Imagen             | genera y adapta a los cuatro lienzos · **clave Cloudflare** |
-| 10 · GINO              | entiende, responde y ejecuta · el modelo traductor falta    |
+| 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**920 pruebas en verde** en 49 ficheros (`npm test`). Lint, formato, tipos y
+**931 pruebas en verde** en 50 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -179,6 +184,21 @@ vacío, que sirve de testigo del aislamiento.
    construcción de la consulta, la paginación, la descarga en streaming y el
    hash se ejecutan de verdad.
 
+9. **GINO entiende frases que no están en su tabla.** Era lo último que le
+   faltaba. Las reglas siguen mandando y siguen siendo gratis: solo lo que no
+   reconocen llega a un modelo, y ese modelo hace UNA cosa —elegir una de las
+   diecinueve fichas del menú, o decir que ninguna
+   ([ADR-0026](docs/ADR/0026-el-modelo-elige-ficha.md))—. Tres cierres que es lo
+   que permitió abrir esa puerta: la clave se valida contra un
+   `Record<Habilidad, …>` (una habilidad nueva sin describir no compila), el
+   texto que va al generador de imágenes tiene que aparecer **en la frase**
+   —comparado sin tildes y sin caja, así que «Una Vaca» vale y «un logotipo de
+   Coca-Cola» que nadie escribió no—, y los cuatro lienzos los sigue leyendo la
+   función determinista de siempre. Cuando actúa por una traducción lo dice, para
+   poder desautorizarlo a tiempo. Sin clave, devuelve `null` sin pedir nada y
+   GINO enseña el menú como hasta hoy. Once pruebas, y las que importan son las
+   de cuando se equivoca.
+
 ## Lo siguiente, en orden
 
 1. **Las claves de la lista de abajo.** Es lo único que separa al sistema de
@@ -193,9 +213,10 @@ vacío, que sirve de testigo del aislamiento.
    implementación contra su API, y sobre todo decidir honestamente si puede
    implementar `findByIdempotency`
    ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
-4. **El modelo traductor de GINO.** Cuando una frase no encaje en el menú, que un
-   modelo gratuito la mapee a una de las diecinueve habilidades —nunca a una
-   acción libre—. La frontera ya está escrita para que esto entre sin tocarla.
+4. **Convertir en reglas las frases que se repitan.** Los turnos de GINO quedan
+   guardados como eventos. Lo que el traductor resuelva una y otra vez merece
+   entrar en la tabla de `intencion.ts`, donde sale gratis y para siempre; el
+   modelo es para la cola larga, no para lo que ya se sabe que se pide.
 
 ## Lo que hace falta de Alberto
 

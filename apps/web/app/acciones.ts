@@ -30,13 +30,14 @@ import {
   PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
   suficiente,
+  traducir,
   VIDEO_DIGEST_WORKFLOW,
   type Accion,
   type Intencion,
 } from '@contentos/agents'
 import { guardarObjeto, huellaDe } from '@contentos/db'
 import { formatoDe, medirImagen } from '@contentos/media'
-import { db, engineDeps, latido } from '../lib/engine'
+import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { hace } from '../lib/formato'
@@ -992,6 +993,30 @@ export async function sincronizarDriveAction(formData: FormData): Promise<void> 
 // ---------------------------------------------------------------------------
 
 /**
+ * De la frase a la intención, con el modelo como último recurso.
+ *
+ * El orden importa y es el barato primero: las reglas de `entender` resuelven
+ * gratis y en un milisegundo la forma en que se piden las cosas normalmente, y
+ * solo lo que se sale de ahí llega al traductor. Al revés —preguntarle siempre
+ * al modelo— cobraría una llamada por cada «qué toca hoy», que es justo lo que
+ * no hace falta.
+ *
+ * Vive aquí y no en `lib/gino.ts` a propósito: pedirle algo a un modelo gasta
+ * cuota, y ese módulo tiene la regla de no tener efectos porque lo llama también
+ * la pantalla al pintar.
+ */
+async function entenderFrase(texto: string): Promise<{ intencion: Intencion; traducida: boolean }> {
+  const reglas = entender(texto)
+  if (suficiente(reglas)) return { intencion: reglas, traducida: false }
+  // Sin clave configurada esto devuelve `null` sin pedir nada, que es como
+  // funcionó GINO hasta hoy: enseñar el menú es una respuesta digna.
+  const traducida = await traducir(await modelRouter(), texto)
+  return traducida
+    ? { intencion: traducida, traducida: true }
+    : { intencion: reglas, traducida: false }
+}
+
+/**
  * El turno de GINO: una frase entra, y sale una respuesta o un trabajo encolado.
  *
  * Es el ÚNICO sitio donde GINO ejecuta algo, y está aquí a propósito: una acción
@@ -1012,6 +1037,9 @@ export async function sincronizarDriveAction(formData: FormData): Promise<void> 
  * 3 · **Con poca confianza, pregunta.** El umbral para actuar es más alto que el
  *     de responder, porque equivocarse al actuar cuesta cuota y ensucia el
  *     proyecto, y equivocarse al responder cuesta una frase.
+ *
+ * El traductor de `entenderFrase` no toca ninguno de los tres: elige una ficha
+ * del mismo catálogo cerrado, y lo que no está en él sigue sin existir.
  */
 export async function ginoAction(formData: FormData): Promise<void> {
   const projectId = idDe(formData)
@@ -1022,17 +1050,23 @@ export async function ginoAction(formData: FormData): Promise<void> {
   const proyecto = await findProjectBySlug(slug)
   if (!proyecto || proyecto.id !== projectId) throw new Error('proyecto no encontrado')
 
-  const intencion = entender(texto)
+  const { intencion, traducida } = await entenderFrase(texto)
   const database = await db()
   let respuesta: Respuesta
 
   if (!suficiente(intencion)) {
     respuesta = noEntiendo(intencion, texto)
   } else if (esAccion(intencion.habilidad)) {
+    // Cuando la ficha la eligió el modelo se dice, y se dice solo al ACTUAR: una
+    // lectura mal entendida cuesta una frase y se ve en la respuesta, pero un
+    // trabajo encolado por una suposición hay que poder desautorizarlo a tiempo.
+    const aviso = traducida
+      ? ['Te he entendido eso; si no era lo que querías, dímelo empezando por el verbo.']
+      : []
     respuesta = {
       intencion,
       titular: describirAccion(intencion),
-      lineas: await ejecutarGino(projectId, intencion, texto),
+      lineas: [...aviso, ...(await ejecutarGino(projectId, intencion, texto))],
       enlace: { href: `/projects/${slug}`, texto: 'Ver el proyecto' },
     }
   } else {
