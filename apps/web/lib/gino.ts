@@ -9,6 +9,7 @@ import {
   type Ventana,
 } from '@contentos/agents'
 import { euros, hace } from './formato'
+import { hrefProyecto } from './modules'
 import {
   absenceDigest,
   analiticaProyecto,
@@ -166,6 +167,41 @@ function plataformaDe(p: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// A dónde lleva cada respuesta
+// ---------------------------------------------------------------------------
+
+/**
+ * Los destinos, en una tabla y no escritos a mano en cada rama.
+ *
+ * Están juntos porque me costó dos errores: GINO enlazaba a `/plan` y a
+ * `/aprendizajes`, y las pantallas se llaman `calendario` y `aprendizaje`. Un
+ * enlace roto dentro de una respuesta correcta es de los fallos más feos que hay
+ * —la respuesta convence, y el clic no lleva a ningún sitio—, así que el destino
+ * se declara aquí y `gino.test.ts` comprueba contra el disco que cada uno tiene
+ * su página.
+ */
+export const DESTINOS = {
+  proyecto: { sub: '', texto: 'Ver el proyecto' },
+  publicaciones: { sub: 'publicaciones', texto: 'Ver publicaciones' },
+  calendario: { sub: 'calendario', texto: 'Ver el calendario' },
+  investigacion: { sub: 'investigacion', texto: 'Ver la investigación' },
+  contenido: { sub: 'contenido', texto: 'Ver el contenido' },
+  analitica: { sub: 'analitica', texto: 'Ver la analítica' },
+  aprendizaje: { sub: 'aprendizaje', texto: 'Ver los aprendizajes' },
+  biblioteca: { sub: 'biblioteca', texto: 'Ver la biblioteca' },
+} as const
+
+export type Destino = keyof typeof DESTINOS
+
+function aPantalla(slug: string, destino: Destino): { href: string; texto: string } {
+  const d = DESTINOS[destino]
+  return { href: hrefProyecto(slug, d.sub), texto: d.texto }
+}
+
+/** Los ajustes del sistema no son de un proyecto, así que no salen de la tabla. */
+export const AJUSTES = { href: '/ajustes', texto: 'Ver los ajustes' }
+
+// ---------------------------------------------------------------------------
 // Cuando no entiende
 // ---------------------------------------------------------------------------
 
@@ -241,7 +277,7 @@ export async function responderLectura(
   proyecto: ProjectSummary,
   intencion: Intencion,
 ): Promise<Respuesta> {
-  const base = `/projects/${proyecto.slug}`
+  const ir = (destino: Destino) => aPantalla(proyecto.slug, destino)
   const { ventana } = intencion
   const horas = ventana.horas
   const con = (titular: string, lineas: string[], enlace: Respuesta['enlace'] = null): Respuesta => ({
@@ -276,7 +312,7 @@ export async function responderLectura(
             : 'Ningún error.',
           `Ahora mismo tienes ${plural(pulso.ideas, 'idea', 'ideas')}, ${plural(pulso.guiones, 'guion', 'guiones')} y ${plural(pulso.publicaciones, 'publicación', 'publicaciones')}.`,
         ],
-        { href: base, texto: 'Ver el proyecto' },
+        ir('proyecto'),
       )
     }
 
@@ -303,7 +339,7 @@ export async function responderLectura(
           esperando.length > 0
             ? `${plural(esperando.length, 'pieza', 'piezas')} esperando tu permiso para salir.`
             : '',
-        ].filter(Boolean), { href: `${base}/publicaciones`, texto: 'Ver publicaciones' })
+        ].filter(Boolean), ir('publicaciones'))
       }
 
       // Por cuenta, que es la mitad de la pregunta que hace Alberto.
@@ -325,7 +361,7 @@ export async function responderLectura(
             ),
           publicadas.length > 5 ? `Y ${publicadas.length - 5} más.` : '',
         ].filter(Boolean),
-        { href: `${base}/publicaciones`, texto: 'Ver publicaciones' },
+        ir('publicaciones'),
       )
     }
 
@@ -358,7 +394,7 @@ export async function responderLectura(
           ? 'Hoy no toca nada.'
           : `Hoy toca ${plural(deHoy.length, 'pieza', 'piezas')}.`,
         lineas,
-        { href: `${base}/plan`, texto: 'Ver el plan' },
+        ir('calendario'),
       )
     }
 
@@ -380,7 +416,7 @@ export async function responderLectura(
             ? `${plural(pulso.contradicciones, 'contradicción', 'contradicciones')} sin resolver entre fuentes.`
             : '',
         ].filter(Boolean),
-        { href: `${base}/investigacion`, texto: 'Ver la investigación' },
+        ir('investigacion'),
       )
     }
 
@@ -401,7 +437,7 @@ export async function responderLectura(
           ...ideasV.slice(0, 4).map((i) => `Idea · ${i.title} · ${i.status}`),
           ...guionesV.slice(0, 3).map((g) => `Guion · ${g.hook} · ${g.citations} citas`),
         ],
-        { href: `${base}/contenido`, texto: 'Ver el contenido' },
+        ir('contenido'),
       )
     }
 
@@ -416,7 +452,7 @@ export async function responderLectura(
         return con(`${plural(a.publicadas, 'pieza publicada', 'piezas publicadas')}, ninguna medida.`, [
           'Las métricas las da la plataforma, y para eso hace falta la cuenta conectada con permiso de lectura.',
           'Mientras no lo esté, no me invento los números.',
-        ], { href: `${base}/analitica`, texto: 'Ver la analítica' })
+        ], ir('analitica'))
       }
       const mejor = [...a.filas].sort((x, y) => (y.views ?? 0) - (x.views ?? 0))[0]
       return con(
@@ -427,7 +463,7 @@ export async function responderLectura(
             ? `La que mejor va: «${mejor.title}» en ${plataformaDe(mejor.platform)}, ${mejor.views ?? 0} visualizaciones.`
             : '',
         ].filter(Boolean),
-        { href: `${base}/analitica`, texto: 'Ver la analítica' },
+        ir('analitica'),
       )
     }
 
@@ -442,7 +478,7 @@ export async function responderLectura(
       return con(
         `${plural(lista.length, 'aprendizaje', 'aprendizajes')}, ${aplicados} ya metidos en el plan.`,
         lista.slice(0, 4).map((l) => `${l.statement} (${l.sample_size} casos, ${l.confidence})`),
-        { href: `${base}/aprendizajes`, texto: 'Ver los aprendizajes' },
+        ir('aprendizaje'),
       )
     }
 
@@ -466,7 +502,7 @@ export async function responderLectura(
           ...fallidos.slice(0, 4).map((r) => `Falló · ${r.workflow_key} · ${hace(r.created_at)}`),
           esperando.length > 0 ? `${esperando.length} ejecuciones paradas a mitad.` : '',
         ].filter(Boolean),
-        { href: base, texto: 'Ver el proyecto' },
+        ir('proyecto'),
       )
     }
 
@@ -514,7 +550,7 @@ export async function responderLectura(
       return con(
         s.healthy ? 'Todo en orden.' : 'Algo no va: el latido está parado.',
         lineas,
-        { href: '/ajustes', texto: 'Ver los ajustes' },
+        AJUSTES,
       )
     }
 
@@ -539,7 +575,7 @@ export async function responderLectura(
             return `${a.kind} · ${a.filename ?? 'sin nombre'}${medida} · ${hace(a.created_at)}`
           }),
         ].filter(Boolean),
-        { href: `${base}/biblioteca`, texto: 'Ver la biblioteca' },
+        ir('biblioteca'),
       )
     }
 
