@@ -1,4 +1,5 @@
 export * from './ports'
+export * from './medidas'
 export * from './ffmpeg'
 export * from './probe/parse'
 export { MediaProbe, type ProbeResult, type Keyframe } from './probe/probe'

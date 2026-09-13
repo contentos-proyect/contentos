@@ -1,4 +1,5 @@
 export * from './client'
+export * from './objetos'
 export { PgDb } from './pg'
 export { createDb, getDb, closeDb, type DbConfig } from './factory'
 

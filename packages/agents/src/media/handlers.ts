@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { ContentOsError, type JsonObject, type JsonValue } from '@contentos/core'
+import { guardarObjeto, huellaDe } from '@contentos/db'
 import type { StepHandler } from '@contentos/engine'
 import { extraerJson } from '@contentos/adapters'
 import {
@@ -640,6 +641,212 @@ export const mediaFactcheck: StepHandler = async (ctx) => {
   }
 
   return { revisadas: afirmaciones.length, contradichas, motivo: null }
+}
+
+// ---------------------------------------------------------------------------
+// 5 · Generación de imagen
+// ---------------------------------------------------------------------------
+
+/**
+ * Techo de imágenes por paso.
+ *
+ * Cuatro, no «las que pidas»: la bolsa de Cloudflare es compartida con la
+ * transcripción y un paso que pida veinte variantes se come el día entero del
+ * proyecto. Si hacen falta más, se piden en otra ejecución y el sistema ya
+ * sabe decir que se quedó sin cuota.
+ */
+const MAX_IMAGENES = 4
+
+/** Nombre de archivo legible a partir del prompt. */
+function nombreDesde(prompt: string): string {
+  const base = prompt
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return `${base || 'imagen'}.jpg`
+}
+
+/**
+ * El estilo visual de la marca, tal y como está guardado en los ajustes.
+ *
+ * Se añade al prompt porque una imagen que ignora el estilo de la marca es
+ * trabajo que hay que repetir a mano, y el usuario ya escribió ese estilo una
+ * vez en la ficha del proyecto. Con `plain: true` se genera sin él, que es lo
+ * que se quiere cuando la imagen es un apoyo y no una pieza de marca.
+ */
+async function estiloDeMarca(ctx: Parameters<StepHandler>[0]): Promise<string> {
+  const fila = await ctx.db.run((sql) =>
+    sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
+  )
+  const brand = (fila?.config?.['brand'] ?? {}) as JsonObject
+  const partes: string[] = []
+  if (typeof brand['visualStyle'] === 'string' && brand['visualStyle'].trim()) {
+    partes.push(brand['visualStyle'].trim())
+  }
+  const colores = Array.isArray(brand['colors'])
+    ? brand['colors'].filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    : []
+  if (colores.length > 0) partes.push(`paleta: ${colores.slice(0, 5).join(', ')}`)
+  return partes.join('. ')
+}
+
+/**
+ * Genera imágenes y las deja guardadas como activos del proyecto.
+ *
+ * Las dos decisiones que importan:
+ *
+ * 1 · **Los bytes van al almacén de objetos, no al disco.** El disco de una
+ *     función serverless no sobrevive a la invocación, así que una imagen
+ *     «guardada» ahí es una imagen perdida. La clave es el hash del contenido,
+ *     así que reintentar el paso no duplica nada.
+ *
+ * 2 · **El tamaño que se apunta es el MEDIDO**, no el pedido: flux-1-schnell no
+ *     acepta dimensiones, y apuntar las que se pidieron sería mentir en la
+ *     base.
+ *
+ * Si no hay ningún generador configurado, falla diciendo exactamente qué dos
+ * variables faltan. No hay sustituto honesto para una imagen que no existe.
+ */
+export function createMediaImage(deps: MediaDeps): StepHandler {
+  return async (ctx) => {
+    const prompt = String(ctx.params['prompt'] ?? ctx.input['prompt'] ?? '').trim()
+    if (!prompt) {
+      throw new ContentOsError('media.image sin prompt: no hay nada que generar', {
+        class: 'terminal',
+      })
+    }
+
+    const eleccion = await chooseProvider(
+      deps.stack.imageGen,
+      { allowPaid: deps.stack.allowPaid },
+      deps.quota,
+    )
+    if (!eleccion) {
+      throw new ContentOsError(
+        'Ningún generador de imagen disponible. Configura CLOUDFLARE_ACCOUNT_ID y ' +
+          'CLOUDFLARE_API_TOKEN (capa gratuita, sin tarjeta) en .env.local.',
+        { class: 'needs_auth' },
+      )
+    }
+
+    const estilo = ctx.params['plain'] === true ? '' : await estiloDeMarca(ctx)
+    const promptFinal = estilo ? `${prompt}. ${estilo}` : prompt
+
+    const cuantas = Math.max(1, Math.min(MAX_IMAGENES, Number(ctx.params['n'] ?? 1) || 1))
+    const semilla = typeof ctx.params['seed'] === 'number' ? ctx.params['seed'] : null
+
+    const hechas: { assetId: string; key: string; width: number | null; height: number | null }[] =
+      []
+    let bytesTotales = 0
+    let reutilizadas = 0
+
+    for (let i = 0; i < cuantas; i++) {
+      const r = await eleccion.provider.generate({
+        prompt: promptFinal,
+        ...(semilla !== null ? { seed: semilla + i } : {}),
+        ...(typeof ctx.params['steps'] === 'number' ? { steps: ctx.params['steps'] } : {}),
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      })
+      await deps.quota.record(quotaKeyOf(eleccion.provider), { requests: 1 })
+
+      const img = r.value
+      const guardado = await ctx.db.run(async (sql) => {
+        const objeto = await guardarObjeto(sql, ctx.scope.projectId, {
+          body: img.bytes,
+          mimeType: img.mimeType,
+          carpeta: 'imagenes',
+          origin: 'generated',
+        })
+        // `on conflict` sobre el checksum y no un insert a secas: dos prompts
+        // distintos pueden dar los mismos bytes (misma semilla) y eso no es un
+        // error, es el mismo activo.
+        const fila = await sql.one<{ id: string }>(
+          `insert into assets
+             (project_id, kind, origin, storage_key, filename, bytes, checksum,
+              width, height, prompt, generator, status)
+           values ($1,'image','generated',$2,$3,$4,$5,$6,$7,$8,$9,'ready')
+           on conflict (project_id, checksum) do update
+              set storage_key = excluded.storage_key,
+                  prompt = excluded.prompt,
+                  generator = excluded.generator
+           returning id`,
+          [
+            ctx.scope.projectId,
+            objeto.key,
+            nombreDesde(prompt),
+            objeto.bytes,
+            Buffer.from(huellaDe(img.bytes), 'hex'),
+            img.width,
+            img.height,
+            promptFinal.slice(0, 2000),
+            eleccion.provider.name,
+          ],
+        )
+        return { assetId: fila.id, objeto }
+      })
+
+      if (!guardado.objeto.nuevo) reutilizadas++
+      bytesTotales += guardado.objeto.bytes
+      hechas.push({
+        assetId: guardado.assetId,
+        key: guardado.objeto.key,
+        width: img.width,
+        height: img.height,
+      })
+
+      await ctx.spend({
+        category: 'render',
+        provider: r.usage.provider,
+        units: 1,
+        // El libro de costes cuenta peticiones: una imagen es una petición, y
+        // así la bolsa compartida de Cloudflare se ve en el mismo sitio que
+        // las transcripciones que come.
+        unitType: 'requests',
+        costCents: r.usage.costCents,
+        free: r.usage.free,
+        meta: { kind: 'image', bytes: guardado.objeto.bytes, elapsedMs: r.usage.elapsedMs },
+      })
+    }
+
+    const primera = hechas[0]
+    const medida =
+      primera?.width && primera?.height ? `${primera.width}×${primera.height}` : 'sin medir'
+    await ctx.emit({
+      kind: 'media.image_generated',
+      severity: 'info',
+      summary:
+        `${hechas.length === 1 ? 'Imagen generada' : `${hechas.length} imágenes generadas`} ` +
+        `con ${eleccion.provider.name} (${medida}, ${Math.round(bytesTotales / 1024)} KB): ` +
+        `"${prompt.slice(0, 120)}"`,
+      data: {
+        provider: eleccion.provider.name,
+        razon: eleccion.reason,
+        prompt: promptFinal.slice(0, 500),
+        imagenes: hechas.length,
+        reutilizadas,
+        bytes: bytesTotales,
+      },
+      subjectType: 'asset',
+      ...(primera ? { subjectId: primera.assetId } : {}),
+    })
+
+    return {
+      // `assetId` en singular además de la lista: es lo que lee el resto del
+      // pipeline cuando solo le interesa una.
+      assetId: primera?.assetId ?? null,
+      assetIds: hechas.map((h) => h.assetId),
+      keys: hechas.map((h) => h.key),
+      provider: eleccion.provider.name,
+      width: primera?.width ?? null,
+      height: primera?.height ?? null,
+      bytes: bytesTotales,
+      reutilizadas,
+      prompt: promptFinal.slice(0, 500),
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

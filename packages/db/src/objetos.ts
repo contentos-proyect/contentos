@@ -1,0 +1,149 @@
+import { createHash } from 'node:crypto'
+import type { ProjectId } from '@contentos/core'
+import type { Sql } from './client'
+
+/**
+ * El almacén de objetos pequeños.
+ *
+ * Implementa en Postgres lo que el puerto `Storage` de `@contentos/core`
+ * promete, y lo hace aquí —y no en el handler que genera imágenes— por una
+ * razón concreta: el direccionamiento por contenido solo sirve si TODOS los
+ * caminos calculan la clave igual. En cuanto haya un segundo productor (una
+ * subida manual, un fotograma guardado, una portada recortada) la lógica de
+ * «mismo contenido = misma clave» tiene que ser literalmente el mismo código,
+ * o el deduplicado deja de existir sin que nada falle.
+ *
+ * El techo de tamaño vive en la base (8 MB por fila, migración 0016). Aquí no
+ * se duplica la comprobación: se deja fallar a la base, que es la que manda.
+ */
+
+export interface ObjetoGuardado {
+  id: string
+  key: string
+  mimeType: string
+  bytes: number
+  /** `false` si ese contenido exacto ya estaba guardado. */
+  nuevo: boolean
+}
+
+export interface ObjetoLeido {
+  body: Uint8Array
+  mimeType: string
+  bytes: number
+  createdAt: string
+}
+
+/**
+ * Extensión por tipo MIME.
+ *
+ * La clave lleva extensión aunque nada la necesite para funcionar: el día que
+ * alguien mire la tabla a mano o estos objetos acaben en un bucket, saber qué
+ * es cada cosa sin abrirla ahorra el rato tonto.
+ */
+const EXTENSION: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'application/json': 'json',
+  'text/plain': 'txt',
+  'text/vtt': 'vtt',
+  'application/x-subrip': 'srt',
+}
+
+function comoBuffer(body: Uint8Array): Buffer {
+  return Buffer.isBuffer(body) ? body : Buffer.from(body)
+}
+
+/** SHA-256 del contenido en hexadecimal. Es la identidad del objeto. */
+export function huellaDe(body: Uint8Array): string {
+  return createHash('sha256').update(comoBuffer(body)).digest('hex')
+}
+
+/**
+ * Clave de un objeto: `<carpeta>/<sha256>.<ext>`.
+ *
+ * La carpeta es solo legibilidad; la identidad es el hash. Dos llamadas con el
+ * mismo contenido y carpetas distintas guardan dos filas, y está bien: la
+ * carpeta dice PARA QUÉ se guardó.
+ */
+export function claveDeObjeto(carpeta: string, body: Uint8Array, mimeType: string): string {
+  const ext = EXTENSION[mimeType] ?? 'bin'
+  return `${carpeta}/${huellaDe(body)}.${ext}`
+}
+
+export interface GuardarObjeto {
+  body: Uint8Array
+  mimeType: string
+  /** Carpeta lógica dentro del proyecto: 'imagenes', 'audio'… */
+  carpeta: string
+  origin?: 'generated' | 'upload' | 'external'
+}
+
+/**
+ * Guarda bytes y devuelve su clave.
+ *
+ * Idempotente por contenido: repetir la llamada con los mismos bytes no
+ * duplica nada y devuelve `nuevo: false`. Eso convierte «reintentar un paso
+ * que ya había guardado» —el caso normal en un motor con reintentos— en una
+ * operación gratuita en vez de en basura acumulada.
+ */
+export async function guardarObjeto(
+  sql: Sql,
+  projectId: ProjectId,
+  { body, mimeType, carpeta, origin = 'generated' }: GuardarObjeto,
+): Promise<ObjetoGuardado> {
+  const key = claveDeObjeto(carpeta, body, mimeType)
+
+  const insertado = await sql.maybeOne<{ id: string; bytes: number }>(
+    `insert into objects (project_id, key, mime_type, body, origin)
+     values ($1, $2, $3, $4, $5)
+     on conflict (project_id, key) do nothing
+     returning id, bytes`,
+    [projectId, key, mimeType, comoBuffer(body), origin],
+  )
+  if (insertado) {
+    return { id: insertado.id, key, mimeType, bytes: Number(insertado.bytes), nuevo: true }
+  }
+
+  // Ya estaba. Se lee el id para poder devolver algo utilizable, pero NO el
+  // cuerpo: quien llama quiere la clave, no los megas otra vez.
+  const existente = await sql.one<{ id: string; bytes: number; mime_type: string }>(
+    `select id, bytes, mime_type from objects where key = $1`,
+    [key],
+  )
+  return {
+    id: existente.id,
+    key,
+    mimeType: existente.mime_type,
+    bytes: Number(existente.bytes),
+    nuevo: false,
+  }
+}
+
+/** Lee un objeto por su clave. `null` si no existe en este proyecto. */
+export async function leerObjeto(sql: Sql, key: string): Promise<ObjetoLeido | null> {
+  const fila = await sql.maybeOne<{
+    body: Uint8Array
+    mime_type: string
+    bytes: number
+    created_at: string
+  }>(`select body, mime_type, bytes, created_at from objects where key = $1`, [key])
+  if (!fila) return null
+  return {
+    body: fila.body,
+    mimeType: fila.mime_type,
+    bytes: Number(fila.bytes),
+    createdAt: fila.created_at,
+  }
+}
+
+/** Borra un objeto. Devuelve `true` si había algo que borrar. */
+export async function borrarObjeto(sql: Sql, key: string): Promise<boolean> {
+  const filas = await sql.query<{ id: string }>(`delete from objects where key = $1 returning id`, [
+    key,
+  ])
+  return filas.length > 0
+}

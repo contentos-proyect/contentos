@@ -13,6 +13,7 @@ import {
 } from '@contentos/engine'
 import {
   CONTENT_WORKFLOW,
+  IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   RESEARCH_WORKFLOW,
   LEARNING_WORKFLOW,
@@ -424,6 +425,44 @@ export async function ingerirVideoAction(formData: FormData): Promise<void> {
 
   const deps = await engineDeps()
   await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Genera una imagen a partir de una frase.
+ *
+ * Dos detalles que importan:
+ *
+ * `idempotencyKey` lleva el prompt: pulsar dos veces el mismo botón con el
+ * mismo texto no encola dos generaciones. Para pedir variantes de lo mismo
+ * está `n`, que es una sola ejecución y una sola cuota contada.
+ *
+ * Se hace `tick` inmediato porque quien pide una imagen está delante de la
+ * pantalla. Esto NO salta la parada: si el proyecto está en pausa, el trabajo
+ * se queda encolado y el aviso de arriba ya explica por qué.
+ */
+export async function generarImagenAction(formData: FormData): Promise<void> {
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const prompt = String(formData.get('prompt') ?? '').trim()
+  if (!prompt) return
+  const cuantas = Math.max(1, Math.min(4, Number(formData.get('n') ?? 1) || 1))
+
+  const database = await db()
+  await createRun(database, {
+    projectId,
+    spec: {
+      ...IMAGE_WORKFLOW,
+      steps: IMAGE_WORKFLOW.steps.map((paso) =>
+        paso.key === 'image' ? { ...paso, with: { prompt, n: cuantas } } : paso,
+      ),
+    },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `imagen:${prompt.slice(0, 180)}:${cuantas}`,
+  })
+
+  const deps = await engineDeps()
+  await tick(deps, latido({ batch: 5, lanes: ['inline'], budgetMs: 25_000 }))
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 

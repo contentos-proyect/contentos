@@ -1,5 +1,6 @@
 import {
   CONTENT_WORKFLOW,
+  IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   LEARNING_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
@@ -128,12 +129,14 @@ export const AGENTES: Agente[] = [
   {
     clave: 'imagen',
     nombre: 'Imagen',
-    hace: 'Generar y retocar miniaturas, carruseles y gráficos.',
+    hace: 'Genera imágenes con el estilo visual de la marca y las deja en la biblioteca. Se le pide desde la biblioteca o en una frase.',
     icono: 'biblioteca',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta:
-      'El generador gratuito ya está integrado; falta el flujo que lo use dentro de una pieza.',
+    // A demanda y no programable a propósito: una imagen se genera para algo.
+    // Un horario que dibuje cada seis horas «por si acaso» se come la bolsa
+    // diaria de Cloudflare —compartida con la transcripción— para llenar la
+    // biblioteca de imágenes que nadie pidió.
+    cadencia: 'a-demanda',
+    workflowKey: IMAGE_WORKFLOW.key,
   },
   {
     clave: 'audio',

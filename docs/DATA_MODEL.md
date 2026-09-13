@@ -236,6 +236,25 @@ create table transcripts (
 
 **`unique (project_id, checksum)` sobre `assets` es una de las líneas más rentables del esquema.** Transcribir y renderizar es lo caro; que un re-sync de Drive vuelva a procesar el mismo archivo es el error más fácil y más caro de cometer.
 
+`storage_key` apunta al almacén de objetos, y mientras no haya bucket ese almacén es una tabla más ([ADR-0024](ADR/0024-objetos-pequenos-en-postgres.md)):
+
+```sql
+create table objects (
+  id          uuid primary key default uuid_generate_v7(),
+  project_id  uuid not null references projects(id) on delete cascade,
+  key         text not null,            -- 'imagenes/<sha256>.jpg': la clave ES el hash
+  mime_type   text not null,
+  body        bytea not null,
+  bytes       int generated always as (octet_length(body)) stored,
+  origin      text not null default 'generated',
+  created_at  timestamptz not null default now(),
+  unique (project_id, key),
+  check (octet_length(body) between 1 and 8388608)   -- 8 MB: un vídeo NO cabe, a propósito
+);
+```
+
+El techo de 8 MB es una barrera de diseño, no prudencia: impide que la base de datos se convierta en un almacén de vídeo por inercia. Y como la clave se deriva del contenido, un reintento del motor guarda los mismos bytes bajo la misma clave y no ocupa nada nuevo.
+
 ```sql
 create table edls (                       -- el timeline declarativo, ver ADR-0006
   id                uuid primary key default uuid_generate_v7(),

@@ -1,5 +1,6 @@
 import 'server-only'
 import { asProjectId, type ProjectId } from '@contentos/core'
+import { leerObjeto } from '@contentos/db'
 import { enEspera, lastHeartbeat, queueStats } from '@contentos/engine'
 import { db } from './engine'
 
@@ -626,6 +627,9 @@ export interface ActivoRow {
   created_at: string
   transcrito: boolean
   analizado: boolean
+  /** Clave en el almacén de objetos. `null` = vive en el disco de la máquina. */
+  storage_key: string | null
+  prompt: string | null
 }
 
 export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRow[]> {
@@ -633,12 +637,30 @@ export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRo
   return database.withProject(projectId, (sql) =>
     sql.query<ActivoRow>(
       `select a.id, a.kind, a.filename, a.bytes::text as bytes, a.duration_ms,
-              a.width, a.height, a.status, a.created_at,
+              a.width, a.height, a.status, a.created_at, a.storage_key, a.prompt,
               exists(select 1 from transcripts t where t.asset_id = a.id) as transcrito,
               exists(select 1 from asset_analysis n where n.asset_id = a.id) as analizado
          from assets a order by a.created_at desc limit 60`,
     ),
   )
+}
+
+/**
+ * Los bytes de un objeto, para servirlos.
+ *
+ * Devuelve el cuerpo entero, que es lo contrario de lo que hace el resto de
+ * este fichero, y por eso está sola: la usa UNA ruta, la que sirve el archivo.
+ * Ninguna pantalla debe llamar a esto.
+ */
+export async function objetoDelProyecto(
+  projectId: ProjectId,
+  key: string,
+): Promise<{ body: Uint8Array; mimeType: string; bytes: number } | null> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const o = await leerObjeto(sql, key)
+    return o ? { body: o.body, mimeType: o.mimeType, bytes: o.bytes } : null
+  })
 }
 
 export interface RevisionConfig {

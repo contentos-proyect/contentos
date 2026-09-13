@@ -9,6 +9,7 @@ import {
 import { researchClaims } from './research/claims-handler'
 import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
 import {
+  createMediaImage,
   createMediaIngest,
   createMediaTranscribe,
   createMediaUnderstand,
@@ -78,9 +79,27 @@ export const systemPrune: StepHandler = async (ctx) => {
         where expires_at is not null and expires_at < now() - interval '7 days'
        returning id`,
     )
-    return { jobs: jobs.length, eventos: eventos.length, conocimiento: caducado.length }
+    // Objetos huérfanos: bytes que ya no son de nadie.
+    //
+    // Es la única poda que libera ESPACIO de verdad, y en el plan gratuito de
+    // Supabase el espacio es el primer techo que se toca (500 MB). Solo se van
+    // los que ningún activo referencia —un activo borrado deja sus bytes
+    // colgando— y solo pasada una semana, para que un fallo a mitad de un paso
+    // no se lleve por delante lo que el reintento iba a reutilizar.
+    const objetos = await sql.query<{ id: string }>(
+      `delete from objects o
+        where o.created_at < now() - interval '7 days'
+          and not exists (select 1 from assets a where a.storage_key = o.key)
+       returning o.id`,
+    )
+    return {
+      jobs: jobs.length,
+      eventos: eventos.length,
+      conocimiento: caducado.length,
+      objetos: objetos.length,
+    }
   })
-  const total = borrados.jobs + borrados.eventos + borrados.conocimiento
+  const total = borrados.jobs + borrados.eventos + borrados.conocimiento + borrados.objetos
   if (total > 0) {
     await ctx.emit({
       kind: 'system.pruned',
@@ -177,6 +196,10 @@ export function createRegistry({
       .register('media.factcheck', {
         handler: mediaFactcheck,
         description: 'Contrasta lo dicho en el vídeo con lo investigado, sin modelo',
+      })
+      .register('media.image', {
+        handler: createMediaImage(media),
+        description: 'Genera imágenes con el estilo de la marca y las guarda como activos',
       })
   }
 
@@ -407,6 +430,28 @@ export const MEDIA_UNDERSTAND_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
+ * Una imagen, a partir de una frase.
+ *
+ * Un solo paso, y eso es el diseño entero: es el workflow que se lanza cuando
+ * alguien —o GINO— dice «genera una imagen de esto». Prioridad 2 porque
+ * detrás hay una persona esperando, no un ciclo nocturno, y el carril es el
+ * normal: generar una imagen son segundos, no los minutos que obligan a pasar
+ * al carril pesado.
+ *
+ * No lleva paso de revisión a propósito. Revisar una imagen es mirarla, y eso
+ * lo hace quien la pidió en la pantalla de la biblioteca; un paso de modelo
+ * «valorando» su propia imagen gastaría cuota para producir una opinión que
+ * nadie necesita.
+ */
+export const IMAGE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'image.generate',
+  version: 1,
+  description: 'Genera una imagen con el estilo de la marca y la deja en la biblioteca',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'image', uses: 'media.image', priority: 2, timeoutS: 180, retries: 1 }],
+})
+
+/**
  * De lo investigado a algo publicable.
  *
  * Los tres pasos gastan modelo, así que el orden importa por otra razón que en
@@ -610,6 +655,7 @@ export const BUILTIN_WORKFLOWS = [
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  IMAGE_WORKFLOW,
   CONTENT_WORKFLOW,
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,

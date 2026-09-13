@@ -144,18 +144,33 @@ export interface MultimodalProvider extends ProviderMeta {
 
 export interface ImageGenRequest {
   prompt: string
-  /** Relación de aspecto deseada; el proveedor ajusta a lo que soporte. */
+  /**
+   * Tamaño deseado. Es una PETICIÓN, no una garantía: hay modelos que no lo
+   * aceptan (flux-1-schnell, por ejemplo, no lo declara en su esquema) y
+   * devuelven lo que devuelven. El tamaño real sale de medir los bytes.
+   */
   width?: number
   height?: number
   negativePrompt?: string
+  /** Pasos de difusión. Cada modelo tiene su techo. */
+  steps?: number
+  /** Semilla. Misma semilla y mismo prompt = misma imagen, donde se soporte. */
+  seed?: number
   signal?: AbortSignal
 }
 
 export interface GeneratedImage {
   bytes: Uint8Array
   mimeType: string
-  width: number
-  height: number
+  /**
+   * Tamaño MEDIDO de la imagen, o `null` si no se pudo leer la cabecera.
+   *
+   * Deliberadamente no es «el tamaño que se pidió»: apuntar en la base un
+   * tamaño que no es el real es una mentira que no falla hasta que algo recorta
+   * o compone a partir de ella.
+   */
+  width: number | null
+  height: number | null
 }
 
 export interface ImageGenProvider extends ProviderMeta {

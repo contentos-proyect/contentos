@@ -248,7 +248,7 @@ export const CATALOGO: FichaProveedor[] = [
     implementado: false,
     doc: 'https://cloudinary.com/documentation',
     aviso:
-      'Decidido y no construido. Es el candidato por el almacén, no por el vídeo: hoy no hay ningún sitio donde dejar un fichero con URL pública, y sin eso no se puede subir una imagen desde el navegador ni guardar lo que se genere.',
+      'Decidido y no construido. Es el candidato por el almacén, no por el vídeo. Desde ADR-0024 las imágenes generadas sí se guardan —en la base, servidas con sesión—, así que lo que sigue sin existir es lo otro: una URL PÚBLICA que una API de publicación pueda recoger, y sitio para ficheros grandes.',
     aporta: 'Una URL pública para un fichero, que hoy no da nadie.',
   },
   {
@@ -351,15 +351,15 @@ export interface Hueco {
 export const HUECOS: Hueco[] = [
   {
     que: 'almacenar',
-    titulo: 'Guardar ficheros',
+    titulo: 'Guardar ficheros con URL pública',
     falta:
-      'No hay almacén de objetos: no se puede subir una imagen desde el navegador ni guardar lo que se genere. Hay candidato decidido (Cloudinary) y sin construir.',
+      'Lo pequeño ya se guarda: las imágenes generadas viven en la base direccionadas por su contenido y se sirven desde la propia aplicación (ADR-0024). Lo que falta es la URL PÚBLICA —es lo que piden las APIs de publicación para recoger una imagen— y sitio para lo grande: un vídeo no cabe ahí. Candidato decidido y sin construir: Cloudinary.',
   },
   {
     que: 'imagen',
     titulo: 'Editar y componer imágenes',
     falta:
-      'Generar imágenes tiene puerto y un solo proveedor detrás, y no tiene editar, recortar ni componer. Un motor de imagen de verdad necesita esas tres cosas.',
+      'Generar ya funciona de punta a punta: paso, workflow y biblioteca. Lo que no hay es editar, recortar ni componer —texto sobre la imagen, marca de agua, carrusel—, y un motor de imagen de verdad necesita esas tres cosas.',
   },
   {
     que: 'generar-video',

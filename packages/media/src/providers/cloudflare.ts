@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { ContentOsError } from '@contentos/core'
+import { medirImagen } from '../medidas'
 import type {
   Availability,
   GeneratedImage,
@@ -232,18 +233,23 @@ export class CloudflareImageGen implements ImageGenProvider {
 
   async generate(req: ImageGenRequest): Promise<ProviderResult<GeneratedImage>> {
     const inicio = Date.now()
-    const width = req.width ?? 1024
-    const height = req.height ?? 1024
+
+    // SOLO lo que el esquema del modelo declara: prompt (1-2048 caracteres),
+    // steps (hasta 8) y seed. Antes se enviaban también width, height y
+    // negative_prompt, que flux-1-schnell NO documenta —Workers AI valida la
+    // entrada contra el esquema del modelo, así que eso es un 400 esperando a
+    // la primera credencial configurada, y el tamaño que se «pedía» acababa
+    // apuntado en la base como si fuera el real.
+    const cuerpo: Record<string, unknown> = { prompt: req.prompt.slice(0, 2048) }
+    if (req.steps !== undefined) {
+      cuerpo['steps'] = Math.max(1, Math.min(8, Math.round(req.steps)))
+    }
+    if (req.seed !== undefined) cuerpo['seed'] = Math.round(req.seed)
 
     const result = await callCloudflare<CfImageResult>(
       this.config,
       this.model,
-      JSON.stringify({
-        prompt: req.prompt,
-        ...(req.negativePrompt ? { negative_prompt: req.negativePrompt } : {}),
-        width,
-        height,
-      }),
+      JSON.stringify(cuerpo),
       { 'content-type': 'application/json' },
       this.name,
       req.signal,
@@ -256,12 +262,15 @@ export class CloudflareImageGen implements ImageGenProvider {
       })
     }
 
+    const bytes = Uint8Array.from(Buffer.from(result.image, 'base64'))
+    const medidas = medirImagen(bytes, 'image/jpeg')
+
     return {
       value: {
-        bytes: Uint8Array.from(Buffer.from(result.image, 'base64')),
+        bytes,
         mimeType: 'image/jpeg',
-        width,
-        height,
+        width: medidas?.width ?? null,
+        height: medidas?.height ?? null,
       },
       usage: {
         provider: this.name,
