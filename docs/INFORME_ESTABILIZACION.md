@@ -4,6 +4,14 @@
 > dieciséis puntos que pide §39 del encargo. Es una foto con fecha, no un
 > documento vivo: el estado que se mantiene al día está en
 > [RETOMAR.md](../RETOMAR.md). Si los dos discrepan, manda RETOMAR.
+>
+> **Revelada esa misma tarde.** Entre la primera versión y esta pasaron dos
+> cosas, y las dos cambian respuestas: Alberto dio el permiso `Actions: Read`
+> —así que la CI **ya se lee**, y lo que aquí eran deducciones son ahora
+> registros— y se vio la pantalla de Ajustes de la **instalación pública**, que
+> desmintió tres apartados de esta misma hoja. Lo que decían y lo que resultó
+> ser está en cada sitio, sin borrar lo anterior: un informe que se corrige a sí
+> mismo en silencio no sirve para saber de qué fiarse.
 
 ---
 
@@ -12,11 +20,40 @@
 **Siete ejecuciones rojas**, del 13 y el 14 de septiembre. Todas fallaron en el
 **primer** paso del flujo y ninguna llegó a ejecutar los siguientes.
 
-No los he leído desde GitHub, y eso está medido, no supuesto: el token contesta
-`200` en `/repos/contentos-proyect/contentos` y `403` en `/actions/runs`,
-`/actions/workflows` y `/commits/{sha}/check-runs` (B1). Así que la
-investigación se hizo **reconstruyendo cada commit en una copia de trabajo y
-pasándole prettier a mano**, hasta reproducir el fallo en local.
+Con el permiso puesto ya están **leídos uno a uno**, y son estos:
+
+| Ejecución     | Commit    | Cuándo (UTC) | Paso que falló |
+| ------------- | --------- | ------------ | -------------- |
+| `34749089506` | `8752a1d` | 13/09 09:11  | #5 Formato     |
+| `34749210287` | `4e212d7` | 13/09 09:15  | #5 Formato     |
+| `34775616521` | `43d9b4c` | 13/09 18:45  | #5 Formato     |
+| `34809394518` | `ff8b0a4` | 14/09 05:22  | #5 Formato     |
+| `34825771024` | `045e003` | 14/09 09:02  | #5 Formato     |
+| `34827297135` | `b3ce4eb` | 14/09 09:19  | #5 Formato     |
+| `34827411099` | `e426516` | 14/09 09:20  | #5 Formato     |
+
+**El mismo paso las siete veces**, y siempre el mismo trabajo (`verify`). El
+registro dice exactamente lo mismo cada vez:
+
+```
+> prettier --check "**/*.{ts,tsx,mjs,json,md}" …
+Checking formatting...
+[warn] packages/agents/src/plan/plan.test.ts
+[warn] packages/agents/src/publish/publish.test.ts
+[warn] Code style issues found in 2 files. Run Prettier with --write to fix.
+##[error]Process completed with exit code 1.
+```
+
+Ni una prueba caída, ni un tipo mal, ni un build roto: **siete rojos por
+formato**. Lo que cambia entre ejecuciones son solo los ficheros de la lista.
+
+_Cómo se hizo antes del permiso, y por qué queda escrito:_ el token contestaba
+`200` en `/repos/contentos-proyect/contentos` y `403` en `/actions/runs`, así
+que la investigación se hizo **reconstruyendo cada commit en una copia de
+trabajo y pasándole prettier a mano** hasta reproducir el fallo. La causa raíz
+que salió de ahí es **la misma** que dicen los registros. Se deja anotado
+porque una deducción que luego se confirma es la única forma de saber si el
+método valía.
 
 ## 2. Causas raíz
 
@@ -49,11 +86,25 @@ Commit: `9d728b4`.
 | Qué                       | Estado                                             |
 | ------------------------- | -------------------------------------------------- |
 | `npm run verify` en local | ✅ verde · cinco puertas · 28/28 tareas · salida 0 |
-| GitHub Actions            | ⚠️ **SIN CONFIRMAR** — no puedo leerlo (B1)        |
+| GitHub Actions            | ✅ **verde y confirmado leyéndolo**                |
 
-**No doy esta fase por cerrada por esto.** §40 pide `GITHUB CI ✅` y lo que hay
-es `LOCAL VERIFY ✅`. Se mira a mano en
-https://github.com/contentos-proyect/contentos/actions
+Las **cinco ejecuciones posteriores al arreglo**, todas en verde y ninguna roja
+por medio:
+
+| Ejecución     | Commit    | Cuándo (UTC) | Resultado  |
+| ------------- | --------- | ------------ | ---------- |
+| `34862253280` | `9d728b4` | 14/09 15:27  | ✅ success |
+| `34864735434` | `2c1769e` | 14/09 15:49  | ✅ success |
+| `34866098953` | `ba8005b` | 14/09 16:02  | ✅ success |
+| `34884050302` | `1b68a0a` | 14/09 18:58  | ✅ success |
+| `34886344558` | `4c902b5` | 14/09 19:21  | ✅ success |
+
+`4c902b5` es la punta de `main`. Y el otro flujo, **Carril pesado**, también
+verde en su última vuelta (`34881505595`, `fddd19c`).
+
+O sea que el arreglo no es una teoría: el commit que lo introduce (`9d728b4`,
+14/09 10:26) es el primero de la racha verde, y el último rojo es de 09:20 del
+mismo día, una hora antes. **§40 `GITHUB CI` pasa a ✅.**
 
 ## 5. Recuento de pruebas
 
@@ -74,36 +125,71 @@ media hora después.
 
 ## 7. Bloqueadores externos
 
-| #   | Qué                                             | Tipo            | Quién      |
-| --- | ----------------------------------------------- | --------------- | ---------- |
-| B1  | El token no lee `Actions`: no veo la CI         | credencial      | Alberto    |
-| B2  | No existe `.env.local`: cero credenciales       | manual          | Alberto    |
-| B3  | **Supabase: la cuota gratuita está agotada**    | infraestructura | Alberto    |
-| B4  | No hay instalación en Vercel                    | infraestructura | Alberto    |
-| B5  | El reloj (pg_cron) está escrito, no activado    | infraestructura | Alberto    |
-| B6  | Meta exige revisión de app para publicar        | aprobación      | Meta       |
-| B7  | TikTok publica en privado hasta pasar auditoría | aprobación      | TikTok     |
-| B8  | La API de vídeo de OpenRouter, sin verificar    | disponibilidad  | yo, con B2 |
+| #   | Qué                                              | Tipo            | Quién      |
+| --- | ------------------------------------------------ | --------------- | ---------- |
+| B1  | ~~El token no lee `Actions`~~ · **CERRADO**      | credencial      | —          |
+| B2  | No hay `.env.local` **en el portátil**           | manual          | Alberto    |
+| B3  | ~~Supabase: cuota agotada~~ · **DEJÓ DE MANDAR** | infraestructura | Alberto    |
+| B4  | ~~No hay instalación en Vercel~~ · **CERRADO**   | infraestructura | —          |
+| B5  | **El reloj no late: el motor lleva días parado** | infraestructura | Alberto    |
+| B6  | Meta exige revisión de app para publicar         | aprobación      | Meta       |
+| B7  | TikTok publica en privado hasta pasar auditoría  | aprobación      | TikTok     |
+| B8  | La API de vídeo de OpenRouter, sin verificar     | disponibilidad  | yo, con B2 |
+| B9  | **Sin saber qué Postgres es el de producción**   | información     | Alberto    |
+| B10 | FFmpeg no existe en la instalación pública       | infraestructura | yo         |
 
-**B3 es el que manda.** No es «crear el proyecto de Supabase»: es que **no cabe
-uno más** en el plan gratuito de su cuenta —los dos activos son de DinerControl—.
-Sin base en la nube no hay Vercel, sin Vercel no hay reloj, y sin reloj no hay
-operación autónoma. Las salidas son suyas y son cuatro; están en
-[RETOMAR §6](../RETOMAR.md#6-bloqueadores). **No he tocado nada de DinerControl
-para resolverlo, ni lo haré.**
+**Esta tabla decía otra cosa por la mañana, y conviene ver qué la cambió.**
+Decía que no había instalación en Vercel (B4) y que no había ninguna credencial
+puesta (B2). Las dos afirmaciones venían de mirar **este ordenador**, que es
+donde yo puedo mirar. La pantalla de Ajustes de `contentos-web.vercel.app`
+enseña otra cosa: la instalación existe, `DATABASE_URL` apunta a una base **en
+la nube**, y hay **cinco proveedores gratuitos conectados** —Gemini, Groq,
+OpenRouter, Cloudflare y Mistral—. O sea que B2 era verdad de un sitio y
+mentira del otro.
+
+De ahí sale la corrección que más vale de todo este apartado: **las claves viven
+en dos sitios** —el portátil y el panel de Vercel— y `npm run doctor` **solo ve
+el primero**. Un informe que diga «cero credenciales» sin decir dónde miró está
+mal escrito, y este lo estaba.
+
+**B3 dejó de mandar, y no porque se resolviera.** La cuota de Supabase sigue
+agotada: leída hoy otra vez, la cuenta tiene los mismos **dos** proyectos
+activos, `DinerControl` y `dinercontrol-prod`. Producción, por tanto, **no corre
+sobre Supabase**. Comprobado además que no se está colando en las bases del
+vecino: en las dos, `information_schema` devuelve **cero** tablas de ContentOS
+(`system_heartbeat`, `provider_usage`, `runs`, `run_steps`, `content_plan_slots`,
+`knowledge_items`, `approvals`). La vecindad sin dependencia se sostiene.
+
+**Y de ahí nace B9, que es el que manda ahora.** Hay un Postgres gestionado en
+la nube sirviendo a producción y **el repositorio no dice cuál es**: no aparece
+en `.env.example`, ni en `CLOUD.md`, ni en `DIARIO.md`, ni en `RETOMAR.md`. Eso
+no es una curiosidad: **el reloj (B5) es pg_cron dentro de la base**, y si esa
+base no trae `pg_cron`, `pg_net` y `vault`, el procedimiento escrito en la guía
+**no se puede ejecutar tal cual** y hay que elegir otra forma de latir. No es
+que falte hacerlo; es que no se sabe todavía si se puede. Lo sabe Alberto y no
+cuesta nada apuntarlo.
 
 ## 8. Acciones manuales que hacen falta de Alberto
 
-Por lo que desbloquea, no por dificultad:
+Por lo que desbloquea, no por dificultad. La lista es **otra** desde esta tarde:
+las tres primeras de la mañana ya están hechas.
 
-1. **Permiso `Actions: Read` en el token** (2 minutos). Convierte investigar un
-   fallo de CI de media hora en veinte segundos.
-2. **`CONTENTOS_KEK`** (1 minuto). Sin ella no se puede conectar ninguna cuenta:
-   es la llave con la que se cifra todo lo demás.
-3. **Cloudflare y Google AI Studio** (15 minutos). Con eso el sistema genera
-   imágenes y lee capturas de verdad, gratis.
-4. **Decidir qué hacer con Supabase** (B3).
-5. Después: OAuth de Google/YouTube, y el reloj.
+1. ~~Permiso `Actions: Read`~~ · **hecho**, y la CI se lee (§1 y §4).
+2. ~~Claves de los proveedores~~ · **hechas en Vercel**, cinco y gratuitas.
+3. ~~Instalación pública~~ · **hecha**: `contentos-web.vercel.app`.
+4. **Decir qué Postgres es el de producción** (B9, 1 minuto). Decide si el reloj
+   puede ser el escrito o hay que darle otra forma. Es lo primero.
+5. **Hacer que el motor vuelva a latir** (B5). Es lo que convierte una
+   instalación encendida en un sistema que trabaja.
+6. **`CONTENTOS_KEK` en Vercel** (1 minuto). Sin ella no se conecta ninguna
+   cuenta: es la llave con la que se cifra todo lo demás. No aparece en la
+   pantalla de Ajustes, así que si no está puesta se descubre al conectar
+   YouTube, que es el peor momento para descubrirlo.
+7. Después: OAuth de Google/YouTube, y mirar los **tres trabajos muertos** que
+   hay en producción.
+
+La guía paso a paso de cada una está en
+[docs/ACCIONES_DE_ALBERTO.md](ACCIONES_DE_ALBERTO.md).
 
 ## 9. Guías exactas creadas
 
@@ -116,8 +202,24 @@ Está escrita para hacerse sin preguntarme nada y sin buscar nada por su cuenta.
 
 ## 10. Credenciales verificadas
 
-**Ninguna. 0 verificadas · 0 configuradas · 0 rechazadas · 18 sin configurar.**
-Medido con `npm run doctor` el 14/09/2026.
+Hay que partir la respuesta en dos, porque las claves viven en dos sitios y cada
+uno se mira de una forma:
+
+| Dónde                 | Estado                                                      | Con qué se mira  |
+| --------------------- | ----------------------------------------------------------- | ---------------- |
+| Este portátil         | **0 configuradas · 18 sin configurar**, no hay `.env.local` | `npm run doctor` |
+| Instalación en Vercel | **5 conectadas**, todas gratuitas                           | pantalla Ajustes |
+
+Las cinco de producción, leídas de la pantalla: **Google AI Studio (Gemini)**
+`0/1400 hoy`, **Groq** `0/2000 hoy`, **OpenRouter** (rutas `:free`),
+**Cloudflare Workers AI** `0/300` transcripción y `0/40` imagen, y **Mistral**.
+Los dos pestillos, cerrados: ni gasto ni publicación real.
+
+**Pero «conectada» no es «verificada», y los ceros lo demuestran.** Que esas
+cinco aparezcan ahí significa que la clave está puesta y el adaptador la da por
+disponible; los contadores a cero significan que **hoy no se les ha pedido
+nada**. Sigue sin haber una llamada real hecha y vista de punta a punta, que es
+lo que §32 llama `VERIFICADO`. Con el motor parado (B5) tampoco puede haberla.
 
 `npm run doctor` se escribió en esta fase precisamente para esto: distingue
 «la variable tiene texto» de «el servicio contestó que la clave sirve». Antes
@@ -128,6 +230,23 @@ llave por el peso del llavero (`ccc9a41`).
 
 **Escrito, probado y NO activado.** El motor solo avanza cuando alguien abre la
 web o corre `npm run worker`.
+
+Y ahora hay una medida de cuánto cuesta eso, que por la mañana no existía. La
+pantalla de producción dice **`latido hace 334251s`**: son **3 días y 21 horas**
+desde la última vuelta del motor. Ese contador sale de `system_heartbeat` con
+clave `tick`, que escribe `tick.ts:147` **al final de cada vuelta**, así que no
+es una estimación: es la marca que dejó la última.
+
+Es exactamente el fallo que describe [ADR-0023](ADR/0023-presupuesto-vercel.md)
+visto desde fuera. Un sistema que se anuncia como «gestiona el contenido de los
+próximos treinta días» lleva casi cuatro días sin mover una ficha, con un
+proyecto activo y sin que nada avise. No está roto —hace justo lo que dice el
+código— pero **sin reloj, ContentOS no es autónomo: es una web**.
+
+Y le acompañan **tres trabajos en `dead`** (`jobs.state = 'dead'`, la consulta
+está en `queries.ts:1282`): agotaron sus reintentos en algún momento antes de
+esa última vuelta. Por qué murieron no se sabe desde aquí —el motivo vive en la
+base de producción, a la que no tengo credenciales— y se lee en `/actividad`.
 
 Lo que sí está verificado, leyendo el código:
 
@@ -223,8 +342,10 @@ construidos desde la documentación oficial, no grabados de respuestas reales.
 
 ## 15. Riesgos que quedan
 
-1. **La CI de GitHub sigue sin confirmar** (B1). Es el único punto del encargo
-   que no puedo cerrar yo.
+1. **Producción está encendida y parada, y nada avisa de ello.** Casi cuatro
+   días sin latir, tres trabajos muertos, y para enterarse hay que abrir la web
+   a mano y leer una píldora. Es el riesgo con más filo de esta lista porque no
+   se manifiesta como un error: se manifiesta como que no pasa nada.
 2. **Nada ha tocado un servicio real.** Los dobles están hechos desde la
    documentación, y la documentación miente: la cuota de YouTube que se daba por
    buena estaba mal **por dieciséis**. Por eso el registro de
@@ -233,28 +354,43 @@ construidos desde la documentación oficial, no grabados de respuestas reales.
 3. **La cola no se ha probado contra Postgres de verdad con varias conexiones.**
    PGlite serializa, así que `SKIP LOCKED` se ejercita pero la carrera no se
    reproduce ([ADR-0016](ADR/0016-pglite.md)).
-4. **El corredor pesado nunca ha corrido en GitHub Actions**, solo sus piezas por
-   separado.
-5. **La primera subida a YouTube es irreversible si se hace mal.** Va con
+4. **El corredor pesado corre en GitHub Actions y no lo despierta nadie.** Esto
+   también hay que corregirlo respecto a la mañana: el flujo `Carril pesado`
+   lleva días ejecutándose y terminando en verde (la última, `34881505595`). Lo
+   que no existe es el timbre: la instalación pública dice
+   `Falta GITHUB_REPOSITORY y GITHUB_DISPATCH_TOKEN`, así que el trabajo largo
+   —sondar vídeo, renderizar— **espera en la cola a que alguien lo drene**.
+5. **FFmpeg no está en la instalación pública.** La pantalla lo dice:
+   `FFmpeg no encontrado`. Es la pieza que destila un vídeo de una hora en texto
+   más ocho fotogramas, o sea la que sostiene el ahorro entero. Sin ella, todo
+   lo de vídeo se queda en la cola aunque sobre cuota en los proveedores.
+6. **La primera subida a YouTube es irreversible si se hace mal.** Va con
    `PUBLISH_LIVE` apagado primero, y el adaptador fuerza `private`.
-6. **El almacén de funciones de Vercel se cobra en GB-mes**: es una integral.
+7. **El almacén de funciones de Vercel se cobra en GB-mes**: es una integral.
    Borrar deja de sumar, pero no resta lo acumulado. Poner la Deployment
    Retention Policy en el plazo más corto **el día del despliegue**, no después.
 
 ## 16. Siguiente prioridad
 
-**Por orden, y el primero no es mío:**
+**Por orden, y el primero no es mío.** La lista de la mañana se quedó corta el
+mismo día: se escribió pensando que había que montar la instalación, y resulta
+que ya estaba montada. La de verdad es esta:
 
-1. **Alberto: el permiso de `Actions` en el token.** Dos minutos, y cierra el
-   único punto abierto de la investigación de CI.
-2. **Alberto: `CONTENTOS_KEK` + Cloudflare + Google AI.** Quince minutos, y el
-   sistema empieza a trabajar de verdad en local, gratis.
-3. **Yo: verificar cada una con `npm run doctor`** según se ponga, y rellenar su
-   fila en INTEGRATIONS §9.
-4. **Alberto: decidir qué hacer con Supabase** (B3). Hasta entonces, Vercel, el
-   reloj y la travesía contra servicios reales no se pueden hacer.
-5. **Yo: repetir la travesía subiendo un peldaño cada vez** —ensayo, arenero,
-   real sin destruir, real con aprobación— según vayan entrando credenciales.
+1. **Alberto: decir qué Postgres es el de producción** (B9). Un minuto, y es lo
+   primero porque **decide el punto 3**: si trae `pg_cron`, `pg_net` y `vault`,
+   el reloj es el que ya está escrito; si no, hay que darle otra forma.
+2. **Yo: qué mató a los tres trabajos.** Con la respuesta del punto 1 se puede
+   mirar; sin ella, solo se puede leer `/actividad` a mano.
+3. **Los dos: encender el reloj**, de la forma que permita esa base. Es el
+   cambio con más consecuencia de todos: convierte la instalación en un sistema
+   que trabaja.
+4. **Yo: la travesía subiendo un peldaño cada vez** —ensayo, arenero, real sin
+   destruir, real con aprobación—. Con cinco proveedores ya conectados, el
+   peldaño de arenero **se puede intentar esta misma semana**, y eso también es
+   nuevo desde esta mañana.
+5. **Alberto: `CONTENTOS_KEK` en Vercel**, antes de conectar la primera cuenta.
+6. **Yo: rellenar INTEGRATIONS §9** con lo que conteste cada servicio real, no
+   con lo que prometa su documentación.
 
 ---
 
@@ -262,21 +398,30 @@ construidos desde la documentación oficial, no grabados de respuestas reales.
 
 **Esta fase NO está terminada.** Así queda, punto por punto:
 
-| Criterio                           | Estado                                     |
-| ---------------------------------- | ------------------------------------------ |
-| LOCAL VERIFY                       | ✅                                         |
-| GITHUB CI                          | ⚠️ sin confirmar (B1)                      |
-| BUILD                              | ✅                                         |
-| REPOSITORY STABLE                  | ✅                                         |
-| EXTERNAL BLOCKERS IDENTIFIED       | ✅ ocho, clasificados por quién los cierra |
-| MANUAL GUIDES CREATED              | ✅ `docs/ACCIONES_DE_ALBERTO.md`           |
-| CONFIGURED PROVIDERS VERIFIED      | ❌ no hay ninguno configurado (B2)         |
-| SCHEDULER VERIFIED                 | ✅ leído y probado · ⚠️ no activado (B5)   |
-| TIMEZONE VERIFIED FOR AMERICA/LIMA | ✅ medido, con un error corregido (E5)     |
-| PUBLICATION GUARDRAILS VERIFIED    | ✅                                         |
-| REAL-WORLD E2E TESTS PERFORMED     | ⚠️ solo el peldaño DRY RUN                 |
-| RETOMAR.md UPDATED                 | ✅                                         |
-| DOCUMENTATION UPDATED              | ✅                                         |
+| Criterio                           | Estado                                              |
+| ---------------------------------- | --------------------------------------------------- |
+| LOCAL VERIFY                       | ✅                                                  |
+| GITHUB CI                          | ✅ **verde y leído** · 5 verdes seguidas            |
+| BUILD                              | ✅                                                  |
+| REPOSITORY STABLE                  | ✅                                                  |
+| EXTERNAL BLOCKERS IDENTIFIED       | ✅ diez · dos cerrados hoy · dos nuevos             |
+| MANUAL GUIDES CREATED              | ✅ `docs/ACCIONES_DE_ALBERTO.md`                    |
+| CONFIGURED PROVIDERS VERIFIED      | ⚠️ **5 conectados en Vercel · 0 con llamada real**  |
+| SCHEDULER VERIFIED                 | ✅ leído y probado · ❌ **parado hace 4 días** (B5) |
+| TIMEZONE VERIFIED FOR AMERICA/LIMA | ✅ medido, con un error corregido (E5)              |
+| PUBLICATION GUARDRAILS VERIFIED    | ✅ los dos pestillos, cerrados en producción        |
+| REAL-WORLD E2E TESTS PERFORMED     | ⚠️ solo el peldaño DRY RUN                          |
+| RETOMAR.md UPDATED                 | ✅                                                  |
+| DOCUMENTATION UPDATED              | ✅                                                  |
 
-Lo que falta para cerrarla **no es código**: son cuatro credenciales, una
-decisión sobre Supabase y un permiso de token.
+**La fase sigue sin estar terminada, pero ya no por lo mismo.** Por la mañana
+faltaban un permiso, unas credenciales y una instalación. Eso está. Lo que falta
+ahora es de otra clase y es más corto de decir:
+
+> **Está todo montado y no se mueve.** Falta encender el reloj —y antes, saber
+> sobre qué base se puede encender— y ver al sistema hacer una vuelta entera
+> contra servicios de verdad.
+
+Y una advertencia sobre cómo leer esta hoja a partir de mañana: **no vuelve a
+actualizarse**. Es la foto del 14/09. Lo que se mantiene al día es
+[RETOMAR.md](../RETOMAR.md).

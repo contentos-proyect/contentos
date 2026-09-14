@@ -16,15 +16,31 @@
 (privado). Todo commiteado. Comprobar con `git status` y `git log -3` antes de
 nada: el último commit puede estar sin empujar.
 
-El sistema **funciona entero en local y no ha tocado nunca un servicio real.**
 Las once fases están escritas, con 1033 pruebas en verde —incluida la travesía
-entera de punta a punta ([§9](#9-tests))—, y cada integración externa está
-probada contra dobles construidos desde la documentación oficial.
-Ninguna credencial está configurada: **no existe `.env.local` en este equipo**.
+entera de punta a punta ([§9](#9-tests))—, cada integración externa probada
+contra dobles construidos desde la documentación oficial, y **la CI de GitHub en
+verde y confirmada leyéndola** ([§10](#10-estado-de-ci)).
 
-Eso es lo que separa hoy «está hecho» de «funciona»: no falta código, faltan
-claves y un despliegue. Ver [§7](#7-credenciales-pendientes) y
-[§11](#11-estado-de-despliegue).
+**Hay una instalación pública en marcha, y está parada.** Esto se supo el 14/09
+por la tarde y corrige lo que decía este mismo párrafo por la mañana:
+
+- `contentos-web.vercel.app` existe, con la base **en la nube** y **cinco
+  proveedores gratuitos conectados** (Gemini, Groq, OpenRouter, Cloudflare,
+  Mistral). Los dos pestillos —gasto y publicación— **cerrados**.
+- **El motor lleva casi cuatro días sin dar una vuelta**: `latido hace 334251s`.
+  Con un proyecto activo y **tres trabajos muertos** en la cola de fallidos.
+- **No se sabe qué Postgres es** el de producción, y eso decide si el reloj
+  puede ser el que ya está escrito (pg_cron) o hay que darle otra forma. Es
+  [B9](#6-bloqueadores), y es lo primero de todo.
+
+O sea que lo que separa «está hecho» de «funciona» ya **no** son las claves:
+están puestas. Es que **nadie empuja el motor**. Ver [§7](#7-credenciales-pendientes)
+y [§11](#11-estado-de-despliegue).
+
+En **este equipo** sigue sin existir `.env.local`: `npm run doctor` dice cero
+credenciales y es correcto, porque solo mira aquí. Las de producción viven en el
+panel de Vercel y se leen abriendo `/ajustes`. **Son dos sitios distintos y el
+doctor solo ve uno**; confundirlos cuesta una tarde.
 
 En la base local hay dos proyectos: _Vacas_, con investigación autónoma activa y
 60 hallazgos reales de un RSS público, y _Ropa infantil_, vacío, que sirve de
@@ -113,11 +129,14 @@ Y el 14: la CI arreglada de raíz ([§10](#10-estado-de-ci)) y `npm run doctor`
 
 Por orden de lo que desbloquea:
 
-1. **Poner las credenciales.** Guía exacta en
-   [docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md).
-2. **Desplegar**: Supabase + Vercel + activar el reloj de pg_cron.
-3. **Verificar cada integración contra su servicio real**, con `npm run doctor`
-   y después con el trabajo de verdad.
+1. **Saber qué base de datos sirve a producción** (B9). Un minuto suyo, y de ahí
+   depende cómo se hace el punto 2.
+2. **Encender el reloj**, para que el motor deje de depender de que alguien use
+   la web. Hoy lleva **casi cuatro días parado** ([§11](#11-estado-de-despliegue)).
+3. **Verificar cada integración contra su servicio real.** Las cinco claves
+   gratuitas ya están puestas en Vercel; lo que falta es **pedirles algo de
+   verdad** y ver qué contestan. `npm run doctor` solo sirve para las de este
+   portátil, que están todas vacías.
 4. **Repetir la travesía contra servicios reales.** El recorrido completo —del
    proyecto vacío a la pieza publicada, con un rechazo y una pausa por medio— ya
    corre en local con dobles en los bordes ([§9](#9-tests)). Lo que falta es el
@@ -138,40 +157,51 @@ plan (E1) es función nueva, no estabilización: vive en
 
 Clasificados por quién puede resolverlos.
 
-| #   | Bloqueador                                             | Tipo               | Quién      |
-| --- | ------------------------------------------------------ | ------------------ | ---------- |
-| B1  | El token no lee Actions: no puedo ver los fallos de CI | D · credencial     | Alberto    |
-| B2  | No existe `.env.local`: cero credenciales              | B · manual         | Alberto    |
-| B3  | Supabase: la cuota gratuita está agotada, no cabe otro | E · infra          | Alberto    |
-| B4  | No hay instalación en Vercel                           | E · infra          | Alberto    |
-| B5  | El reloj (pg_cron) está escrito pero no activado       | E · infra          | Alberto    |
-| B6  | Meta exige revisión de app para publicar               | C · aprobación     | Meta       |
-| B7  | TikTok publica en privado hasta pasar auditoría        | C · aprobación     | TikTok     |
-| B8  | La API de vídeo de OpenRouter está sin verificar       | F · disponibilidad | yo, con B2 |
+| #   | Bloqueador                                                        | Tipo               | Quién      |
+| --- | ----------------------------------------------------------------- | ------------------ | ---------- |
+| B1  | ~~El token no lee Actions~~ · **CERRADO el 14/09**                | D · credencial     | —          |
+| B2  | No hay `.env.local` **en el portátil** (en Vercel sí hay)         | B · manual         | Alberto    |
+| B3  | ~~Supabase sin cuota~~ · **dejó de mandar**: producción no va ahí | E · infra          | Alberto    |
+| B4  | ~~No hay instalación en Vercel~~ · **CERRADO**                    | E · infra          | —          |
+| B5  | **El reloj no late: el motor lleva casi 4 días parado**           | E · infra          | los dos    |
+| B6  | Meta exige revisión de app para publicar                          | C · aprobación     | Meta       |
+| B7  | TikTok publica en privado hasta pasar auditoría                   | C · aprobación     | TikTok     |
+| B8  | La API de vídeo de OpenRouter está sin verificar                  | F · disponibilidad | yo, con B2 |
+| B9  | **No se sabe qué Postgres sirve a producción**                    | G · información    | Alberto    |
+| B10 | FFmpeg no existe en la instalación pública                        | E · infra          | yo         |
 
-**B1 está medido, no supuesto.** El token de este repositorio contesta `200` en
-`/repos/contentos-proyect/contentos` y `403` en `/actions/runs`,
-`/actions/workflows` y `/commits/{sha}/check-runs`. Por eso la investigación de
-la CI del 13 y el 14 hubo que hacerla reconstruyendo cada commit en una copia de
-trabajo y pasándole prettier a mano, en vez de leer el registro.
+**B1 cerrado y comprobado.** Con `Actions: Read` puesto, el token contesta `200`
+en `/actions/workflows` y `/actions/runs`. Las siete ejecuciones rojas del 13 y
+el 14 están leídas: **las siete fallaron en el mismo paso**, `#5 Formato`
+(`prettier --check`), ninguna por una prueba ni por un tipo. Coincide exactamente
+con la causa que se había deducido a ciegas reconstruyendo commits.
 
-**B3 también está medido, y es peor de lo que parecía.** No es «falta crear el
-proyecto»: **no cabe**. Consultado el 14/09/2026 contra su cuenta (solo lectura):
-la organización `sanguialbertcod@gmail.com's Org` está en plan **free** y tiene
-**dos proyectos activos**, `DinerControl` y `dinercontrol-prod`. El plan gratuito
-de Supabase da derecho a dos proyectos activos por usuario propietario, contados
-sobre todas sus organizaciones —los pausados no cuentan—, así que crear otra
-organización no lo esquiva
-([FAQ de facturación](https://supabase.com/docs/guides/platform/billing-faq),
-verificada ese día). Las cuatro salidas posibles están escritas en el punto 7 de
-[docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md) y **todas son
-decisión suya**: pausar un proyecto de DinerControl (que yo no toco), pagar Pro,
-buscar otro Postgres que traiga `pgvector` + `pgmq` + `pg_cron` + `pg_net` —sin
-verificar eso no se propone ninguno—, o seguir en PGlite y sin reloj.
+**B9 es ahora el que manda, y es barato de cerrar.** La pantalla de Ajustes de
+producción dice que la base está en la nube, o sea que `DATABASE_URL` está
+puesta. **Cuál es, no consta en ningún sitio del repositorio** —ni en
+`.env.example`, ni en `CLOUD.md`, ni en `DIARIO.md`, ni aquí—. Importa porque
+**B5 depende de ello**: el reloj escrito es pg_cron dentro de la base y necesita
+`pg_cron`, `pg_net` y `vault`. Si esa base no los trae, el procedimiento de la
+guía no se puede ejecutar y hay que darle otra forma al latido. Basta con que
+Alberto diga **el host** de `DATABASE_URL` (nunca la cadena entera: lleva la
+contraseña).
 
-Esto arrastra a **B4 y B5**: sin base en la nube, la instalación de Vercel no
-tiene a qué conectarse y el reloj no tiene dónde vivir. La tanda «una tarde» de
-la guía **no se puede terminar hoy**, y así está dicho allí.
+**B3 dejó de mandar sin resolverse.** La cuota de Supabase sigue agotada
+—consultada otra vez el 14/09, solo lectura: plan **free**, **dos** proyectos
+activos, `DinerControl` y `dinercontrol-prod`, y el límite se cuenta por usuario
+propietario sobre todas sus organizaciones, así que crear otra no lo esquiva
+([FAQ de facturación](https://supabase.com/docs/guides/platform/billing-faq))—.
+Lo que pasa es que producción **no corre sobre Supabase**, así que ese límite ya
+no bloquea nada. Comprobado además que no se cuela en las bases del vecino: las
+dos devuelven **cero** de las siete tablas propias de ContentOS. La vecindad sin
+dependencia se sostiene, y **sigue sin tocarse nada de DinerControl**.
+
+**B5 cambió de naturaleza.** Ya no es «falta activarlo algún día»: es que hay una
+instalación encendida, con proyecto activo, que **no avanza**. El contador sale
+de `system_heartbeat`/`tick`, que escribe `packages/engine/src/tick.ts:147` al
+terminar cada vuelta. Y ojo con una tentación: **abrir la web no mueve el
+motor**; lo mueve **hacer algo** (aprobar, crear, lanzar), porque son las
+acciones de servidor las que llaman a `tick` antes de contestar.
 
 Nada de lo tipo A (que pueda resolver yo solo) queda abierto.
 
@@ -179,8 +209,21 @@ Nada de lo tipo A (que pueda resolver yo solo) queda abierto.
 
 ## 7. Credenciales pendientes
 
-**Todas.** `npm run doctor` del 14/09/2026: **0 verificadas · 0 configuradas ·
-0 rechazadas · 18 sin configurar**.
+**En este portátil, todas.** `npm run doctor` del 14/09/2026: **0 verificadas ·
+0 configuradas · 0 rechazadas · 18 sin configurar**.
+
+**En producción, no.** Cinco proveedores gratuitos conectados —Gemini, Groq,
+OpenRouter, Cloudflare, Mistral—, leídos en `/ajustes` el 14/09 a las 14:47. Los
+dos sitios son independientes y `npm run doctor` **solo mira el primero**: no
+tiene forma de preguntarle a Vercel qué variables tiene.
+
+Lo que **no** se ve desde esa pantalla, y por eso hay que preguntarlo aparte:
+**`CONTENTOS_KEK`**. No aparece en Ajustes porque no es de ningún proveedor; si
+falta, el fallo sale al conectar la primera cuenta de YouTube.
+
+Y **ninguno de los cinco está `VERIFICADO`** en el sentido de §32: marcan `0`
+peticiones hoy, o sea que la clave se acepta pero nunca se les ha pedido nada de
+verdad. Con el motor parado (B5) tampoco puede haberlas.
 
 La guía con URL oficial, navegación de panel, nombre exacto de variable, dónde
 se pone, fallo común y qué línea tiene que salir después está en
@@ -297,10 +340,11 @@ Lo que **no** cubren, y hay que saberlo:
 
 ## 10. Estado de CI
 
-| Qué                                   | Estado                                 |
-| ------------------------------------- | -------------------------------------- |
-| `npm run verify` en local             | ✅ verde, cinco puertas, 14/09         |
-| GitHub Actions en `9d728b4`/`ccc9a41` | ⚠️ **sin confirmar** — no puedo leerlo |
+| Qué                       | Estado                                            |
+| ------------------------- | ------------------------------------------------- |
+| `npm run verify` en local | ✅ verde, cinco puertas, 14/09                    |
+| GitHub Actions en `main`  | ✅ **verde y leído** · 5 seguidas hasta `4c902b5` |
+| Flujo `Carril pesado`     | ✅ verde en su última vuelta (`34881505595`)      |
 
 **La causa raíz de las siete ejecuciones rojas del 13 y el 14 está cerrada, y
 era una sola.** `npm run verify` corría tres puertas (`lint typecheck test`) y el
@@ -321,20 +365,46 @@ El arreglo va en tres capas, para que no vuelva a pasar:
 
 Más el gancho `.githooks/pre-push`, versionado, que instala solo `npm install`.
 
-⚠️ **Lo que sigue abierto:** no puedo comprobar que GitHub esté en verde (B1).
-Mientras tanto se mira a mano:
+✅ **Confirmado leyéndolo el 14/09**, ya con el permiso `Actions: Read`. Las
+siete rojas fallaron **todas** en `#5 Formato`, y el registro dice literalmente
+`Code style issues found in N files`: ni una prueba caída, ni un tipo mal, ni un
+build roto. El primer verde es `9d728b4` (10:26), el commit que trae el arreglo;
+el último rojo es de 09:20 del mismo día. Desde entonces, **cinco verdes
+seguidas**.
+
+Cómo se lee sin gastar sesión (el token del remoto ya sirve):
+`GET /repos/contentos-proyect/contentos/actions/runs?per_page=20` →
+`/actions/runs/{id}/jobs` para ver qué paso cayó → `/actions/jobs/{id}/logs`
+para el registro. A mano:
 https://github.com/contentos-proyect/contentos/actions
 
 ---
 
 ## 11. Estado de despliegue
 
-**No hay despliegue.** Nada corre fuera de este portátil.
+**Sí hay despliegue, y está parado.** Corregido el 14/09 por la tarde: este
+apartado decía «no hay despliegue» y era falso.
 
-- **Base de datos:** PGlite en `./.data/contentos`, dentro del proceso de Node.
-- **Web:** solo `npm run dev` en el puerto 3100.
-- **Reloj:** escrito (migración `0014`, `app.reloj_latir()`) y **no activado**.
-  El motor solo avanza cuando alguien abre la web o corre `npm run worker`.
+| Pieza                 | En producción                                         |
+| --------------------- | ----------------------------------------------------- |
+| **Web**               | `contentos-web.vercel.app` ✅                         |
+| **Base de datos**     | en la nube ✅ · **cuál, sin saber** (B9)              |
+| **Proveedores**       | 5 conectados, gratuitos ✅ · 0 peticiones hechas      |
+| **Pestillo de gasto** | cerrado ✅                                            |
+| **Publicación real**  | cerrada ✅                                            |
+| **Reloj**             | ❌ **no late** · última vuelta hace 3 días y 21 horas |
+| **Carril pesado**     | ❌ sin timbre: faltan `GITHUB_REPOSITORY` y el token  |
+| **FFmpeg**            | ❌ no encontrado en el entorno de Vercel (B10)        |
+| **Cola**              | 0 en cola · 0 en curso · **3 muertos**                |
+
+En **local** sigue todo igual: PGlite en `./.data/contentos`, `npm run dev` en el
+puerto 3100, y sin `.env.local`.
+
+**Qué mueve el motor hoy**, que es la pregunta importante: no el reloj, que está
+apagado, sino **las acciones de la web**. Cada acción de servidor
+(`apps/web/app/acciones.ts`) llama a `tick` antes de contestar. Abrir una
+pantalla y mirarla **no** mueve nada. Por eso el latido tiene la edad de la
+última vez que alguien usó el sistema.
 
 **El reloj NO es un cron de Vercel**, y es a propósito
 ([ADR-0023](docs/ADR/0023-presupuesto-vercel.md)): `apps/web/vercel.json` no
@@ -344,15 +414,16 @@ llamadas, 60 si el trabajo pendiente es del carril pesado, 48 llamadas al día)
 viven en la base, no en el código de la función. El SQL exacto de activación
 está en [docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md#9-el-reloj-que-el-motor-avance-solo).
 
-**Y hoy no se puede desplegar**, por una razón que no está en el código: la
-cuota gratuita de Supabase de su cuenta está agotada (B3, [§6](#6-bloqueadores)).
-Sin base en la nube, Vercel no tiene a qué conectarse y el reloj no tiene dónde
-vivir.
+**Y el SQL de activación puede no servir tal cual.** Está escrito para Supabase
+y usa `pg_cron`, `pg_net` y `vault`. Producción **no** corre sobre Supabase
+(B3/B9), así que **antes de ejecutarlo hay que saber qué base es** y si trae esas
+tres cosas. Si no las trae, el latido necesita otra forma; no se improvisa aquí.
 
-Cuando se despliegue: **Root Directory `apps/web`**, y en el panel de Vercel
-poner la Deployment Retention Policy en los plazos más cortos —el almacén de
+Pendiente de la primera hora en el panel de Vercel, y no se puede recuperar
+después: **Deployment Retention Policy** en los plazos más cortos. El almacén de
 funciones se cobra en GB-mes y es una integral: borrar deja de sumar, pero no
-resta lo ya acumulado.
+resta lo ya acumulado. (Root Directory `apps/web` ya está bien: si no, no
+habría build.)
 
 ---
 
@@ -516,19 +587,24 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
-1. **Confirmar la CI a mano** en
-   https://github.com/contentos-proyect/contentos/actions. Sigue siendo el único
-   punto abierto de la investigación de fallos: en local pasan las cinco puertas,
-   y el resultado de GitHub no lo he podido leer (B1).
-2. **Alberto: el permiso de Actions en el token** (B1, 2 minutos). Es lo que
-   convierte la investigación de un fallo de CI de media hora en veinte segundos.
-3. **Alberto: `CONTENTOS_KEK` + Cloudflare + Google AI** (15 minutos). Con eso
-   el sistema genera imágenes y lee capturas de verdad, en local y gratis.
-4. **Verificar** con `npm run doctor` cada una según se ponga.
-5. **Alberto: decidir qué hacer con Supabase** (B3). No es «crear el proyecto»:
-   no cabe uno más en el plan gratuito, y las cuatro salidas son suyas. Hasta que
-   esto se decida, **Vercel y el reloj no se pueden hacer** y la travesía de
-   punta a punta se queda donde está: en local, con dobles en los bordes.
+**El titular de la fase cambió el 14/09 por la tarde:** ya no es «falta montar
+la instalación». Es **«está todo montado y no se mueve»**.
+
+1. **Alberto: decir qué Postgres sirve a producción** (B9, 1 minuto). Solo el
+   host de `DATABASE_URL`, nunca la cadena entera. **Es lo primero porque decide
+   el punto 3**: si trae `pg_cron` + `pg_net` + `vault`, el reloj es el que ya
+   está escrito; si no, hay que darle otra forma.
+2. **Mirar por qué murieron los tres trabajos** de la cola de fallidos. Se ven
+   en `/actividad`; el motivo completo está en la base de producción.
+3. **Encender el latido** (B5). Es el cambio con más consecuencia que queda:
+   convierte una instalación encendida en un sistema que trabaja solo.
+4. **Subir un peldaño la travesía.** Con cinco proveedores ya conectados, el
+   peldaño de **arenero** deja de depender de nadie: se puede intentar ya. El de
+   «real sin destruir nada» va después, y el de publicación real, el último.
+5. **Alberto: `CONTENTOS_KEK` en Vercel**, antes de conectar la primera cuenta —
+   no sale en la pantalla de Ajustes, así que si falta se descubre tarde—, y la
+   **Deployment Retention Policy**, que cada día que pasa cuesta almacén que ya
+   no se puede restar.
 
 Y lo que **no** va aquí, para que nadie lo retome por error: **E2 y E3 están
 cerrados** (uno era un error mío de auditoría, el otro es una decisión
@@ -662,6 +738,21 @@ El cierre de la fase, punto por punto, está en
 instantánea con fecha, no un documento vivo. Dice también, sin adornos, qué
 criterios de terminación **no** se cumplen todavía.
 
-Lo que **no** se puede dar por bueno de esta sesión: que la CI de GitHub esté en
-verde. Está verificada en local con las cinco puertas, y no he podido leer el
-resultado de GitHub (B1).
+**Y luego, esa misma tarde, dos cosas que cambian el mapa.**
+
+La primera: Alberto puso `Actions: Read` y **la CI se pudo leer por fin**. Está
+verde, cinco ejecuciones seguidas, y las siete rojas resultaron ser **las siete
+el mismo fallo de formato** —exactamente la causa que se había deducido a ciegas—.
+B1 cerrado.
+
+La segunda, más grande: se vio la pantalla de Ajustes de la instalación pública y
+**desmintió tres apartados de este fichero**. Había despliegue, había base en la
+nube y había cinco proveedores conectados, mientras aquí ponía que no había nada
+de eso. El error de método está apuntado para que no se repita: **yo solo veo
+este portátil**, y dar por universal lo que se mide en un sitio es la forma más
+fácil de escribir algo falso con toda la confianza del mundo.
+
+Así que la fase no se cierra, pero por un motivo distinto del de la mañana:
+
+> **Está todo montado y no se mueve.** Falta saber sobre qué base puede latir el
+> reloj, encenderlo, y ver una vuelta entera contra servicios de verdad.

@@ -13,9 +13,33 @@ y **cómo comprobar después que funciona de verdad**.
 > `VERIFICADO`, `CONFIGURADO`, `RECHAZADO` o `NO CONFIGURADO`. Nunca imprime un
 > secreto: solo los cuatro últimos caracteres. No gasta cuota de nadie: todas
 > sus llamadas son lecturas.
->
-> Última ejecución completa: **14/09/2026 — 18 variables, ninguna configurada.**
-> No existe `.env.local` en este ordenador.
+
+## ⚠️ Lo primero: las claves viven en DOS sitios
+
+Esto se descubrió el 14/09/2026 mirando la pantalla de Ajustes de la
+instalación pública, y explica una confusión que esta misma guía provocaba:
+
+| Sitio                                         | Qué lee                          | Cómo se comprueba                                 |
+| --------------------------------------------- | -------------------------------- | ------------------------------------------------- |
+| **Tu portátil**                               | `.env.local` en la raíz del repo | `npm run doctor`                                  |
+| **La instalación en Vercel** (la que trabaja) | Variables del panel de Vercel    | abrir **`/ajustes`** en la web y leer la pantalla |
+
+**`npm run doctor` solo ve el primero.** Corre en tu ordenador y mira tu
+fichero; no tiene forma de preguntarle a Vercel qué variables tiene puestas. Así
+que _«el doctor dice que no hay nada configurado»_ y _«producción tiene cinco
+proveedores conectados»_ pueden ser verdad **a la vez**, y hoy lo son.
+
+Regla práctica, para no perder una tarde:
+
+- ¿Vas a probar algo **en tu ordenador** (`npm run dev`, GINO en local)? La
+  clave va en `.env.local` y se comprueba con `npm run doctor`.
+- ¿Quieres que lo use **el sistema que trabaja solo**? La clave va en **Vercel**
+  → _Settings → Environment Variables_, y **hay que volver a desplegar** para
+  que la coja. Se comprueba abriendo `/ajustes`.
+- ¿Las dos cosas? Entonces la misma clave en los dos sitios. Y para
+  `CONTENTOS_KEK` esto **no es opcional**: valores distintos en cada sitio
+  significan que cada sitio lee credenciales distintas y ninguno entiende las
+  del otro.
 
 ---
 
@@ -24,50 +48,108 @@ y **cómo comprobar después que funciona de verdad**.
 Los estados son los del [§32 del encargo](#vocabulario-de-estados) y se leen de
 izquierda a derecha: nada llega a `VERIFICADO` sin pasar por los anteriores.
 
-| Proveedor / pieza      | Capacidad en ContentOS                   | Estado           | Variable(s)                                    | Tipo de bloqueo | Cómo se verifica       |
-| ---------------------- | ---------------------------------------- | ---------------- | ---------------------------------------------- | --------------- | ---------------------- |
-| GitHub (token del PAT) | Leer los fallos de la CI · carril pesado | **IMPLEMENTADO** | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | D · credencial  | `npm run doctor`       |
-| CONTENTOS_KEK          | Cifrar credenciales de cuenta            | **IMPLEMENTADO** | `CONTENTOS_KEK`                                | B · manual      | `npm run doctor`       |
-| Cloudflare Workers AI  | Generar imagen · respaldo de voz         | **IMPLEMENTADO** | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | D · credencial  | `npm run doctor`       |
-| Google AI Studio       | Texto · visión · OCR                     | **IMPLEMENTADO** | `GOOGLE_AI_API_KEY`                            | D · credencial  | `npm run doctor`       |
-| Groq                   | Texto · transcripción                    | **IMPLEMENTADO** | `GROQ_API_KEY`                                 | D · credencial  | `npm run doctor`       |
-| OpenRouter             | Texto · visión (modelos `:free`)         | **IMPLEMENTADO** | `OPENROUTER_API_KEY`                           | D · credencial  | `npm run doctor`       |
-| Mistral                | Respaldo para leer capturas              | **IMPLEMENTADO** | `MISTRAL_API_KEY`                              | D · credencial  | `npm run doctor`       |
-| Supabase               | Base de datos desplegada                 | **IMPLEMENTADO** | `DATABASE_URL`                                 | E · infra ⛔    | `npm run doctor`       |
-| Vercel                 | Dónde vive la web                        | **IMPLEMENTADO** | (varias)                                       | E · infra       | abrir la URL           |
-| Reloj (pg_cron)        | Que el motor avance solo                 | **IMPLEMENTADO** | `WORKER_SECRET`                                | E · infra       | `system_heartbeat`     |
-| Google Cloud (OAuth)   | Subir a YouTube · leer Drive             | **IMPLEMENTADO** | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | D · credencial  | conectar en Conexiones |
-| Meta                   | Instagram y Facebook                     | **IMPLEMENTADO** | `META_APP_ID` `META_APP_SECRET`                | C · aprobación  | conectar en Conexiones |
-| TikTok                 | TikTok                                   | **IMPLEMENTADO** | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | C · aprobación  | conectar en Conexiones |
-| Sentry                 | Ver los errores de producción            | **IMPLEMENTADO** | `SENTRY_DSN`                                   | E · infra       | provocar un error      |
+| Proveedor / pieza      | Capacidad en ContentOS           | En tu portátil   | **En producción** | Variable(s)                                    | Te toca a ti                                                  |
+| ---------------------- | -------------------------------- | ---------------- | ----------------- | ---------------------------------------------- | ------------------------------------------------------------- |
+| Google AI Studio       | Texto · visión · OCR             | NO CONFIGURADO   | ✅ **CONECTADO**  | `GOOGLE_AI_API_KEY`                            | nada                                                          |
+| Groq                   | Texto · transcripción            | NO CONFIGURADO   | ✅ **CONECTADO**  | `GROQ_API_KEY`                                 | nada                                                          |
+| OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO   | ✅ **CONECTADO**  | `OPENROUTER_API_KEY`                           | nada                                                          |
+| Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO   | ✅ **CONECTADO**  | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                          |
+| Mistral                | Respaldo para leer capturas      | NO CONFIGURADO   | ✅ **CONECTADO**  | `MISTRAL_API_KEY`                              | nada                                                          |
+| Vercel                 | Dónde vive la web                | —                | ✅ **desplegado** | (varias)                                       | [la retención](#8-vercel-la-instalacion-publica)              |
+| GitHub (token del PAT) | Leer los fallos de la CI         | —                | ✅ **VERIFICADO** | —                                              | nada                                                          |
+| Base de datos          | Dónde vive todo                  | PGlite, en disco | ✅ **en la nube** | `DATABASE_URL`                                 | **[decir cuál es](#0-que-base-de-datos-es-la-de-produccion)** |
+| **El reloj**           | Que el motor avance solo         | —                | ❌ **PARADO**     | `WORKER_SECRET`                                | **[encenderlo](#9-el-reloj-que-el-motor-avance-solo)**        |
+| CONTENTOS_KEK          | Cifrar credenciales de cuenta    | NO CONFIGURADO   | ❓ **no se ve**   | `CONTENTOS_KEK`                                | **[ponerla](#2-contentos_kek-la-clave-maestra)**              |
+| Carril pesado          | Sondar y montar vídeo largo      | —                | ❌ sin timbre     | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | [dos variables](#13-el-carril-pesado-el-timbre-que-falta)     |
+| FFmpeg                 | Sondar, cortar y montar vídeo    | —                | ❌ no encontrado  | `FFMPEG_PATH`                                  | nada, es mío                                                  |
+| Google Cloud (OAuth)   | Subir a YouTube · leer Drive     | —                | NO CONFIGURADO    | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | [punto 10](#10-google-cloud-youtube-y-drive)                  |
+| Meta                   | Instagram y Facebook             | —                | NO CONFIGURADO    | `META_APP_ID` `META_APP_SECRET`                | [punto 11](#11-y-12-meta-instagram-y-facebook-y-tiktok)       |
+| TikTok                 | TikTok                           | —                | NO CONFIGURADO    | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | [punto 12](#11-y-12-meta-instagram-y-facebook-y-tiktok)       |
+| Sentry                 | Ver los errores de producción    | —                | NO CONFIGURADO    | `SENTRY_DSN`                                   | opcional                                                      |
 
-**Ninguna fila está en `CONFIGURADO` todavía.** Es la foto honesta del
-14/09/2026: el circuito de cada una está escrito y probado contra dobles, y
-ninguna ha hablado nunca con el servicio real.
+**De dónde sale la columna de producción:** de la pantalla `/ajustes` de
+`contentos-web.vercel.app`, leída el 14/09/2026 a las 14:47. No es una
+suposición ni una lista escrita a mano: esa pantalla la construye
+`apps/web/lib/sistema.ts` preguntándole a cada adaptador si está disponible, así
+que un proveedor sale ahí **solo si su clave está puesta y el adaptador la da
+por buena**.
+
+**Y lo que esa columna NO significa.** `CONECTADO` quiere decir que la clave
+existe y el adaptador la acepta. **No** quiere decir que se haya hecho una
+llamada de verdad: los cinco marcan `0` peticiones hoy. Para eso hace falta que
+el motor se mueva, y ahora mismo no se mueve.
 
 ---
 
 ## Por dónde empezar
 
-No hace falta hacerlo todo, ni en un día. Tres tandas, en este orden:
+No hace falta hacerlo todo, ni en un día. Y la lista es **más corta que ayer**,
+porque tres de las tandas que había aquí ya están hechas: el permiso del token,
+las claves de los cinco proveedores y la instalación en Vercel.
 
-1. **[Permiso de Actions en el token](#1-permiso-de-actions-en-el-token-de-github)** · 2 minutos. Desbloquea que yo lea los fallos de la CI en vez de reconstruirlos commit a commit.
-2. **[CONTENTOS_KEK](#2-contentos_kek-la-clave-maestra)** + **[Cloudflare](#3-cloudflare-workers-ai)** + **[Google AI](#4-google-ai-studio-gemini)** · 15 minutos. Con esto el sistema genera imágenes, lee capturas y escribe textos de verdad, en local y gratis.
-3. **[Supabase](#7-supabase-la-base-de-datos-de-verdad)** + **[Vercel](#8-vercel-la-instalacion-publica)** + **[el reloj](#9-el-reloj-que-el-motor-avance-solo)** · una tarde. Es lo que convierte «gestiona los próximos treinta días» en algo que ocurre sin que nadie mire. **⛔ Empieza por leer el aviso del punto 7: tu cuota gratuita de Supabase está agotada y esa tanda no se puede terminar hoy.**
+**El estado de hoy cabe en una frase: está todo montado y no se mueve.**
+
+1. **[Decir qué base de datos es la de producción](#0-que-base-de-datos-es-la-de-produccion)** · 1 minuto, y **es lo primero** porque decide cómo se hace el punto 2.
+2. **[Encender el reloj](#9-el-reloj-que-el-motor-avance-solo)** · el cambio con más consecuencia que queda. El motor lleva **casi cuatro días parado**: sin esto, ContentOS es una web, no un sistema autónomo.
+3. **[CONTENTOS_KEK en Vercel](#2-contentos_kek-la-clave-maestra)** · 1 minuto, y antes de conectar la primera cuenta. No sale en la pantalla de Ajustes, así que si falta te enteras al conectar YouTube, que es el peor momento.
+4. **[La retención de despliegues en Vercel](#8-vercel-la-instalacion-publica)** · 2 minutos, y cuanto antes mejor: lo que se acumula no se puede restar después.
 
 Lo de las plataformas (YouTube, Meta, TikTok) va después, y tiene su propio
 ritmo porque **depende de revisiones ajenas que tardan días**.
 
 ---
 
-## 1. Permiso de Actions en el token de GitHub
+## 0. ¿Qué base de datos es la de producción?
 
-**Para qué sirve.** Hoy, cuando la CI se pone roja, lo único que llega es un
-correo con el asunto y un enlace. Yo no puedo abrir ese enlace: el token que hay
-en este repositorio lee el código pero **no** los registros de Actions. La
-investigación del 14/09 hubo que hacerla reconstruyendo cada commit en una copia
-de trabajo y pasándole prettier a mano. Con este permiso, un fallo de CI se lee
-entero en veinte segundos.
+**Esto no es una acción, es una pregunta**, y es la única de toda la lista que no
+puedo contestarme solo.
+
+La pantalla de Ajustes dice que la base está **en la nube**, o sea que
+`DATABASE_URL` está puesta en Vercel y apunta a un Postgres gestionado. Lo que
+no sé es **a cuál**, y lo he buscado donde debería estar escrito: no aparece en
+`.env.example`, ni en `docs/CLOUD.md`, ni en `docs/DIARIO.md`, ni en
+`RETOMAR.md`.
+
+Lo que **sí** he comprobado hoy, leyendo tu cuenta en solo lectura:
+
+- **No es Supabase.** Tu cuenta sigue teniendo exactamente dos proyectos,
+  `DinerControl` y `dinercontrol-prod`, y ninguno es este.
+- **No se está colando en las bases de DinerControl.** Pregunté a las dos por las
+  siete tablas propias de ContentOS (`system_heartbeat`, `provider_usage`,
+  `runs`, `run_steps`, `content_plan_slots`, `knowledge_items`, `approvals`) y
+  las dos contestan **cero**. La separación entre los dos sistemas se sostiene.
+
+**Por qué importa, y no es burocracia:** el reloj del punto 9 está escrito como
+**pg_cron dentro de la propia base**, y necesita tres cosas que no todo Postgres
+gestionado trae: `pg_cron`, `pg_net` y `vault`. Si tu base las tiene, encender el
+reloj son cinco líneas de SQL. Si no las tiene, hay que **darle otra forma** —y
+hay alternativas— pero es otra conversación y otro trabajo.
+
+- **Qué hacer:** abrir Vercel → el proyecto de ContentOS → **Settings →
+  Environment Variables** → mirar `DATABASE_URL` y decirme **solo el host**, la
+  parte entre la `@` y los `:`. Por ejemplo `ep-xxx.eu-central-1.aws.neon.tech`.
+- **No me pegues la cadena entera**: lleva la contraseña dentro. Con el host me
+  basta para saber qué Postgres es y qué extensiones admite.
+- Y cuando lo sepamos, **se apunta en `docs/CLOUD.md`**, que es donde tendría que
+  haber estado desde el principio. Lo hago yo.
+
+---
+
+## 1. Permiso de Actions en el token de GitHub — ✅ HECHO
+
+> **Hecho el 14/09/2026 y comprobado.** El token contesta `200` en
+> `/actions/workflows` y `/actions/runs`, y con eso se leyeron las siete
+> ejecuciones rojas del 13 y el 14: **las siete fallaron en el mismo paso**, el
+> de formato, y ninguna por una prueba ni por un tipo. Está contado en
+> [el informe §1](INFORME_ESTABILIZACION.md#1-fallos-de-ci-encontrados).
+>
+> Lo que tardaba media hora ahora tarda veinte segundos. Se queda escrito el
+> resto del apartado por si algún día hay que rehacerlo o renovar el token, que
+> **caduca el 11/12/2026**.
+
+**Para qué sirve.** Cuando la CI se pone roja, lo único que llega es un
+correo con el asunto y un enlace. Sin este permiso yo no puedo abrir ese enlace:
+el token lee el código pero **no** los registros de Actions.
 
 - **URL oficial:** https://github.com/settings/personal-access-tokens
 - **Cuenta necesaria:** la cuenta de GitHub **`contentos-proyect`** (no la
@@ -287,8 +369,19 @@ de Node, sobre `./.data/contentos`. Funciona y es real, pero **vive en este
 ordenador**. Para que ContentOS trabaje con el portátil apagado, la base tiene
 que estar en la nube. Y además es donde vive el reloj (punto 9).
 
-> **⛔ Antes de intentarlo: tu cuota gratuita de Supabase está agotada.**
+> **🟡 Esto ya no hace falta, y conviene saber por qué se queda escrito.**
 >
+> Producción **ya tiene una base en la nube** y **no es Supabase** (ver el
+> [punto 0](#0-que-base-de-datos-es-la-de-produccion)). Así que este apartado
+> dejó de ser un paso pendiente: es la guía de un camino que no se tomó.
+>
+> Se queda por dos razones. La primera, que lo de abajo sobre el **pooler en
+> modo transacción** vale igual para cualquier Postgres gestionado con pooler
+> delante, y es el tipo de detalle que tumba producción un martes. La segunda,
+> que si algún día hay que mudarse a Supabase, el procedimiento está escrito.
+>
+> **⛔ Y el aviso de la cuota sigue siendo cierto**, comprobado otra vez hoy:
+
 > Lo he comprobado hoy (14/09/2026) leyendo tu cuenta, solo lectura: tu
 > organización —`sanguialbertcod@gmail.com's Org`, plan **free**— tiene **dos
 > proyectos activos**, `DinerControl` y `dinercontrol-prod`, los dos en marcha.
@@ -346,7 +439,19 @@ N tablas · pooler en modo transacción`.
 
 ---
 
-## 8. Vercel (la instalacion publica)
+## 8. Vercel (la instalacion publica) — ✅ HECHO, con un pendiente
+
+> **Hecho.** La instalación existe y funciona: **`contentos-web.vercel.app`**,
+> con la base en la nube y cinco proveedores conectados.
+>
+> **Lo que sigue pendiente es una sola cosa, y corre prisa por cómo se cobra:**
+> **Settings → Security → Deployment Retention Policy**, con los plazos más
+> cortos. El almacén de funciones se cobra en **GB-mes**, que es una integral:
+> borrar despliegues deja de sumar, **pero no resta lo ya acumulado**. Cada día
+> que pasa sin ponerlo es almacenamiento que ya no se puede recuperar
+> ([ADR-0023](ADR/0023-presupuesto-vercel.md)).
+>
+> El resto del apartado se queda como referencia para cuando haya que repetirlo.
 
 **Para qué sirve.** Es la instalación pública: la URL que abres desde el móvil y
 la que recibe las llamadas del reloj.
@@ -377,6 +482,35 @@ la que recibe las llamadas del reloj.
 **Para qué sirve.** Es lo que convierte «gestiona el contenido de los próximos
 treinta días» en algo que ocurre sin que nadie abra la web. **Está escrito y
 probado, pero NO activo** ([ADR-0023](ADR/0023-presupuesto-vercel.md)).
+
+> **🔴 Y ahora hay una medida de lo que cuesta que no lo esté.**
+>
+> La pantalla de producción dice **`latido hace 334251s`**. Son **3 días y 21
+> horas** desde la última vuelta del motor. Ese número no es una estimación: sale
+> de la marca que el motor deja en la base **al terminar cada vuelta**
+> (`system_heartbeat`, clave `tick`, escrita en `packages/engine/src/tick.ts:147`).
+>
+> Con un proyecto activo —«Ropa infantil»—, **en cola 0, en curso 0**, y
+> **tres trabajos muertos** esperando en la cola de fallidos.
+>
+> Traducido: el sistema está encendido, tiene claves, tiene base, tiene proyecto…
+> y lleva casi cuatro días sin mover una ficha. **No está roto**: hace
+> exactamente lo que dice el código, que es avanzar solo cuando alguien lo
+> empuja. Lo que falta es quien lo empuje.
+>
+> **Antes de ejecutar lo de abajo hay que contestar el
+> [punto 0](#0-que-base-de-datos-es-la-de-produccion).** Estas cinco líneas de
+> SQL necesitan `pg_cron`, `pg_net` y `vault`, que trae Supabase y no trae todo
+> Postgres gestionado. Si tu base no los tiene, **no las fuerces**: dímelo y le
+> damos otra forma al latido —hay al menos dos, y ninguna cuesta dinero—.
+>
+> **Mientras tanto, cómo se empuja a mano.** Y conviene ser exacto, porque yo
+> mismo estuve a punto de escribir aquí que basta con abrir la web, y **no
+> basta**: mirar una pantalla no mueve nada. Lo que da una vuelta del motor es
+> **hacer algo** —aprobar una pieza, lanzar un ciclo, crear un proyecto—: cada
+> una de esas acciones termina llamando al motor antes de contestar
+> (`apps/web/app/acciones.ts`). O sea que hoy ContentOS avanza **al ritmo al que
+> tú lo usas**, que es justo lo que el reloj viene a arreglar.
 
 **No es un cron de Vercel, y es a propósito.** Un cron de Vercel pregunta «¿hay
 trabajo?» cada vez, encendiendo una función para casi siempre descubrir que no.
@@ -478,6 +612,55 @@ una tarde.
 
 Mientras tanto, ContentOS funciona con el canal de ensayo y con YouTube, que es
 el único con adaptador real escrito y probado.
+
+---
+
+## 13. El carril pesado: el timbre que falta
+
+**Para qué sirve.** Sondar un vídeo o montar un render dura minutos y no cabe en
+una función de Vercel. Ese trabajo lo hace **GitHub Actions**, despertado bajo
+demanda por el latido: se paga por trabajo hecho, no por preguntar si lo hay.
+
+**Lo que hay hoy, medido:** el flujo existe y **funciona** —la última ejecución
+de `Carril pesado` terminó en verde—. Lo que no existe es el timbre. La pantalla
+de Ajustes lo dice con todas las letras: `Falta GITHUB_REPOSITORY y
+GITHUB_DISPATCH_TOKEN`. Sin esas dos variables **nadie despierta a nadie**, y el
+trabajo largo se queda en la cola esperando a que alguien lo drene a mano con
+`npm run worker:heavy`.
+
+- **Dónde van:** en **Vercel** → _Settings → Environment Variables_.
+  ```
+  GITHUB_REPOSITORY=contentos-proyect/contentos
+  GITHUB_DISPATCH_TOKEN=el_mismo_token_del_punto_1
+  ```
+- **Es el mismo token que ya tienes**, el que caduca el 11/12/2026. Con
+  `Actions: Read` no basta para esto: para disparar el flujo necesita
+  **`Contents: Read and write`**, que ya tenía desde antes (es con lo que se
+  empuja).
+- **Cómo comprobarlo:** abrir `/ajustes` y ver que esa tarjeta cambia de
+  `sin configurar` a **`Se despierta solo en contentos-proyect/contentos`**.
+- **Cuándo hacerlo:** cuando haya vídeo de por medio. Hasta entonces no estorba
+  que falte, y por eso no está en la lista de arriba.
+
+---
+
+## 14. Lo que no te toca a ti, pero deberías saber que está ahí
+
+Tres cosas que salieron al leer producción. **Ninguna es acción tuya**: las
+apunto aquí porque son tuyas de saber, no de hacer.
+
+- **Tres trabajos muertos.** `atascados 3` en la pantalla: agotaron sus
+  reintentos y esperan en la cola de fallidos. Se ven en **`/actividad`**. No
+  bloquean nada —el resto de la cola sigue— pero cada uno es algo que se pidió y
+  no salió. Con la base identificada ([punto 0](#0-que-base-de-datos-es-la-de-produccion))
+  se puede mirar por qué murieron.
+- **FFmpeg no está en la instalación pública.** `FFmpeg no encontrado`. Es la
+  pieza que convierte un vídeo de una hora en texto más ocho fotogramas, o sea
+  **la que sostiene todo el ahorro**: sin ella, a los modelos habría que
+  mandarles el archivo. Mientras no haya vídeo no se nota, y cuando lo haya, es
+  problema mío de empaquetado, no tuyo de credenciales.
+- **La primera llamada real sigue sin hacerse.** Los cinco proveedores marcan
+  `0` peticiones hoy. Están conectados y nunca les hemos pedido nada de verdad.
 
 ---
 
