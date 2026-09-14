@@ -417,3 +417,253 @@ export function quoteCardEdl(input: QuoteCardInput): Edl {
     layers,
   })
 }
+
+// ---------------------------------------------------------------------------
+// Guion escrito
+// ---------------------------------------------------------------------------
+
+/** Una sección del guion, tal y como la guarda `scripts.sections`. */
+export interface ScriptScene {
+  /** Rótulo pequeño de la sección. Opcional: no todas lo llevan. */
+  heading?: string | undefined
+  /** Lo que se lee en pantalla. */
+  text: string
+  /** Segundo en el que arranca, si el guion trae su propio ritmo. */
+  atS?: number | undefined
+  /** De dónde sale la afirmación, cuando viene respaldada. */
+  source?: string | undefined
+  /** Imagen de fondo para este tramo, relativa a la carpeta pública. */
+  image?: string | undefined
+}
+
+export interface ScriptEdlInput {
+  slug: string
+  /** La primera frase. Es la portada y es lo que decide si alguien se queda. */
+  hook: string
+  scenes: ScriptScene[]
+  /** Cierre: lo que se pide al que ha llegado hasta el final. */
+  cta?: string | undefined
+  theme?: Theme
+  formats?: Aspect[]
+  fps?: number
+  music?: string | undefined
+}
+
+/** Palabras por segundo que da tiempo a leer en pantalla, sin ir sobrado. */
+const LECTURA_PPS = 2.6
+const MIN_ESCENA_MS = 2500
+const MAX_ESCENA_MS = 9000
+const MIN_PORTADA_MS = 1600
+
+/**
+ * Cuánto dura cada escena.
+ *
+ * Si el guion trae `atS` en todas sus secciones y en orden, manda el guion: ese
+ * ritmo lo decidió quien escribió, y recalcularlo sería ignorarlo. Si no lo
+ * trae —o viene desordenado, que es como llega cuando lo escribe un modelo—, se
+ * estima por tiempo de lectura.
+ *
+ * Lo que NO se hace es comprimir para que quepa en `duration_s`. Un texto que
+ * necesita cuarenta segundos metido en treinta no es un vídeo más corto: es un
+ * vídeo ilegible. El largo se corrige en el guion, no en el montaje.
+ */
+function repartirTiempos(
+  hook: string,
+  scenes: ScriptScene[],
+): { portadaMs: number; duraciones: number[] } {
+  const lectura = (texto: string): number => {
+    const palabras = texto.trim().split(/\s+/).filter(Boolean).length
+    return Math.min(MAX_ESCENA_MS, Math.max(MIN_ESCENA_MS, (palabras / LECTURA_PPS) * 1000))
+  }
+
+  const marcas = scenes.map((s) => (typeof s.atS === 'number' && s.atS >= 0 ? s.atS : null))
+  const conRitmo =
+    marcas.length > 0 &&
+    marcas.every((m): m is number => m !== null) &&
+    marcas.every((m, i) => i === 0 || m > marcas[i - 1]!)
+
+  if (conRitmo) {
+    const portadaMs = Math.max(MIN_PORTADA_MS, Math.round(marcas[0]! * 1000))
+    const duraciones = marcas.map((inicio, i) => {
+      const siguiente = marcas[i + 1]
+      // La última no tiene marca de fin: dura lo que tarde en leerse.
+      if (siguiente === undefined) return Math.round(lectura(scenes[i]!.text))
+      return Math.max(MIN_ESCENA_MS, Math.round((siguiente - inicio) * 1000))
+    })
+    return { portadaMs, duraciones }
+  }
+
+  return {
+    portadaMs: Math.round(lectura(hook)),
+    duraciones: scenes.map((s) => Math.round(lectura(s.text))),
+  }
+}
+
+/**
+ * Un guion escrito convertido en timeline.
+ *
+ * Es el tramo que faltaba entre la fase 5 y la 6: hasta ahora el sistema sabía
+ * escribir un guion y sabía renderizar un vídeo, pero no había ningún camino
+ * del uno al otro, así que un envío nunca llegaba a tener archivo que subir.
+ *
+ * No gasta ni un token, y eso no es una casualidad: `scripts.sections` se
+ * guarda desde el principio como `[{heading, text, atS}]` —y no como un bloque
+ * de texto— precisamente para que esto fuese un reparto y no una segunda
+ * redacción.
+ */
+export function scriptEdl(input: ScriptEdlInput): Edl {
+  const theme = { ...TEMA_POR_DEFECTO, ...input.theme }
+  const fps = input.fps ?? 30
+  const escenas = input.scenes.slice(0, 12)
+  const { portadaMs, duraciones } = repartirTiempos(input.hook, escenas)
+  const cierreMs = input.cta ? 3000 : 0
+  const total = portadaMs + duraciones.reduce((a, b) => a + b, 0) + cierreMs
+
+  const formats = input.formats ?? ['9:16']
+  const referencia: Aspect = formats.includes('9:16') ? '9:16' : (formats[0] as Aspect)
+  const centro = safeCenterY(referencia)
+  const vertical = referencia === '9:16'
+
+  const layers: EdlInput['layers'] = [
+    { id: 'fondo', kind: 'solid', durationMs: total, color: theme.background, z: 0 },
+    {
+      id: 'barra',
+      kind: 'shape',
+      shape: 'progressBar',
+      durationMs: total,
+      color: theme.primary,
+      rect: { x: 0.5, y: 0.985, width: 0.9, height: 0.006, anchor: 'center', rotation: 0 },
+      z: 900,
+      animation: { in: 'none', out: 'none', inMs: 0, outMs: 0 },
+    },
+    {
+      id: 'gancho',
+      kind: 'text',
+      startMs: 0,
+      durationMs: portadaMs,
+      text: input.hook,
+      z: 100,
+      rect: { x: 0.5, y: centro, width: 0.86, height: 0.36, anchor: 'center', rotation: 0 },
+      typography: {
+        size: vertical ? 0.052 : 0.07,
+        weight: 800,
+        color: theme.foreground,
+        stroke: 2,
+        lineHeight: 1.2,
+      },
+      animation: { in: 'scale', out: 'fade', inMs: 450, outMs: 300 },
+    },
+  ]
+
+  let reloj = portadaMs
+  escenas.forEach((escena, i) => {
+    const dura = duraciones[i]!
+    const idx = i + 1
+    const inicio = reloj
+    reloj += dura
+
+    if (escena.image) {
+      layers.push({
+        id: `img-${idx}`,
+        kind: 'image',
+        startMs: inicio,
+        durationMs: dura,
+        src: escena.image,
+        fit: 'cover',
+        kenBurns: 0.08,
+        opacity: 0.4,
+        rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
+        z: 5,
+        animation: { in: 'fade', out: 'fade', inMs: 400, outMs: 400 },
+      })
+    }
+
+    if (escena.heading) {
+      layers.push({
+        id: `rotulo-${idx}`,
+        kind: 'text',
+        startMs: inicio,
+        durationMs: dura,
+        text: escena.heading,
+        z: 90,
+        rect: { x: 0.5, y: centro - 0.19, width: 0.8, height: 0.07, anchor: 'center', rotation: 0 },
+        typography: { size: 0.026, weight: 700, color: theme.primary, uppercase: true },
+        animation: { in: 'slideDown', out: 'fade', inMs: 350, outMs: 250 },
+      })
+    }
+
+    layers.push({
+      id: `texto-${idx}`,
+      kind: 'text',
+      startMs: inicio + 120,
+      durationMs: dura - 120,
+      text: escena.text,
+      z: 100,
+      rect: { x: 0.5, y: centro, width: 0.86, height: 0.34, anchor: 'center', rotation: 0 },
+      typography: {
+        size: vertical ? 0.04 : 0.052,
+        weight: 700,
+        color: theme.foreground,
+        stroke: 2,
+        lineHeight: 1.3,
+      },
+      animation: { in: 'slideUp', out: 'fade', inMs: 400, outMs: 250 },
+    })
+
+    if (escena.source) {
+      layers.push({
+        id: `fuente-${idx}`,
+        kind: 'text',
+        startMs: inicio + 250,
+        durationMs: dura - 250,
+        text: escena.source,
+        z: 95,
+        rect: { x: 0.5, y: centro + 0.2, width: 0.8, height: 0.06, anchor: 'center', rotation: 0 },
+        typography: { size: 0.022, weight: 500, color: theme.primary, shadow: true },
+        animation: { in: 'fade', out: 'fade', inMs: 400, outMs: 200 },
+      })
+    }
+  })
+
+  if (input.cta) {
+    layers.push({
+      id: 'cierre',
+      kind: 'text',
+      startMs: reloj,
+      durationMs: cierreMs,
+      text: input.cta,
+      z: 100,
+      rect: { x: 0.5, y: centro, width: 0.84, height: 0.24, anchor: 'center', rotation: 0 },
+      typography: { size: vertical ? 0.046 : 0.06, weight: 800, color: theme.primary, stroke: 2 },
+      animation: { in: 'scale', out: 'fade', inMs: 450, outMs: 400 },
+    })
+  }
+
+  if (input.music) {
+    layers.push({
+      id: 'musica',
+      kind: 'audio',
+      startMs: 0,
+      durationMs: total,
+      src: input.music,
+      volume: 0.25,
+      fadeInMs: 800,
+      fadeOutMs: 1200,
+    })
+  }
+
+  return parseEdl({
+    slug: input.slug,
+    title: input.hook.slice(0, 120),
+    fps,
+    durationMs: Math.round(total),
+    formats,
+    theme,
+    layers,
+    // Cada afirmación con su respaldo, cuando lo trae. Es lo que permite
+    // auditar el vídeo sin volver al guion.
+    provenance: Object.fromEntries(
+      escenas.flatMap((e, i) => (e.source ? [[`texto-${i + 1}`, e.source] as const] : [])),
+    ),
+  })
+}

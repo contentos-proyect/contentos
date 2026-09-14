@@ -1,4 +1,5 @@
 export * from './builtin'
+export * from './salidas'
 export * from './research/scheduling'
 export * from './research/search'
 export type { ResearchDeps } from './research/handlers'

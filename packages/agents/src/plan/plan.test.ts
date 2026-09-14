@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   parseWorkflowSpec,
@@ -8,6 +11,7 @@ import {
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { ModelRouter } from '@contentos/adapters'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
+import type { VideoRenderer } from '@contentos/video'
 import { PLAN_WORKFLOW, createRegistry } from '../builtin'
 
 /**
@@ -77,12 +81,60 @@ let h: TestHarness
 let VACAS: ProjectId
 let OTRO: ProjectId
 let router: RouterFalso
+let salidaVideo: string
+
+/**
+ * Motor de mentira: escribe un fichero minúsculo en vez de codificar.
+ *
+ * El render de verdad ya está probado en @contentos/video contra FFmpeg y
+ * Remotion reales, y el cableado en `video.test.ts`. Aquí solo hace falta que
+ * el último paso del ciclo termine, para poder comprobar que el ciclo termina.
+ */
+const MOTOR_FALSO: VideoRenderer = {
+  name: 'falso',
+  capabilities: {
+    animatedText: true,
+    highlightedCaptions: true,
+    compositing: true,
+    kenBurns: true,
+    audioDucking: true,
+    resumable: false,
+  },
+  async isAvailable() {
+    return { ok: true, version: '1.0-fake' }
+  },
+  async render(req) {
+    await writeFile(req.outputPath, 'mp4-de-mentira', 'utf8')
+    return {
+      outputPath: req.outputPath,
+      bytes: 14,
+      width: 1080,
+      height: 1920,
+      durationMs: req.edl.durationMs,
+      elapsedMs: 5,
+      renderer: 'falso',
+      engineVersion: '1.0-fake',
+      costCents: 0,
+    }
+  },
+}
 
 function deps(r: RouterFalso = router): EngineDeps {
   const falso = r as unknown as ModelRouter
   return {
     db: h.db,
-    registry: createRegistry({ content: { router: falso }, plan: { router: falso } }),
+    registry: createRegistry({
+      content: { router: falso },
+      plan: { router: falso },
+      // La pieza del día llega hasta el vídeo (v2): montar el timeline y
+      // renderizarlo. Ninguno de los dos gasta modelo.
+      video: {
+        renderers: [MOTOR_FALSO],
+        outDir: salidaVideo,
+        publicDir: salidaVideo,
+        workDir: salidaVideo,
+      },
+    }),
     worker: 'test',
   }
 }
@@ -116,7 +168,14 @@ async function ejecutar(
     idempotencyKey: `${spec.key}:${projectId}:${secuencia++}`,
   })
   for (let i = 0; i < 12; i++) {
-    const rep = await tick(deps(r), { batch: 5, lanes: ['inline'], concurrencyPerProject: 4 })
+    // También `heavy`: desde la v2 el ciclo termina renderizando, y renderizar
+    // no cabe en el carril corto. Drenar solo `inline` dejaría el run a medias
+    // y la prueba comprobaría un circuito que se para justo antes del final.
+    const rep = await tick(deps(r), {
+      batch: 5,
+      lanes: ['inline', 'heavy'],
+      concurrencyPerProject: 4,
+    })
     if (rep.processed === 0 && rep.runsCreated === 0) break
   }
 }
@@ -199,6 +258,7 @@ beforeAll(async () => {
   h = await createTestDb()
   VACAS = await h.createProject('vacas-p', 'Vacas')
   OTRO = await h.createProject('ropa-p', 'Ropa infantil')
+  salidaVideo = await mkdtemp(join(tmpdir(), 'contentos-plan-test-'))
 }, 60_000)
 
 afterAll(async () => await h?.close())
@@ -208,6 +268,8 @@ beforeEach(async () => {
   for (const t of [
     'jobs',
     'runs',
+    'video_renders',
+    'video_edls',
     'content_plan_slots',
     'content_plans',
     'learnings',

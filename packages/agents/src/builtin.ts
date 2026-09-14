@@ -7,7 +7,12 @@ import {
   type ResearchDeps,
 } from './research/handlers'
 import { researchClaims } from './research/claims-handler'
-import { createVideoPlanDigest, createVideoRender, type VideoDeps } from './video/handlers'
+import {
+  createVideoPlanDigest,
+  createVideoPlanFromScript,
+  createVideoRender,
+  type VideoDeps,
+} from './video/handlers'
 import {
   createMediaImage,
   createMediaImageCard,
@@ -177,6 +182,10 @@ export function createRegistry({
       .register('video.plan_digest', {
         handler: createVideoPlanDigest(),
         description: 'Convierte los hallazgos recientes en un timeline',
+      })
+      .register('video.plan_script', {
+        handler: createVideoPlanFromScript(),
+        description: 'Convierte un guion escrito en un timeline, sin gastar tokens',
       })
       .register('video.render', {
         handler: createVideoRender(video),
@@ -521,16 +530,23 @@ export const IMAGE_CARD_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 /**
  * De lo investigado a algo publicable.
  *
- * Los tres pasos gastan modelo, así que el orden importa por otra razón que en
- * los demás workflows: cada uno **estrecha** lo que el siguiente puede decir.
- * `ideas` solo ve hallazgos de este proyecto; `script` solo ve los hallazgos de
- * SU idea; `social` solo ve el guion. Estrechar en cada salto es más barato y
- * más seguro que pedirle al modelo que se limite.
+ * Los tres primeros pasos gastan modelo, así que el orden importa por otra razón
+ * que en los demás workflows: cada uno **estrecha** lo que el siguiente puede
+ * decir. `ideas` solo ve hallazgos de este proyecto; `script` solo ve los
+ * hallazgos de SU idea; `social` solo ve el guion. Estrechar en cada salto es
+ * más barato y más seguro que pedirle al modelo que se limite.
+ *
+ * Los dos últimos no gastan nada de modelo y son los que convierten el texto en
+ * algo que se puede subir: sin ellos el ciclo terminaba en un guion y cualquier
+ * envío se quedaba sin archivo.
  */
 export const CONTENT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'content.cycle',
-  version: 1,
-  description: 'Propone ideas, escribe el guion y redacta los textos de publicación',
+  // v2: entran `video` y `render`. Escribir un guion y no montarlo dejaba el
+  // ciclo a medias — `publications.media_path` no lo rellenaba nadie porque no
+  // había nada que rellenar.
+  version: 2,
+  description: 'Propone ideas, escribe el guion, redacta los textos y monta el vídeo',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
@@ -561,6 +577,27 @@ export const CONTENT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       retries: 1,
       with: { platforms: ['youtube', 'instagram', 'tiktok'] },
       costEstimateCents: 2,
+    },
+    // Cuelga de `script` y no de `social`: el vídeo sale del guion, no del texto
+    // de la publicación. Colgarlo del último paso caro habría hecho que un fallo
+    // de cuota en los textos se llevara por delante el montaje, que no cuesta
+    // nada y no depende de ningún modelo.
+    {
+      key: 'video',
+      uses: 'video.plan_script',
+      needs: ['script'],
+      priority: 6,
+      timeoutS: 60,
+      with: { formats: ['9:16'] },
+    },
+    {
+      key: 'render',
+      uses: 'video.render',
+      needs: ['video'],
+      lane: 'heavy',
+      priority: 6,
+      timeoutS: 900,
+      retries: 1,
     },
   ],
 })
@@ -667,8 +704,11 @@ export const LEARNING_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
  */
 export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'plan.cycle',
-  version: 1,
-  description: 'Mantiene el plan del mes y saca la pieza del hueco que toca',
+  // v2: la pieza del día llega hasta el vídeo. Hasta aquí «sacar la pieza»
+  // terminaba en un texto, y lo que el plan promete —treinta días gestionados—
+  // exige algo que se pueda subir.
+  version: 2,
+  description: 'Mantiene el plan del mes y saca la pieza del hueco que toca, montada en vídeo',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
@@ -713,6 +753,26 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       needs: ['advance', 'script'],
       priority: 7,
       timeoutS: 60,
+    },
+    // El mismo par que en `content.cycle`, y a propósito: son los dos pasos que
+    // convierten el texto en un archivo. Que el hueco quede atado (`bind`) no
+    // depende de que el vídeo salga, así que van en paralelo y no en fila.
+    {
+      key: 'video',
+      uses: 'video.plan_script',
+      needs: ['script'],
+      priority: 6,
+      timeoutS: 60,
+      with: { formats: ['9:16'] },
+    },
+    {
+      key: 'render',
+      uses: 'video.render',
+      needs: ['video'],
+      lane: 'heavy',
+      priority: 6,
+      timeoutS: 900,
+      retries: 1,
     },
   ],
 })

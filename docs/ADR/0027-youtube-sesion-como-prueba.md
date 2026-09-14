@@ -124,8 +124,10 @@ table` nuevo.
 probado contra dobles construidos a partir de la documentación. La primera subida
 de verdad va en `DRY_RUN` y con `PUBLISH_LIVE` apagado hasta verla entera.
 
-**El hueco que queda.** `publications.media_path` no lo rellena nadie: no hay
-enlace entre un guion y el vídeo renderizado a partir de él. El adaptador falla
-con un error claro («este envío no tiene ningún vídeo asociado») en vez de coger
-el render más reciente y arriesgarse a publicar el vídeo equivocado. Hasta que
-ese enlace exista, YouTube no puede publicar nada aunque todo lo demás esté.
+**El hueco que quedaba, ya cerrado.** `publications.media_path` no lo rellenaba
+nadie: no había enlace entre un guion y el vídeo renderizado a partir de él. El
+adaptador fallaba con un error claro («este envío no tiene ningún vídeo
+asociado») en vez de coger el render más reciente y arriesgarse a publicar el
+vídeo equivocado. Ese enlace es ahora `video_edls.script_id`, y el planificador
+elige además **qué formato** va a cada cuenta
+([ADR-0028](0028-de-que-guion-salio-este-video.md)).

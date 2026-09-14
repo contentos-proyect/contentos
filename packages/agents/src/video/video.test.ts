@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { ProjectId } from '@contentos/core'
+import { parseWorkflowSpec, type ProjectId, type WorkflowSpec } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
 import type {
@@ -120,7 +120,16 @@ afterAll(async () => await h?.close())
 
 beforeEach(async () => {
   renderer = new FakeRenderer('fake', TODO)
-  for (const t of ['jobs', 'runs', 'video_renders', 'video_edls', 'knowledge_items', 'events']) {
+  for (const t of [
+    'jobs',
+    'runs',
+    'video_renders',
+    'video_edls',
+    'scripts',
+    'knowledge_items',
+    'sources',
+    'events',
+  ]) {
     await h.db.withSystem((sql) => sql.query(`delete from ${t}`))
   }
 })
@@ -335,5 +344,203 @@ describe('elección de motor', () => {
     )
     expect(paso?.status).toBe('failed')
     expect(paso?.error.message).toMatch(/FFmpeg|Remotion|motor de vídeo/i)
+  })
+})
+
+/**
+ * El guion escrito, montado en vídeo.
+ *
+ * Se prueba con un workflow propio y no con `CONTENT_WORKFLOW` a propósito: ahí
+ * el guion lo escribe un modelo, y lo que se comprueba aquí es el tramo que va
+ * DESPUÉS de escribirlo. Meter un proveedor de modelos de mentira en medio
+ * cambiaría el sujeto de la prueba y añadiría una forma más de fallar que no
+ * tiene nada que ver con montar un vídeo.
+ */
+const GUION_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'test.video.guion',
+  version: 1,
+  description: 'Monta el vídeo de un guion ya escrito',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'video',
+      uses: 'video.plan_script',
+      priority: 5,
+      timeoutS: 60,
+      with: { formats: ['9:16'] },
+    },
+    {
+      key: 'render',
+      uses: 'video.render',
+      needs: ['video'],
+      lane: 'heavy',
+      priority: 6,
+      timeoutS: 900,
+    },
+  ],
+})
+
+async function ejecutarGuion(projectId: ProjectId): Promise<void> {
+  await createRun(h.db, {
+    projectId,
+    spec: GUION_WORKFLOW,
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+  })
+  for (let i = 0; i < 10; i++) {
+    const r = await tick(deps(), {
+      batch: 5,
+      lanes: ['inline', 'heavy', 'local'],
+      concurrencyPerProject: 4,
+    })
+    if (r.processed === 0 && r.runsCreated === 0) break
+  }
+}
+
+interface GuionSembrado {
+  hook?: string
+  secciones?: { heading?: string; text: string }[]
+  citas?: { text: string; knowledgeItemId: string }[]
+  cta?: string
+  status?: string
+}
+
+const sembrarGuion = (p: ProjectId, g: GuionSembrado = {}) =>
+  h.db.withProject(p, (sql) =>
+    sql.one<{ id: string }>(
+      `insert into scripts (project_id, hook, sections, cta, citations, status)
+       values ($1, $2, $3::jsonb, $4, $5::jsonb, $6) returning id`,
+      [
+        p,
+        g.hook ?? 'Un gancho que funciona',
+        JSON.stringify(g.secciones ?? [{ text: 'La primera cosa que hay que contar' }]),
+        g.cta ?? null,
+        JSON.stringify(g.citas ?? []),
+        g.status ?? 'draft',
+      ],
+    ),
+  )
+
+describe('del guion al vídeo', () => {
+  it('el timeline recuerda de qué guion salió, y se renderiza', async () => {
+    const guion = await sembrarGuion(VACAS, {
+      hook: 'Lo que nadie te cuenta del pastoreo',
+      secciones: [{ text: 'Una vaca en rotación come mejor' }, { text: 'Y el suelo lo agradece' }],
+      cta: 'Sígueme para más',
+    })
+
+    await ejecutarGuion(VACAS)
+
+    const edl = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string; script_id: string; source: string; spec: unknown }>(
+        `select id, script_id, source, spec from video_edls`,
+      ),
+    )
+    // La columna que no existía: sin ella, el envío no sabe qué archivo subir.
+    expect(edl.script_id).toBe(guion.id)
+    expect(edl.source).toBe('agent:script')
+
+    const textos = parseEdl(edl.spec)
+      .layers.filter((l) => l.kind === 'text')
+      .map((l) => (l.kind === 'text' ? l.text : ''))
+      .join(' ')
+    expect(textos).toContain('Lo que nadie te cuenta del pastoreo')
+    expect(textos).toContain('Una vaca en rotación come mejor')
+    expect(textos).toContain('Sígueme para más')
+
+    const render = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ status: string; aspect: string; output_path: string }>(
+        `select status, aspect, output_path from video_renders`,
+      ),
+    )
+    expect(render.status).toBe('done')
+    expect(render.aspect).toBe('9:16')
+  })
+
+  it('el mismo guion dos veces no produce dos vídeos', async () => {
+    await sembrarGuion(VACAS)
+
+    await ejecutarGuion(VACAS)
+    await ejecutarGuion(VACAS)
+
+    // El reloj llama a esto a diario. Un timeline por vuelta sería un render por
+    // vuelta y, al final, el mismo vídeo publicado varias veces.
+    const edls = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ id: string }>(`select id from video_edls`),
+    )
+    expect(edls).toHaveLength(1)
+  })
+
+  it('la fuente de la cita acaba escrita en el vídeo', async () => {
+    const fuente = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string }>(
+        `insert into sources (project_id, kind, uri, label)
+         values ($1, 'web', 'https://ejemplo.es/informe', 'Informe Ganadero') returning id`,
+        [VACAS],
+      ),
+    )
+    const hallazgo = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string }>(
+        `insert into knowledge_items (project_id, source_id, title, url, observed_at)
+         values ($1, $2, 'Consumo medio por cabeza', 'https://ejemplo.es/informe', now())
+         returning id`,
+        [VACAS, fuente.id],
+      ),
+    )
+    await sembrarGuion(VACAS, {
+      secciones: [{ text: 'Cada vaca bebe 100 litros de agua al día, dice el informe' }],
+      citas: [{ text: 'bebe 100 litros de agua', knowledgeItemId: hallazgo.id }],
+    })
+
+    await ejecutarGuion(VACAS)
+
+    const edl = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ spec: unknown }>(`select spec from video_edls`),
+    )
+    const spec = parseEdl(edl.spec)
+    // La atribución no viaja en la sección —`sections` solo guarda texto— sino
+    // en `citations`. Que llegue hasta aquí es lo que prueba que se juntan.
+    expect(spec.provenance['texto-1']).toBe('Informe Ganadero')
+    const rotulos = spec.layers
+      .filter((l) => l.kind === 'text')
+      .map((l) => (l.kind === 'text' ? l.text : ''))
+    expect(rotulos.some((t) => t.includes('Informe Ganadero'))).toBe(true)
+  })
+
+  it('sin guion no se inventa un vídeo', async () => {
+    await ejecutarGuion(VACAS)
+
+    const edls = await h.db.withProject(VACAS, (sql) => sql.query(`select id from video_edls`))
+    expect(edls).toHaveLength(0)
+
+    const paso = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ status: string; output: { motivo: string | null } }>(
+        `select status, output from run_steps where step_key = 'video'`,
+      ),
+    )
+    // No es un fallo: no había nada que montar. El paso dice por qué.
+    expect(paso.status).toBe('succeeded')
+    expect(paso.output.motivo).toMatch(/no hay guion/i)
+  })
+
+  it('un guion rechazado no se monta', async () => {
+    await sembrarGuion(VACAS, { status: 'rejected' })
+
+    await ejecutarGuion(VACAS)
+
+    const edls = await h.db.withProject(VACAS, (sql) => sql.query(`select id from video_edls`))
+    // Rechazar un guion y encontrárselo publicado sería el peor fallo posible
+    // del sistema: el humano dijo que no y la máquina lo sacó igual.
+    expect(edls).toHaveLength(0)
+  })
+
+  it('un proyecto no monta el guion del vecino', async () => {
+    await sembrarGuion(OTRO, { hook: 'Gancho de ropa infantil' })
+
+    await ejecutarGuion(VACAS)
+
+    const edls = await h.db.withSystem((sql) =>
+      sql.query<{ id: string }>(`select id from video_edls`),
+    )
+    expect(edls).toHaveLength(0)
   })
 })

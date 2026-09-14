@@ -16,13 +16,15 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**961 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**972 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
 - Investigación real contra un RSS público, con fuente y fecha.
 - Cifras incompatibles entre fuentes: se avisa y **no se sobrescribe** ninguna.
 - Los hallazgos se convierten en vídeo 9:16 y 1:1 desde un solo timeline.
+- Un guion escrito se monta solo en vídeo, y el envío que se planifica apunta a
+  ese archivo, en el formato que pide cada plataforma.
 - Un archivo que aparece en una carpeta de Drive se registra solo, con el hash de
   sus bytes, y arranca su comprensión sin que nadie toque nada.
 - Aislamiento entre proyectos en datos, investigación y vídeo.
@@ -176,12 +178,14 @@ La fase más grande y la más arriesgada.
 > cuenta en cada envío, idempotencia y reconciliación en dos fases. **YouTube ya
 > tiene adaptador real** ([ADR-0027](ADR/0027-youtube-sesion-como-prueba.md)),
 > probado contra dobles construidos desde la documentación oficial y detrás del
-> pestillo `PUBLISH_LIVE`. Del resto de plataformas falta su OAuth y su
-> auditoría, no código de motor.
+> pestillo `PUBLISH_LIVE`. Y **ya tiene qué subir**: el timeline recuerda de qué
+> guion salió, y el planificador elige el formato que cada plataforma prefiere
+> ([ADR-0028](ADR/0028-de-que-guion-salio-este-video.md)). Del resto de
+> plataformas falta su OAuth y su auditoría, no código de motor.
 
 Orden deliberado: de menos a más fricción.
 
-1. YouTube — **adaptador escrito**; falta subida real y enlazar el vídeo al envío
+1. YouTube — **adaptador escrito y con vídeo enlazado**; falta la subida real
 2. Facebook + Instagram (misma familia OAuth)
 3. TikTok (borrador/privado hasta pasar auditoría)
 4. X — **solo si el análisis coste/beneficio sale a favor**
@@ -198,8 +202,10 @@ Orden deliberado: de menos a más fricción.
 - [x] ~~La cuota de YouTube se reserva y se reparte entre proyectos~~ —
       innecesario: son 100 subidas diarias en bolsa propia, no 6
       ([INTEGRATIONS §3](INTEGRATIONS.md#3-plataformas-sociales))
-- [ ] **Bloqueante:** `publications.media_path` lo rellena alguien — hoy no hay
-      enlace entre un guion y el vídeo renderizado, así que no hay nada que subir
+- [x] `publications.media_path` lo rellena el planificador, desde el render del
+      **mismo** guion (`video_edls.script_id`, migración `0020`) y en el formato
+      que la plataforma prefiere. Sin render, el envío se planifica igual y se
+      emite `publish.sin_video`, que avisa mientras todavía se puede renderizar
 
 ---
 

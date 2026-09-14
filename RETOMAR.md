@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 961 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 972 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -84,14 +84,14 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB            |
 | 4 · Motor de vídeo     | completa: Remotion + FFmpeg                                 |
 | 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles        |
-| 6 · Publicación        | motor + **adaptador de YouTube** · falta qué vídeo subir    |
+| 6 · Publicación        | motor + **YouTube** + el vídeo enlazado · falta subirlo     |
 | 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar   |
 | 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario          |
 | 9 · Imagen             | genera y adapta a los cuatro lienzos · **clave Cloudflare** |
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**961 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**972 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -220,24 +220,38 @@ vacío, que sirve de testigo del aislamiento.
     dos copias del mismo refresco habrían sido arreglar una y dejar la otra
     caducando.
 
+11. **Y ya hay vídeo que subir: el timeline recuerda de qué guion salió.** Era el
+    hueco que dejaba al adaptador de YouTube sin archivo. El sistema sabía
+    escribir un guion y sabía renderizar un vídeo, pero ninguna columna decía que
+    ESTE vídeo es ESE guion, así que `publications.media_path` se quedaba a nulo.
+    El enlace vive en el timeline (`video_edls.script_id`, migración `0020`) y no
+    en el envío, por dos razones: de un guion salen varios archivos —9:16, 1:1,
+    16:9— y varios envíos, uno por cuenta, y el timeline es el activo que
+    sobrevive a que se borren los MP4 ([ADR-0006](docs/ADR/0006-edl-intermedia.md),
+    [ADR-0028](docs/ADR/0028-de-que-guion-salio-este-video.md)). Montar el guion
+    **no gasta ni un token** —el guion ya está escrito— y es idempotente: el reloj
+    llama a diario y un timeline por vuelta acabaría siendo el mismo vídeo
+    publicado varias veces. La atribución se reconstruye al montar: `sections`
+    solo guarda texto, así que la fuente se saca de `citations` y acaba pintada en
+    pantalla, gratis. Y hay una tabla nueva de **qué formato quiere cada sitio**,
+    que es de preferencia y no de formato único: YouTube prefiere 16:9 porque es
+    el formato del canal, pero un 9:16 corto es un Short y subirlo es
+    infinitamente mejor que no subir nada. Si no hay ningún render, el envío se
+    planifica igual y se emite `publish.sin_video` —avisar al planificar es avisar
+    cuando todavía se puede renderizar—. `CONTENT_WORKFLOW` y `PLAN_WORKFLOW` van
+    ya por la versión 2 y terminan en un MP4.
+
 ## Lo siguiente, en orden
 
 1. **Las claves de la lista de abajo.** Es lo único que separa al sistema de
    trabajar solo de verdad. Con Cloudflare y Google AI ya hay imagen, visión y
    transcripción; con OpenRouter o Groq, texto.
-2. **Qué vídeo se sube.** Es lo único que ya bloquea a YouTube, y es un hueco
-   real: `publications.media_path` no lo rellena nadie y no hay enlace entre un
-   guion y el vídeo renderizado a partir de él. El adaptador prefiere fallar
-   —«este envío no tiene ningún vídeo asociado»— antes que coger el render más
-   reciente y arriesgarse a publicar el vídeo equivocado. Hay que decidir dónde
-   vive ese enlace (`video_edls.script_id`, o el envío apuntando al render) y
-   rellenarlo al planificar.
-3. **El reloj de Vercel está creado pero NO activo**
+2. **El reloj de Vercel está creado pero NO activo**
    ([ADR-0023](docs/ADR/0023-presupuesto-vercel.md)). Mientras no se active, el
    motor avanza cuando alguien abre la web o corre `npm run worker`. Activarlo es
    lo que convierte «gestiona los próximos treinta días» en algo que pasa sin
    que nadie mire.
-4. **Convertir en reglas las frases que se repitan.** Los turnos de GINO quedan
+3. **Convertir en reglas las frases que se repitan.** Los turnos de GINO quedan
    guardados como eventos. Lo que el traductor resuelva una y otra vez merece
    entrar en la tabla de `intencion.ts`, donde sale gratis y para siempre; el
    modelo es para la cola larga, no para lo que ya se sabe que se pide.

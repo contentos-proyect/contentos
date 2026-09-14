@@ -42,6 +42,50 @@ export const SAFE_AREA: Record<Aspect, { top: number; bottom: number }> = {
   '16:9': { top: 0.05, bottom: 0.05 },
 }
 
+/**
+ * Qué formato quiere cada sitio, en orden de preferencia.
+ *
+ * Se usa para responder a la única pregunta que separa un guion de un envío:
+ * de los archivos que salieron de este timeline, **cuál subo a esta cuenta**.
+ * Es una lista y no un formato único a propósito — el sistema renderiza lo que
+ * el timeline pida, que puede no incluir el preferido, y subir un 1:1 a YouTube
+ * es infinitamente mejor que no subir nada.
+ *
+ * YouTube es el único con dos respuestas legítimas: 16:9 es un vídeo del canal
+ * y 9:16 de menos de tres minutos es un Short. Se prefiere el horizontal porque
+ * es el formato del canal; el vertical entra solo cuando es lo que hay, que es
+ * justo lo que pasa con las piezas cortas que produce el plan.
+ */
+export const ASPECTOS_POR_PLATAFORMA: Record<string, readonly Aspect[]> = {
+  youtube: ['16:9', '9:16', '1:1', '4:5'],
+  tiktok: ['9:16', '4:5', '1:1', '16:9'],
+  instagram: ['9:16', '4:5', '1:1', '16:9'],
+  facebook: ['9:16', '1:1', '4:5', '16:9'],
+  x: ['16:9', '1:1', '9:16', '4:5'],
+  blog: ['16:9', '1:1', '4:5', '9:16'],
+  // El ensayo recorre el mismo circuito que los demás: si eligiera distinto,
+  // probaría un camino que nadie va a usar.
+  'dry-run': ['9:16', '1:1', '16:9', '4:5'],
+}
+
+/**
+ * El formato que toca para una plataforma, entre los que existen de verdad.
+ *
+ * Devuelve `null` cuando no hay ninguno: quien pregunta necesita distinguir
+ * «este sitio prefiere otra cosa» de «no hay vídeo», y las dos respuestas
+ * llevan a sitios muy distintos.
+ */
+export function aspectoParaPlataforma(
+  platform: string,
+  disponibles: readonly string[],
+): Aspect | null {
+  const orden = ASPECTOS_POR_PLATAFORMA[platform] ?? ASPECTS
+  for (const a of orden) if (disponibles.includes(a)) return a
+  // Una plataforma desconocida, o un formato que no está en la lista: se coge
+  // el primero que haya antes que devolver nada.
+  return disponibles.find((d): d is Aspect => ASPECTS.includes(d as Aspect)) ?? null
+}
+
 // ---------------------------------------------------------------------------
 // Piezas comunes
 // ---------------------------------------------------------------------------

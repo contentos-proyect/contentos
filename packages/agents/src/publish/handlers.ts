@@ -5,6 +5,8 @@ import {
   verificarCuenta,
   type Publisher,
 } from '@contentos/publish'
+import { aspectoParaPlataforma } from '@contentos/video'
+import { leerId } from '../salidas'
 import { resolverPublisher, type FabricaEnVivo } from './vivo'
 
 /**
@@ -109,7 +111,13 @@ export const publishPlan: StepHandler = async (ctx) => {
     ? String(ctx.params['visibility'])
     : 'private'
 
+  // Los archivos que salieron de ESTE guion, una sola vez para todos los
+  // canales. Preguntarlo dentro del bucle sería la misma consulta repetida una
+  // vez por plataforma para obtener exactamente la misma respuesta.
+  const renders = await archivosDelGuion(ctx, guion.id)
+
   let creadas = 0
+  let conVideo = 0
   for (const canal of canales) {
     const copia = await ctx.db.run((sql) =>
       sql.maybeOne<{ title: string; description: string | null; hashtags: string[] }>(
@@ -119,21 +127,28 @@ export const publishPlan: StepHandler = async (ctx) => {
       ),
     )
 
+    // Cuál de los archivos va a ESTA cuenta. Un 16:9 en TikTok y un 9:16 en el
+    // canal de YouTube no son el mismo error, pero los dos son el vídeo
+    // equivocado en el sitio equivocado.
+    const elegido = elegirArchivo(renders, canal.platform)
+
     // La marca ata guion, canal y ejecución. Reejecutar el mismo run no crea un
     // envío nuevo: choca contra la restricción única y no hace nada.
     const marca = `${guion.id}:${canal.id}`
     const fila = await ctx.db.run((sql) =>
       sql.maybeOne<{ id: string }>(
         `insert into publications
-           (project_id, channel_id, script_id, platform, title, description, hashtags,
-            visibility, idempotency_key, state)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'planned')
+           (project_id, channel_id, script_id, render_id, media_path, platform, title,
+            description, hashtags, visibility, idempotency_key, state)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned')
          on conflict (project_id, idempotency_key) do nothing
          returning id`,
         [
           ctx.scope.projectId,
           canal.id,
           guion.id,
+          elegido?.id ?? null,
+          elegido?.output_path ?? null,
           canal.platform,
           (copia?.title ?? guion.hook).slice(0, 300),
           copia?.description ?? null,
@@ -143,13 +158,92 @@ export const publishPlan: StepHandler = async (ctx) => {
         ],
       ),
     )
-    if (fila) creadas++
+    if (fila) {
+      creadas++
+      if (elegido) conVideo++
+    }
   }
 
-  return { publicaciones: creadas, motivo: null, scriptId: guion.id }
+  // Un envío sin archivo no se esconde. El adaptador va a fallar con «este envío
+  // no tiene ningún vídeo asociado» cuando le toque, y eso pasará minutos u
+  // horas después; decirlo al planificar es decirlo cuando todavía se puede
+  // hacer algo —renderizar— en vez de cuando ya solo queda mirar un error.
+  const sinVideo = creadas - conVideo
+  if (sinVideo > 0) {
+    await ctx.emit({
+      kind: 'publish.sin_video',
+      severity: 'warn',
+      summary:
+        renders.length === 0
+          ? `${sinVideo} envío(s) planificados sin vídeo: este guion no tiene ningún render terminado`
+          : `${sinVideo} envío(s) planificados sin vídeo en un formato que su plataforma acepte`,
+      data: { scriptId: guion.id, sinVideo, formatos: renders.map((r) => r.aspect) },
+    })
+  }
+
+  return { publicaciones: creadas, motivo: null, scriptId: guion.id, conVideo, sinVideo }
 }
 
-const VACIO_PLAN = (motivo: string) => ({ publicaciones: 0, motivo, scriptId: null })
+const VACIO_PLAN = (motivo: string) => ({
+  publicaciones: 0,
+  motivo,
+  scriptId: null,
+  conVideo: 0,
+  sinVideo: 0,
+})
+
+interface ArchivoRenderizado {
+  id: string
+  aspect: string
+  output_path: string
+}
+
+/**
+ * Los vídeos terminados que salieron de un guion.
+ *
+ * El enlace es `video_edls.script_id` (migración 0020). Antes de esa columna
+ * esta consulta no se podía escribir: el guion y el vídeo existían en la misma
+ * base sin nada que dijera que uno venía del otro, y por eso `media_path` se
+ * quedaba a null en todos los envíos.
+ *
+ * Solo `done` y solo con archivo: un render a medias o fallido no es un vídeo,
+ * y apuntar a él dejaría el envío listo para subir un fichero que no existe.
+ */
+async function archivosDelGuion(
+  ctx: Parameters<StepHandler>[0],
+  scriptId: string,
+): Promise<ArchivoRenderizado[]> {
+  return await ctx.db.run((sql) =>
+    sql.query<ArchivoRenderizado>(
+      `select r.id, r.aspect, r.output_path
+         from video_renders r
+         join video_edls e on e.id = r.edl_id
+        where e.script_id = $1 and r.status = 'done' and r.output_path is not null
+        order by e.created_at desc, r.created_at desc`,
+      [scriptId],
+    ),
+  )
+}
+
+/**
+ * Cuál de los archivos va a esta plataforma.
+ *
+ * Se resuelve por formato y no por «el más reciente» a propósito. De un guion
+ * salen varios montajes y de cada montaje varios formatos: coger el último
+ * render sin mirar su forma es exactamente la manera de subir un vertical al
+ * canal de YouTube y un horizontal a TikTok.
+ */
+function elegirArchivo(renders: ArchivoRenderizado[], platform: string): ArchivoRenderizado | null {
+  if (renders.length === 0) return null
+  const aspecto = aspectoParaPlataforma(
+    platform,
+    renders.map((r) => r.aspect),
+  )
+  if (!aspecto) return null
+  // El orden de la consulta es «el montaje más nuevo primero», así que el
+  // primero que coincida ya es el del timeline vigente.
+  return renders.find((r) => r.aspect === aspecto) ?? null
+}
 
 // ---------------------------------------------------------------------------
 // 2 · Enviar
@@ -404,17 +498,4 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
     }
     return { revisadas: colgadas.length, cerradas, aRevisar }
   }
-}
-
-function leerId(
-  directo: unknown,
-  outputs: Readonly<Record<string, unknown>>,
-  clave: string,
-): string | null {
-  if (typeof directo === 'string' && directo) return directo
-  for (const salida of Object.values(outputs)) {
-    const v = (salida as Record<string, unknown> | null)?.[clave]
-    if (typeof v === 'string' && v) return v
-  }
-  return null
 }

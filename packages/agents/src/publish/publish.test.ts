@@ -145,6 +145,53 @@ async function crearGuion(p: ProjectId, hook = 'Un gancho'): Promise<string> {
   return fila.id
 }
 
+/** Un canal de una plataforma concreta, para probar la elección de formato. */
+async function crearCanalEn(p: ProjectId, platform: string): Promise<string> {
+  const fila = await h.db.withProject(p, (sql) =>
+    sql.one<{ id: string }>(
+      `insert into channels (project_id, platform, external_account_id, handle)
+       values ($1,$2,'cuenta-vacas','@canal') returning id`,
+      [p, platform],
+    ),
+  )
+  return fila.id
+}
+
+/**
+ * Un guion que ya tiene vídeo: timeline atado al guion y un archivo por formato.
+ *
+ * Se escribe a mano en vez de correr el render porque lo que se prueba aquí no
+ * es montar el vídeo —eso está probado en `video.test.ts`— sino la pregunta que
+ * viene después: de los archivos que existen, cuál va a cada cuenta.
+ */
+async function crearVideoDelGuion(
+  p: ProjectId,
+  scriptId: string,
+  aspectos: string[],
+): Promise<Record<string, string>> {
+  const edl = await h.db.withProject(p, (sql) =>
+    sql.one<{ id: string }>(
+      `insert into video_edls (project_id, script_id, slug, spec, spec_hash, duration_ms)
+       values ($1, $2, $3, '{}'::jsonb, 'hash', 15000)
+       returning id`,
+      [p, scriptId, `video-${scriptId.slice(0, 8)}`],
+    ),
+  )
+  const rutas: Record<string, string> = {}
+  for (const aspect of aspectos) {
+    const ruta = `/videos/${scriptId.slice(0, 8)}-${aspect.replace(':', 'x')}.mp4`
+    await h.db.withProject(p, (sql) =>
+      sql.query(
+        `insert into video_renders (project_id, edl_id, aspect, status, output_path, renderer)
+         values ($1,$2,$3,'done',$4,'fake')`,
+        [p, edl.id, aspect, ruta],
+      ),
+    )
+    rutas[aspect] = ruta
+  }
+  return rutas
+}
+
 beforeAll(async () => {
   h = await createTestDb()
   VACAS = await h.createProject('vacas-p', 'Vacas')
@@ -155,7 +202,17 @@ afterAll(async () => await h?.close())
 
 beforeEach(async () => {
   espia = new Espia()
-  for (const t of ['jobs', 'runs', 'approvals', 'publications', 'channels', 'scripts', 'events']) {
+  for (const t of [
+    'jobs',
+    'runs',
+    'approvals',
+    'publications',
+    'video_renders',
+    'video_edls',
+    'channels',
+    'scripts',
+    'events',
+  ]) {
     await h.db.withSystem((sql) => sql.query(`delete from ${t}`))
   }
 })
@@ -517,5 +574,130 @@ describe('aislamiento', () => {
       [],
     )
     expect(await h.db.withProject(OTRO, (sql) => sql.query(`select 1 from channels`))).toEqual([])
+  }, 60_000)
+})
+
+// ---------------------------------------------------------------------------
+// Qué vídeo se sube
+// ---------------------------------------------------------------------------
+
+/**
+ * El hueco que dejaba a YouTube sin nada que subir.
+ *
+ * `publications.media_path` existía desde la migración 0008 y no lo rellenaba
+ * nadie, porque ninguna columna decía que ESTE vídeo salió de ESE guion. El
+ * adaptador prefería fallar —«este envío no tiene ningún vídeo asociado»— antes
+ * que coger el render más reciente y arriesgarse a publicar el vídeo equivocado.
+ */
+describe('qué vídeo se sube', () => {
+  it('el envío apunta al archivo que salió de su guion', async () => {
+    await crearCanal(VACAS)
+    const guion = await crearGuion(VACAS)
+    const rutas = await crearVideoDelGuion(VACAS, guion, ['9:16'])
+
+    await ejecutar(VACAS)
+
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ media_path: string | null; render_id: string | null; script_id: string }>(
+        `select media_path, render_id, script_id from publications`,
+      ),
+    )
+    expect(pub.media_path).toBe(rutas['9:16'])
+    expect(pub.render_id).not.toBeNull()
+    expect(pub.script_id).toBe(guion)
+  }, 60_000)
+
+  it('cada plataforma se lleva el formato que le toca', async () => {
+    await crearCanalEn(VACAS, 'youtube')
+    await crearCanalEn(VACAS, 'tiktok')
+    const guion = await crearGuion(VACAS)
+    const rutas = await crearVideoDelGuion(VACAS, guion, ['9:16', '16:9'])
+
+    await ejecutar(VACAS)
+
+    const envios = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ platform: string; media_path: string }>(
+        `select platform, media_path from publications`,
+      ),
+    )
+    const porPlataforma = Object.fromEntries(envios.map((e) => [e.platform, e.media_path]))
+    // Un 16:9 en TikTok y un 9:16 en el canal de YouTube no son el mismo error,
+    // pero los dos son el vídeo equivocado en el sitio equivocado.
+    expect(porPlataforma['youtube']).toBe(rutas['16:9'])
+    expect(porPlataforma['tiktok']).toBe(rutas['9:16'])
+  }, 60_000)
+
+  it('si falta el formato preferido, sube el que hay antes que no subir nada', async () => {
+    await crearCanalEn(VACAS, 'youtube')
+    const guion = await crearGuion(VACAS)
+    const rutas = await crearVideoDelGuion(VACAS, guion, ['9:16'])
+
+    await ejecutar(VACAS)
+
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ media_path: string }>(`select media_path from publications`),
+    )
+    // YouTube prefiere horizontal, pero un vertical de menos de tres minutos es
+    // un Short perfectamente legítimo. No subir nada sí sería un fallo.
+    expect(pub.media_path).toBe(rutas['9:16'])
+  }, 60_000)
+
+  it('sin vídeo el envío se planifica igual, pero lo dice en voz alta', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS)
+
+    await ejecutar(VACAS)
+
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ media_path: string | null; render_id: string | null }>(
+        `select media_path, render_id from publications`,
+      ),
+    )
+    expect(pub.media_path).toBeNull()
+    expect(pub.render_id).toBeNull()
+
+    // Avisar al planificar es avisar cuando todavía se puede renderizar. El
+    // adaptador se enteraría horas después, cuando ya solo queda mirar el error.
+    const aviso = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ severity: string; summary: string }>(
+        `select severity, summary from events where kind = 'publish.sin_video'`,
+      ),
+    )
+    expect(aviso?.severity).toBe('warn')
+    expect(aviso?.summary).toMatch(/no tiene ningún render/i)
+
+    const paso = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ output: { conVideo: number; sinVideo: number } }>(
+        `select output from run_steps where step_key = 'plan'`,
+      ),
+    )
+    expect(paso.output.conVideo).toBe(0)
+    expect(paso.output.sinVideo).toBe(1)
+  }, 60_000)
+
+  it('el vídeo de otro guion no se cuela en este envío', async () => {
+    await crearCanal(VACAS)
+    const viejo = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string }>(
+        `insert into scripts (project_id, hook, sections, status, created_at)
+         values ($1,'Gancho viejo','[]'::jsonb,'draft', now() - interval '1 hour')
+         returning id`,
+        [VACAS],
+      ),
+    )
+    await crearVideoDelGuion(VACAS, viejo.id, ['9:16'])
+    const nuevo = await crearGuion(VACAS, 'Gancho de hoy')
+
+    await ejecutar(VACAS)
+
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ script_id: string; media_path: string | null }>(
+        `select script_id, media_path from publications`,
+      ),
+    )
+    expect(pub.script_id).toBe(nuevo)
+    // Publicar el vídeo del guion de ayer con el texto del de hoy es peor que
+    // no publicar: nadie lo miraría dos veces para descubrirlo.
+    expect(pub.media_path).toBeNull()
   }, 60_000)
 })

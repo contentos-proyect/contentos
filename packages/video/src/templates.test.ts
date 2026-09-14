@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ASPECTS, outsideSafeArea, type Aspect } from './edl'
-import { captionedClipEdl, newsDigestEdl, quoteCardEdl, safeCenterY } from './templates'
+import { captionedClipEdl, newsDigestEdl, quoteCardEdl, safeCenterY, scriptEdl } from './templates'
 
 describe('resumen de hallazgos', () => {
   const edl = newsDigestEdl({
@@ -175,5 +175,101 @@ describe('zona segura por formato', () => {
       expect(safeCenterY(a as Aspect)).toBeGreaterThan(0)
       expect(safeCenterY(a as Aspect)).toBeLessThan(1)
     }
+  })
+})
+
+describe('guion escrito', () => {
+  const GUION = {
+    slug: 'vacas-guion',
+    hook: 'Esto es lo que nadie te cuenta del pastoreo',
+    scenes: [
+      {
+        heading: 'El dato',
+        text: 'Una vaca en pastoreo rotacional produce más leche.',
+        source: 'Ejemplo Ganadero',
+      },
+      { heading: 'Por qué', text: 'La hierba joven tiene más proteína que la madura.' },
+    ],
+    cta: 'Sigue para más',
+    formats: ['9:16', '1:1'] as Aspect[],
+  }
+
+  it('monta portada, una escena por sección y cierre', () => {
+    const edl = scriptEdl(GUION)
+    expect(edl.layers.some((l) => l.id === 'gancho')).toBe(true)
+    expect(edl.layers.some((l) => l.id === 'texto-1')).toBe(true)
+    expect(edl.layers.some((l) => l.id === 'texto-2')).toBe(true)
+    expect(edl.layers.some((l) => l.id === 'cierre')).toBe(true)
+  })
+
+  it('todo el texto respeta la zona segura de TODOS los formatos pedidos', () => {
+    const edl = scriptEdl(GUION)
+    for (const aspect of edl.formats) {
+      expect(outsideSafeArea(edl, aspect), `formato ${aspect}`).toEqual([])
+    }
+  })
+
+  /**
+   * El ritmo lo decidió quien escribió el guion. Recalcularlo sería ignorarlo,
+   * y donde se nota es justo donde importa: una pausa larga puesta a propósito.
+   */
+  it('cuando el guion trae su propio ritmo, manda el guion', () => {
+    const edl = scriptEdl({
+      slug: 'ritmo',
+      hook: 'h',
+      scenes: [
+        { text: 'primera', atS: 3 },
+        { text: 'segunda', atS: 11 },
+      ],
+    })
+    expect(edl.layers.find((l) => l.id === 'texto-1')?.startMs).toBe(3120)
+    expect(edl.layers.find((l) => l.id === 'texto-2')?.startMs).toBe(11_120)
+  })
+
+  /** Un modelo devuelve las marcas desordenadas más veces de las que parece. */
+  it('si las marcas vienen desordenadas se estima por tiempo de lectura', () => {
+    const edl = scriptEdl({
+      slug: 'desorden',
+      hook: 'h',
+      scenes: [
+        { text: 'primera', atS: 11 },
+        { text: 'segunda', atS: 3 },
+      ],
+    })
+    // Nada empieza en el segundo 11: las marcas se descartaron enteras.
+    expect(edl.layers.every((l) => l.startMs < 11_000)).toBe(true)
+  })
+
+  /** Un texto largo metido en una escena corta no es un vídeo corto: es ilegible. */
+  it('ninguna escena baja de 2,5 s', () => {
+    const edl = scriptEdl({ slug: 'corto', hook: 'h', scenes: [{ text: 'sí' }] })
+    expect(edl.layers.find((l) => l.id === 'texto-1')?.durationMs).toBe(2500 - 120)
+  })
+
+  it('el rótulo y la fuente solo aparecen cuando el guion los trae', () => {
+    const edl = scriptEdl(GUION)
+    expect(edl.layers.some((l) => l.id === 'rotulo-1')).toBe(true)
+    expect(edl.layers.some((l) => l.id === 'fuente-1')).toBe(true)
+    expect(edl.layers.some((l) => l.id === 'fuente-2')).toBe(false)
+  })
+
+  it('guarda la procedencia de lo que viene respaldado', () => {
+    expect(scriptEdl(GUION).provenance['texto-1']).toBe('Ejemplo Ganadero')
+  })
+
+  it('corta a 12 secciones: un guion de treinta escenas no lo ve nadie', () => {
+    const largo = scriptEdl({
+      slug: 'largo',
+      hook: 'h',
+      scenes: Array.from({ length: 30 }, (_, i) => ({ text: `sección ${i}` })),
+    })
+    expect(largo.layers.filter((l) => l.id.startsWith('texto-'))).toHaveLength(12)
+  })
+
+  it('sin cierre no hay capa de cierre ni tiempo reservado para ella', () => {
+    const con = scriptEdl({ slug: 'a', hook: 'h', scenes: [{ text: 'uno' }], cta: 'Sígueme' })
+    const sin = scriptEdl({ slug: 'a', hook: 'h', scenes: [{ text: 'uno' }] })
+    expect(sin.layers.some((l) => l.id === 'cierre')).toBe(false)
+    expect(con.durationMs - sin.durationMs).toBe(3000)
   })
 })

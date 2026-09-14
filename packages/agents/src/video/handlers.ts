@@ -8,10 +8,13 @@ import {
   edlFingerprint,
   newsDigestEdl,
   parseEdl,
+  scriptEdl,
   type Aspect,
   type Edl,
+  type ScriptScene,
   type VideoRenderer,
 } from '@contentos/video'
+import { leerId } from '../salidas'
 
 export interface VideoDeps {
   /** Motores disponibles, en orden de preferencia. */
@@ -131,6 +134,234 @@ export function createVideoPlanDigest(): StepHandler {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Del guion al timeline
+// ---------------------------------------------------------------------------
+
+/** Lo que el modelo escribió como sección, tal y como sale de `scripts.sections`. */
+interface SeccionGuardada {
+  heading?: unknown
+  text?: unknown
+  atS?: unknown
+  image?: unknown
+}
+
+interface CitaGuardada {
+  text?: unknown
+  knowledgeItemId?: unknown
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const VACIO_GUION = (motivo: string) => ({
+  creado: false,
+  motivo,
+  edlId: null,
+  scriptId: null,
+  escenas: 0,
+  durationMs: 0,
+})
+
+/**
+ * Convierte un guion escrito en un timeline.
+ *
+ * Este paso es el tramo que faltaba entre la fase 5 y la 6. El sistema sabía
+ * escribir un guion y sabía renderizar un vídeo, pero no había ningún camino del
+ * uno al otro: `publications.media_path` no lo rellenaba nadie y el adaptador de
+ * YouTube se quedaba sin archivo que subir. Aquí es donde las dos mitades se
+ * tocan, y la columna `video_edls.script_id` (migración 0020) es la prueba.
+ *
+ * No gasta ni un token, igual que el resumen de hallazgos, y por el mismo
+ * motivo: `scripts.sections` se guarda como `[{heading, text}]` desde el
+ * principio para que esto sea un reparto y no una segunda redacción.
+ *
+ * Es idempotente. Un guion que ya tiene timeline no genera otro: devuelve el que
+ * hay. El reloj llama a esto a diario y un vídeo duplicado por cada vuelta sería
+ * un render duplicado y, al final, un envío duplicado.
+ */
+export function createVideoPlanFromScript(): StepHandler {
+  return async (ctx) => {
+    const scriptId = leerId(ctx.params['scriptId'], ctx.outputs, 'scriptId')
+    const guion = await ctx.db.run((sql) =>
+      scriptId
+        ? sql.maybeOne<FilaGuion>(SELECT_GUION + ` where id = $1`, [scriptId])
+        : sql.maybeOne<FilaGuion>(
+            SELECT_GUION +
+              ` where status in ('draft', 'approved') order by created_at desc limit 1`,
+          ),
+    )
+    if (!guion) return VACIO_GUION('no hay guion del que hacer vídeo')
+    if (guion.status === 'rejected') return VACIO_GUION('el guion está rechazado')
+
+    // Ya hay uno. Se devuelve su id igualmente: el paso de render que viene
+    // detrás lo necesita, y decir "no he creado nada" sin decir cuál es el que
+    // ya estaba dejaría la cadena rota justo cuando todo está bien.
+    const existente = await ctx.db.run((sql) =>
+      sql.maybeOne<{ id: string; duration_ms: number }>(
+        `select id, duration_ms from video_edls
+          where script_id = $1 order by created_at desc limit 1`,
+        [guion.id],
+      ),
+    )
+    if (existente) {
+      return {
+        creado: false,
+        motivo: 'este guion ya tenía timeline',
+        edlId: existente.id,
+        scriptId: guion.id,
+        escenas: 0,
+        durationMs: existente.duration_ms,
+      }
+    }
+
+    const secciones = Array.isArray(guion.sections) ? (guion.sections as SeccionGuardada[]) : []
+    if (secciones.length === 0) return VACIO_GUION('el guion no tiene secciones')
+
+    const escenas = await construirEscenas(ctx, secciones, guion.citations)
+
+    const formatos = (
+      Array.isArray(ctx.params['formats']) ? ctx.params['formats'] : ['9:16']
+    ).filter((f): f is Aspect => ASPECTS.includes(f as Aspect))
+
+    const proyecto = await ctx.db.run((sql) =>
+      sql.maybeOne<{ slug: string }>(`select slug from projects where id = $1`, [
+        ctx.scope.projectId,
+      ]),
+    )
+    const config = await ctx.db.run((sql) =>
+      sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
+    )
+    const tema = (config?.config?.['video'] ?? {}) as JsonObject
+
+    // El id del guion entra en el slug porque el nombre del archivo sale de ahí:
+    // dos timelines con el mismo slug escribirían el mismo MP4 y el segundo se
+    // llevaría por delante al primero sin que nada avisara.
+    const edl = scriptEdl({
+      slug: sanear(`${proyecto?.slug ?? 'proyecto'}-${guion.id.slice(0, 8)}`),
+      hook: guion.hook,
+      scenes: escenas,
+      ...(guion.cta ? { cta: guion.cta } : {}),
+      formats: formatos.length > 0 ? formatos : ['9:16'],
+      ...(typeof tema['primary'] === 'string' ? { theme: { primary: tema['primary'] } } : {}),
+    })
+
+    const fila = await ctx.db.run((sql) =>
+      sql.one<{ id: string }>(
+        `insert into video_edls
+           (project_id, script_id, slug, title, spec, spec_hash, duration_ms, source, run_id)
+         values ($1,$2,$3,$4,$5,$6,$7,'agent:script',$8)
+         returning id`,
+        [
+          ctx.scope.projectId,
+          guion.id,
+          edl.slug,
+          edl.title,
+          JSON.stringify(edl),
+          edlFingerprint(edl, edl.formats[0] as Aspect),
+          edl.durationMs,
+          ctx.scope.runId,
+        ],
+      ),
+    )
+
+    await ctx.emit({
+      kind: 'video.planned',
+      severity: 'info',
+      summary: `Timeline del guion con ${escenas.length} escenas (${Math.round(edl.durationMs / 1000)}s)`,
+      data: { edlId: fila.id, scriptId: guion.id, escenas: escenas.length, formats: edl.formats },
+      subjectType: 'video_edl',
+      subjectId: fila.id,
+    })
+
+    return {
+      creado: true,
+      motivo: null,
+      edlId: fila.id,
+      scriptId: guion.id,
+      escenas: escenas.length,
+      durationMs: edl.durationMs,
+    }
+  }
+}
+
+interface FilaGuion {
+  id: string
+  hook: string
+  sections: unknown
+  cta: string | null
+  citations: unknown
+  status: string
+}
+
+const SELECT_GUION = `select id, hook, sections, cta, citations, status from scripts`
+
+/** Un slug que el esquema del EDL acepte: minúsculas, dígitos y guiones. */
+function sanear(texto: string): string {
+  const limpio = texto
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '')
+  return limpio || 'video'
+}
+
+/**
+ * Las secciones del guion, con la atribución puesta donde toca.
+ *
+ * La fuente no viaja en la sección —`scripts.sections` guarda `{heading, text}`—
+ * sino en `citations`, que ata cada afirmación con el hallazgo que la respalda.
+ * Aquí se juntan las dos cosas: la sección que contiene el texto de una cita
+ * hereda la etiqueta de SU fuente, y eso acaba pintado en pantalla.
+ *
+ * Es el mismo principio que sostiene el resumen de hallazgos: un dato en
+ * pantalla sin decir de dónde sale no es investigación. La diferencia es que
+ * aquí la atribución ya existía en la base y solo había que llevarla al vídeo.
+ */
+async function construirEscenas(
+  ctx: Parameters<StepHandler>[0],
+  secciones: SeccionGuardada[],
+  citations: unknown,
+): Promise<ScriptScene[]> {
+  const citas = (Array.isArray(citations) ? (citations as CitaGuardada[]) : [])
+    .map((c) => ({
+      texto: typeof c.text === 'string' ? c.text.trim() : '',
+      id: typeof c.knowledgeItemId === 'string' ? c.knowledgeItemId : '',
+    }))
+    .filter((c) => c.texto.length > 3 && UUID.test(c.id))
+
+  // Un uuid inventado por el modelo no resuelve, y eso no es un error: es
+  // exactamente lo que la comprobación de guardrails ya anotó. Aquí solo
+  // significa que esa sección sale sin rótulo de fuente.
+  const etiquetas = new Map<string, string>()
+  if (citas.length > 0) {
+    const filas = await ctx.db.run((sql) =>
+      sql.query<{ id: string; label: string | null }>(
+        `select k.id, coalesce(s.label, k.title) as label
+           from knowledge_items k
+           left join sources s on s.id = k.source_id
+          where k.id = any($1::uuid[])`,
+        [[...new Set(citas.map((c) => c.id))]],
+      ),
+    )
+    for (const f of filas) if (f.label) etiquetas.set(f.id, f.label)
+  }
+
+  return secciones
+    .filter((s): s is SeccionGuardada & { text: string } => typeof s.text === 'string' && !!s.text)
+    .map((s) => {
+      const cita = citas.find(
+        (c) => etiquetas.has(c.id) && s.text.toLowerCase().includes(c.texto.toLowerCase()),
+      )
+      return {
+        ...(typeof s.heading === 'string' && s.heading ? { heading: s.heading } : {}),
+        text: s.text,
+        ...(typeof s.atS === 'number' && Number.isFinite(s.atS) ? { atS: s.atS } : {}),
+        ...(typeof s.image === 'string' && s.image ? { image: s.image } : {}),
+        ...(cita ? { source: etiquetas.get(cita.id)! } : {}),
+      }
+    })
+}
+
 /**
  * Renderiza un timeline a todos sus formatos.
  *
@@ -140,11 +371,10 @@ export function createVideoPlanDigest(): StepHandler {
  */
 export function createVideoRender(deps: VideoDeps): StepHandler {
   return async (ctx) => {
-    const edlId =
-      (typeof ctx.params['edlId'] === 'string' && ctx.params['edlId']) ||
-      (typeof ctx.outputs['plan']?.valueOf === 'function' &&
-        (ctx.outputs['plan'] as { edlId?: string } | null)?.edlId) ||
-      null
+    // Se busca en todas las salidas y no solo en la del paso llamado `plan`:
+    // ahora hay DOS pasos que producen timeline —el resumen de hallazgos y el
+    // guion— y viven en workflows donde el de arriba se llama distinto.
+    const edlId = leerId(ctx.params['edlId'], ctx.outputs, 'edlId')
 
     if (!edlId) {
       return {
