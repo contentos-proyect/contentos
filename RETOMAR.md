@@ -33,9 +33,16 @@ por la tarde y corrige lo que decía este mismo párrafo por la mañana:
   `sa-east-1`), organización propia y distinta de la de DinerControl. Cerrado
   [B9](#6-bloqueadores) a las 14:54: trae `pg_cron`, `pg_net` y `vault`, así que
   el reloj escrito sirve tal cual.
-- **Y esa base rechaza 111 de cada 113 peticiones**, unas dos por minuto durante
-  toda la hora medida. Es [B11](#6-bloqueadores), la causa está sin determinar,
-  y va **antes** que encender el reloj.
+- ~~Y esa base rechaza 111 de cada 113 peticiones~~ · **[B11](#6-bloqueadores)
+  cerrado a las 15:51**: era `db_schema` vacío en PostgREST, o sea la **API REST
+  del proyecto caída**, reintentando contra sí misma cada 32 segundos. Arreglado
+  y verificado con una lectura real y con el registro a cero. **No era** la causa
+  de que el motor esté parado: la aplicación entra por conexión directa.
+- **La causa de que el motor no lata es [B5](#6-bloqueadores), y ya está medida**:
+  en producción no había ni `pg_cron`, ni `pg_net`, ni las funciones del reloj.
+  Hoy se instalaron las dos extensiones y se aplicó `0014_reloj.sql`. Falta **un
+  solo dato de Alberto** —el valor de `WORKER_SECRET`— y un `cron.schedule`.
+  Y sí hay trabajo esperando: el reloj ya responde «programaciones vencidas».
 
 O sea que lo que separa «está hecho» de «funciona» ya **no** son las claves:
 están puestas. Es que **nadie empuja el motor**. Ver [§7](#7-credenciales-pendientes)
@@ -133,13 +140,25 @@ Y el 14: la CI arreglada de raíz ([§10](#10-estado-de-ci)) y `npm run doctor`
 
 Por orden de lo que desbloquea:
 
-1. **Saber por qué Postgres rechaza 111 de cada 113 peticiones** (B11). Se
-   resuelve leyendo una línea del registro, y para leerla hace falta B12: el
-   token de Supabase propio de ContentOS. Va **antes** que el punto 2.
-2. **Encender el reloj**, para que el motor deje de depender de que alguien use
-   la web. Hoy lleva **casi cuatro días parado** ([§11](#11-estado-de-despliegue)).
-   Ya se sabe que se puede hacer con el `0014_reloj.sql` que hay escrito, porque
-   la base es Supabase y trae las tres extensiones.
+1. ~~Saber por qué Postgres rechaza 111 de cada 113 peticiones~~ **(B11, hecho el
+   14/09)**: `db_schema` vacío en PostgREST. Y B12 se cerró de camino, sin
+   reinicio: la Management API con el token personal llega más lejos que el MCP.
+2. **Encender el reloj.** Ya no falta el diseño ni la migración —las extensiones
+   están instaladas y `0014` aplicada el 14/09—, falta **el valor de
+   `WORKER_SECRET`**, que solo se puede sacar del panel de Vercel, y luego:
+
+   ```sql
+   -- (1) los dos secretos, con el WORKER_SECRET que dé Alberto
+   select vault.create_secret('https://contentos-web.vercel.app/api/worker/tick', 'contentos_tick_url');
+   select vault.create_secret('<el WORKER_SECRET de Vercel>', 'contentos_worker_secret');
+   -- (2) y solo entonces, la cuerda: preguntar cuesta una consulta, llamar solo si hay algo
+   select cron.schedule('contentos-reloj', '* * * * *', $$select app.reloj_latir()$$);
+   ```
+
+   Comprobar después en `cron.job_run_details`: debe decir «nada que hacer» casi
+   siempre y «latido: …» cuando toque. Si dice «faltan contentos_tick_url o
+   contentos_worker_secret», es que (1) no se hizo bien.
+
 3. **Verificar cada integración contra su servicio real.** Las cinco claves
    gratuitas ya están puestas en Vercel; lo que falta es **pedirles algo de
    verdad** y ver qué contestan. `npm run doctor` solo sirve para las de este
@@ -170,14 +189,15 @@ Clasificados por quién puede resolverlos.
 | B2  | No hay `.env.local` **en el portátil** (en Vercel sí hay)         | B · manual         | Alberto    |
 | B3  | ~~Supabase sin cuota~~ · **dejó de mandar**: producción no va ahí | E · infra          | Alberto    |
 | B4  | ~~No hay instalación en Vercel~~ · **CERRADO**                    | E · infra          | —          |
-| B5  | **El reloj no late: el motor lleva casi 4 días parado**           | E · infra          | los dos    |
+| B5  | El reloj no late · **causa hallada el 14/09**, falta activarlo    | E · infra          | los dos    |
 | B6  | Meta exige revisión de app para publicar                          | C · aprobación     | Meta       |
 | B7  | TikTok publica en privado hasta pasar auditoría                   | C · aprobación     | TikTok     |
 | B8  | La API de vídeo de OpenRouter está sin verificar                  | F · disponibilidad | yo, con B2 |
 | B9  | ~~No se sabe qué Postgres sirve a producción~~ · **CERRADO**      | G · información    | —          |
 | B10 | FFmpeg no existe en la instalación pública                        | E · infra          | yo         |
-| B11 | **Postgres rechaza 111 de cada 113 peticiones**, causa sin saber  | E · infra          | los dos    |
-| B12 | Sin acceso propio a Supabase: hace falta un token y un reinicio   | D · credencial     | Alberto    |
+| B11 | ~~Postgres rechaza 111 de cada 113~~ · **CERRADO el 14/09**       | E · infra          | —          |
+| B12 | ~~Sin acceso propio a Supabase~~ · **CERRADO**, y sin reinicio    | D · credencial     | —          |
+| B13 | El registro de migraciones y el esquema real no coinciden         | G · información    | yo         |
 
 **B1 cerrado y comprobado.** Con `Actions: Read` puesto, el token contesta `200`
 en `/actions/workflows` y `/actions/runs`. Las siete ejecuciones rojas del 13 y
@@ -200,7 +220,32 @@ no se contempló es que **hay dos organizaciones** y que la consulta solo llegab
 a una. Regla que sale de aquí, y que conviene aplicar en la sesión siguiente:
 **«no existe» hay que escribirlo siempre como «no lo veo desde donde miro»**.
 
-**B11 es ahora el que manda, y es nuevo.** En la última hora, Postgres registra
+**B11 CERRADO el 14/09 a las 15:51, leyendo el registro.** La causa era una sola
+línea de configuración: **`db_schema` estaba vacío** en PostgREST
+(`GET /v1/projects/{ref}/postgrest` devolvía `"db_schema": ""`). Sin ningún
+esquema expuesto, PostgREST recarga su caché contra un esquema centinela que no
+existe, `pg_pgrst_no_exposed_schemas`, y falla con `3F000` cada ~32 segundos;
+por eso además `HEAD /rest-admin/v1/ready` devolvía `503`. O sea: **la API REST
+del proyecto estaba caída**, y las «113 peticiones» no eran de la aplicación,
+eran PostgREST reintentando contra sí mismo.
+
+Arreglado con `PATCH .../postgrest` → `db_schema = "public, graphql_public"`
+(las 42 tablas viven en `public`; no hay un solo `.schema(` en el código, así
+que no había que exponer nada más). **Verificado por partida doble**:
+`GET /rest/v1/projects?select=id&limit=1` devuelve `200` con una fila real, y
+la consulta `like '%no_exposed_schemas%'` sobre `postgres_logs` devuelve **cero**
+filas en la ventana posterior, donde solo quedan los `checkpoint` de rutina.
+
+**Y hay que decir lo que esto NO era.** No era la causa de que el motor esté
+parado, aunque lo pareciera. La aplicación habla con Postgres por **conexión
+directa**, no por PostgREST: la sonda `GET /api/worker/tick` contestaba `200`
+con el latido incluso con la REST caída. B11 era real y había que cerrarlo
+—cualquier uso de `supabase-js` habría fallado—, pero **B5 tiene otra causa**,
+descrita más abajo. Ese error se evitó midiendo antes de celebrar.
+
+Lo medido en su día, que queda por trazabilidad:
+
+**El síntoma era este.** En la última hora, Postgres registra
 **113 peticiones y 111 errores** (2,6 % de éxito), a un ritmo regular de unas dos
 por minuto durante toda la hora. No se ve desde `/ajustes`; solo desde el panel
 de Supabase. Descartado que sea el reloj (`0014_reloj.sql:13` — «Esta migración
@@ -211,7 +256,29 @@ determinar** y se resuelve leyendo una línea del registro de Postgres. Importa
 antes que B5: encender el reloj contra una base que rechaza casi todo sería
 darle gasolina a un motor con el escape tapado.
 
-**B12 es lo que desbloquea B11 sin depender de capturas.** El MCP de Supabase
+**B12 CERRADO el 14/09, y por una vía mejor que la prevista.** No hizo falta
+reiniciar la aplicación ni esperar al MCP: con el token personal de Supabase
+—90 días, guardado en la variable de usuario **`CONTENTOS_SUPABASE_TOKEN`**— se
+llega a todo por la **Management API**, que es de escritura y no depende de
+ningún reinicio:
+
+| Para qué              | Llamada                                                            |
+| --------------------- | ------------------------------------------------------------------ |
+| Ver/cambiar PostgREST | `GET`/`PATCH https://api.supabase.com/v1/projects/{ref}/postgrest` |
+| SQL arbitrario        | `POST .../v1/projects/{ref}/database/query` con `{"query": "..."}` |
+| Registros             | `GET .../v1/projects/{ref}/analytics/endpoints/logs.all?sql=...`   |
+| Claves de API         | `GET .../v1/projects/{ref}/api-keys`                               |
+
+Dos trampas medidas al usarlo desde PowerShell 5.1, para no repetirlas: el SQL
+con tildes hay que mandarlo **escrito a fichero en UTF-8 y con `curl.exe
+--data-binary`** (`Invoke-RestMethod` lo entrega mal y el servidor responde
+`expected string, received object`), y `-SkipHttpErrorCheck` **no existe** en
+esa versión.
+
+El MCP sigue teniendo sentido para consultas de lectura cómodas, y su ficha
+—correcta— es esta:
+
+**El MCP de Supabase que hay conectado es de DinerControl.** El MCP de Supabase
 que hay conectado es **de DinerControl**: vive en `DinerControl/.mcp.json`, es
 `type: http` contra `https://mcp.supabase.com/mcp`, y su OAuth está concedido a
 la organización `vullamypcfzxavwdimhx`. Por eso `list_projects` solo devuelve
@@ -222,6 +289,53 @@ desactiva además las herramientas de cuenta, así que desde ahí es imposible
 alcanzar los proyectos del vecino—. Falta que Alberto cree el token y lo ponga
 en `CONTENTOS_SUPABASE_TOKEN`; el paso a paso está en
 [la guía §16](docs/ACCIONES_DE_ALBERTO.md#16-darle-a-contentos-su-propia-conexion-con-supabase).
+
+**B5: encontrada la causa, y este apartado la tenía mal.** Decía que «el reloj
+escrito en `0014_reloj.sql` sirve tal cual: B5 ya no necesita rediseño, solo
+ejecución». Lo primero es cierto y lo segundo se quedaba corto: **en producción
+no había nada del reloj**. Medido el 14/09 contra la base, no deducido:
+
+| Pieza                                       | Estado antes                 | Estado ahora                   |
+| ------------------------------------------- | ---------------------------- | ------------------------------ |
+| `pg_cron`                                   | disponible, **sin instalar** | **instalada**                  |
+| `pg_net`                                    | disponible, **sin instalar** | **instalada**                  |
+| `app.reloj_hay_trabajo()` / `reloj_latir()` | **no existían**              | **creadas** (migración `0014`) |
+| `vault.secrets`                             | **vacío**                    | vacío · **falta esto**         |
+| `cron.job`                                  | no existía                   | vacío · **falta esto**         |
+
+«Disponible» y «instalada» no son lo mismo, y confundirlos costó la tarde: el
+panel de Supabase lista `pg_cron` entre las extensiones del proyecto, pero
+`pg_extension` no la tenía y `cron.job` ni siquiera era una tabla. Aplicar la
+migración era seguro incluso a ciegas porque **no activa nada** y, sin secretos,
+`reloj_latir()` devuelve texto en vez de fallar (`0014_reloj.sql:79`).
+
+**Y hay trabajo esperando de verdad.** Recién creada, `app.reloj_hay_trabajo()`
+responde **«programaciones vencidas»**: 2 programaciones pasadas de hora, 3
+trabajos muertos, 73 hechos, 1 proyecto. El motor no está parado por falta de
+tareas; está parado porque **nadie le da cuerda**: el último latido es del
+**10/09 a las 22:47 UTC** y no hay ningún `cron.schedule` que llame a
+`/api/worker/tick`.
+
+**Para encenderlo faltan exactamente dos cosas**, y una la tiene que dar Alberto:
+
+1. Los dos secretos en Vault. `contentos_tick_url` lo sé
+   (`https://contentos-web.vercel.app/api/worker/tick`); **`contentos_worker_secret`
+   tiene que valer lo mismo que `WORKER_SECRET` en Vercel**, y ese valor no se
+   puede leer desde aquí —el panel de Vercel no lo enseña dos veces y el CLI no
+   está instalado en este equipo—. Es el único dato que bloquea.
+2. El `cron.schedule` que llame a `app.reloj_latir()`. Un minuto de trabajo
+   **después** de (1); antes no, porque programarlo sin secretos solo llena
+   `cron.job_run_details` de «faltan contentos_tick_url o contentos_worker_secret».
+
+**B13, nuevo y de información: el registro de migraciones miente.**
+`schema_migrations` solo llega a **`0012_permiso_cambio_de_rol`** y el repositorio
+tiene hasta `0020_guion_del_video`. Pero **el esquema real va por delante del
+registro**: la tabla `link_analyses`, que crea la `0013`, ya existe en producción.
+O sea que no es «faltan ocho migraciones»: es que **registro y esquema no
+coinciden y no se sabe por dónde va cada uno**. Hay que reconciliarlo tabla por
+tabla **antes** de lanzar nada en bloque; aplicar `0013`–`0020` a ciegas sobre una
+base que ya tiene parte del trabajo hecho es la forma rápida de romper producción.
+La `0014` sí está aplicada y comprobada, y es idempotente (`create or replace`).
 
 **B3 dejó de mandar sin resolverse.** La cuota de Supabase sigue agotada
 —consultada otra vez el 14/09, solo lectura: plan **free**, **dos** proyectos
