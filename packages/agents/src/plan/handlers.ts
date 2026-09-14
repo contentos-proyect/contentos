@@ -1,4 +1,4 @@
-import type { JsonObject } from '@contentos/core'
+import type { JsonObject, ProjectId } from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
 import { envolver, pareceUuid } from '../content/guardrails'
@@ -14,7 +14,7 @@ import {
 import { adaptar, type Cambio, type Conclusion, type HuecoPendiente } from './adaptar'
 
 /**
- * El plan de contenido: cuatro pasos para que «gestiona los próximos treinta
+ * El plan de contenido: cinco pasos para que «gestiona los próximos treinta
  * días» sea algo que el sistema hace, y no algo que alguien tiene que pedir
  * pieza a pieza.
  *
@@ -22,12 +22,13 @@ import { adaptar, type Cambio, type Conclusion, type HuecoPendiente } from './ad
  * - `plan.advance` coge el hueco que toca y lo convierte en una idea con
  *                  respaldo, para que el resto del circuito siga como siempre.
  * - `plan.bind`    devuelve al hueco lo que salió de él: guion, publicación.
+ * - `plan.propose` deja la pieza terminada esperando el visto bueno.
  * - `plan.adapt`   cambia lo que queda del plan cuando las métricas lo piden.
  *
  * El reparto entre código y modelo es el de siempre (ADR-0003), y aquí está
  * especialmente marcado: el calendario es aritmética (`calendario.ts`), la
  * adaptación es estadística ya hecha (`adaptar.ts`), y el modelo solo pone el
- * tema y el porqué de cada hueco. Los cuatro pasos funcionan SIN modelo: sin
+ * tema y el porqué de cada hueco. Los cinco pasos funcionan SIN modelo: sin
  * router, el plan sale igual con los temas repartidos desde los hallazgos más
  * relevantes. Un sistema que no puede planificar porque se quedó sin cuota no
  * es autónomo.
@@ -35,6 +36,21 @@ import { adaptar, type Cambio, type Conclusion, type HuecoPendiente } from './ad
 
 export interface PlanDeps {
   router?: ModelRouter
+  /**
+   * Deja la pieza terminada a un clic de salir.
+   *
+   * Se inyecta por lo mismo que `entender` en el barrido de Drive: un paso solo
+   * recibe la transacción acotada de su proyecto, y arrancar una ejecución
+   * necesita la conexión entera.
+   *
+   * Lo que arranca es el ciclo de publicación, que **no publica**: prepara el
+   * envío y se para en la puerta de aprobación. El paso irreversible sigue
+   * necesitando que alguien lo pulse, y con el pestillo de publicación cerrado
+   * ni siquiera entonces sale nada. Sin esta dependencia el modo autónomo
+   * investigaba, planificaba, escribía y montaba el vídeo —y ahí se quedaba,
+   * con la bandeja de aprobaciones vacía para siempre.
+   */
+  proponer?: (projectId: ProjectId, scriptId: string) => Promise<string | null>
 }
 
 interface FilaPlan {
@@ -645,7 +661,123 @@ export const planBind: StepHandler = async (ctx) => {
 }
 
 // ---------------------------------------------------------------------------
-// 4 · Adaptar: lo medido cambia lo que queda del mes
+// 4 · Ofrecer: del calendario a la bandeja
+// ---------------------------------------------------------------------------
+
+/**
+ * Deja la pieza del día esperando el visto bueno.
+ *
+ * Es el paso que cerraba —o más bien no cerraba— el modo autónomo. «Gestiona el
+ * contenido de los próximos treinta días» investigaba, trazaba el plan, escribía
+ * el guion, redactaba los textos y montaba el vídeo… y se paraba ahí. Nada
+ * llegaba solo a la bandeja de aprobaciones: había que entrar y pulsar
+ * «Publicar» pieza a pieza, que es exactamente lo que ese modo existe para
+ * evitar. El circuito estaba entero menos el último metro.
+ *
+ * Tres decisiones lo sostienen:
+ *
+ * 1. **Arranca una ejecución APARTE, no añade pasos aquí.** El envío se para en
+ *    la puerta de aprobación, y esa puerta deja el paso —y su ejecución— en
+ *    `awaiting_approval` hasta que alguien conteste. Meterlo dentro de este
+ *    ciclo habría dejado el ciclo del plan aparcado a la espera de una persona:
+ *    el plan ya hizo su trabajo, y una ejecución que no termina es una que no se
+ *    sabe si terminó bien.
+ *
+ * 2. **Solo si hay a dónde y hay qué.** Sin canal conectado o sin vídeo
+ *    montado, la aprobación que aparecería no se podría cumplir: pediría
+ *    permiso para subir un archivo que no existe, o a ninguna parte. Una
+ *    bandeja con aprobaciones imposibles enseña a ignorar la bandeja.
+ *
+ * 3. **Una propuesta por guion.** La marca de idempotencia es el guion, así que
+ *    un reintento del paso, una segunda vuelta del ciclo o un `plan.cycle`
+ *    lanzado a mano no ofrecen la misma pieza dos veces.
+ *
+ * Lo que este paso NO hace es publicar. Ni puede: PUBLISH arranca en nivel 1
+ * —prepara y espera un clic (ADR-0013)— y el pestillo `PUBLISH_LIVE` es una
+ * segunda cerradura por detrás de esa. Esto solo hace que lo que ya estaba
+ * terminado se vea.
+ */
+const PROPUESTO = (campos: {
+  scriptId?: string | null
+  runId?: string | null
+  motivo: string | null
+}) => ({
+  scriptId: campos.scriptId ?? null,
+  runId: campos.runId ?? null,
+  propuesto: Boolean(campos.runId),
+  motivo: campos.motivo,
+})
+
+export function createPlanPropose(deps: PlanDeps): StepHandler {
+  return async (ctx) => {
+    const scriptId = leerDeSalidas(ctx, 'scriptId')
+    if (!scriptId) return PROPUESTO({ motivo: 'no se escribió ningún guion en esta vuelta' })
+    if (!deps.proponer) {
+      return PROPUESTO({ scriptId, motivo: 'este proceso no sabe arrancar ejecuciones' })
+    }
+
+    // Un guion rechazado ya dejó el hueco en `failed` (ver `plan.bind`). Volver
+    // a ofrecerlo sería pedir permiso para publicar justo lo que no pasó la
+    // revisión.
+    const guion = await ctx.db.run((sql) =>
+      sql.maybeOne<{ status: string }>(`select status from scripts where id = $1`, [scriptId]),
+    )
+    if (!guion) return PROPUESTO({ scriptId, motivo: 'el guion no existe en este proyecto' })
+    if (guion.status === 'rejected') {
+      return PROPUESTO({ scriptId, motivo: 'el guion no pasó los guardarraíles' })
+    }
+
+    const canales = await ctx.db.run((sql) =>
+      sql.one<{ n: string }>(`select count(*)::text as n from channels where status = 'connected'`),
+    )
+    if (Number(canales.n) === 0) {
+      // Sin aviso: es el estado normal de un proyecto recién creado y el sitio
+      // donde eso se arregla —«Conexiones»— ya lo dice. Un evento por vuelta
+      // sería ruido diario contando algo que nadie ha roto.
+      return PROPUESTO({ scriptId, motivo: 'el proyecto no tiene ningún canal conectado' })
+    }
+
+    // La misma condición que mira `publish.plan` al elegir archivo (`done` y con
+    // ruta), preguntada antes de crear nada. Un envío sin vídeo se planifica
+    // igual y falla al enviarse horas después; aquí todavía se puede montar.
+    const montados = await ctx.db.run((sql) =>
+      sql.one<{ n: string }>(
+        `select count(*)::text as n
+           from video_renders r
+           join video_edls e on e.id = r.edl_id
+          where e.script_id = $1 and r.status = 'done' and r.output_path is not null`,
+        [scriptId],
+      ),
+    )
+    if (Number(montados.n) === 0) {
+      await ctx.emit({
+        kind: 'plan.sin_montaje',
+        severity: 'warn',
+        subjectType: 'script',
+        subjectId: scriptId,
+        summary: 'La pieza está escrita pero no se ofrece: todavía no tiene vídeo montado',
+        data: { scriptId },
+      })
+      return PROPUESTO({ scriptId, motivo: 'el guion todavía no tiene ningún vídeo montado' })
+    }
+
+    const runId = await deps.proponer(ctx.scope.projectId, scriptId)
+    if (!runId) return PROPUESTO({ scriptId, motivo: 'esta pieza ya se había propuesto' })
+
+    await ctx.emit({
+      kind: 'plan.propuesta',
+      severity: 'info',
+      subjectType: 'script',
+      subjectId: scriptId,
+      summary: 'La pieza del día está lista y espera tu visto bueno para salir',
+      data: { scriptId, runId },
+    })
+    return PROPUESTO({ scriptId, runId, motivo: null })
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5 · Adaptar: lo medido cambia lo que queda del mes
 // ---------------------------------------------------------------------------
 
 const ADAPTADO = (campos: {

@@ -80,6 +80,14 @@ export async function trabajarProyectoAction(formData: FormData): Promise<void> 
  * Lo que enciende depende de lo que el proyecto tenga: sin fuentes no programa
  * investigación, porque un ciclo que no puede encontrar nada solo genera ruido
  * en el registro.
+ *
+ * El publicador no aparece aquí y no es un olvido. No se le pone horario: correr
+ * cada seis horas «por si hay algo» crearía una aprobación vacía cada vuelta,
+ * porque la puerta se abre ANTES de mirar si hay algo que enviar. Quien lo lanza
+ * es el ciclo del plan, una vez por pieza terminada y solo si hay canal y vídeo
+ * (`plan.propose`). El resultado es el que se pedía: lo que el sistema termina
+ * aparece en la bandeja sin que nadie entre a buscarlo, y sigue sin salir nada
+ * hasta que alguien lo aprueba.
  */
 export async function encargateAction(formData: FormData): Promise<void> {
   const projectId = idDe(formData)

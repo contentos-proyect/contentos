@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 998 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 1003 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -92,7 +92,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**998 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**1003 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -288,6 +288,28 @@ vacío, que sirve de testigo del aislamiento.
     del servidor y a la pantalla solo fuera de producción. En local se diagnostica
     igual de rápido; desplegado, un desconocido ve «no se puede comprobar quién
     eres» y nada más.
+
+16. **Y el modo autónomo ya llega solo a la bandeja.** Era el último metro, y
+    faltaba entero: con el Estratega encendido el sistema investigaba,
+    planificaba el mes, adelantaba el hueco del día, escribía su guion y montaba
+    el vídeo —y ahí se paraba—. `encargateAction` programa mantenimiento,
+    investigación, plan y aprendizaje, pero **nunca** el ciclo de publicación,
+    así que la bandeja de aprobaciones se quedaba vacía para siempre y «gestiona
+    el contenido durante los próximos 30 días» terminaba en un MP4 que nadie iba
+    a ver. No valía con ponerle horario al publicador: la puerta de aprobación se
+    abre **antes** de que corra el paso (`packages/engine/src/runner.ts:339`), así
+    que correr «cada seis horas por si hay algo» habría creado una aprobación
+    vacía cada vuelta —y una bandeja con ruido se aprende a ignorar—. Ahora el
+    ciclo del plan termina en `plan.propose` (v3), que arranca un `publish.cycle`
+    **aparte** —no pasos añadidos al propio ciclo: el envío se para a esperar a
+    una persona, y eso dejaría el plan entero aparcado— y solo cuando hay a dónde
+    y hay qué: canal conectado, vídeo montado y guion que pasó los guardarraíles.
+    Una propuesta por guion, con marca de idempotencia, así que ofrecer dos veces
+    la misma pieza no crea una segunda aprobación. Lo que **no** hace es publicar:
+    la puerta sigue estando donde estaba, en `publish.send`, y con `PUBLISH_LIVE`
+    apagado ni siquiera un sí saca nada. Cinco pruebas nuevas, una de ellas
+    recorre el camino entero: del plan vacío a `publish.send` esperando visto
+    bueno, con el MP4 ya apuntado en el envío.
 
 ## Lo siguiente, en orden
 

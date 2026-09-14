@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**998 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**1003 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -25,6 +25,9 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 - Los hallazgos se convierten en vídeo 9:16 y 1:1 desde un solo timeline.
 - Un guion escrito se monta solo en vídeo, y el envío que se planifica apunta a
   ese archivo, en el formato que pide cada plataforma.
+- Y con el Estratega encendido nadie tiene que lanzar nada: el ciclo del plan
+  adelanta el hueco del día, lo escribe, lo monta y **deja la pieza en la bandeja
+  esperando el visto bueno**. Publicar sigue pidiéndolo.
 - Un archivo que aparece en una carpeta de Drive se registra solo, con el hash de
   sus bytes, y arranca su comprensión sin que nadie toque nada.
 - Aislamiento entre proyectos en datos, investigación y vídeo.
@@ -213,6 +216,12 @@ Orden deliberado: de menos a más fricción.
 - [x] Con la cuenta conectada y el pestillo apagado, el sistema dice que **falta
       el pestillo**, no que falte la cuenta —y lo dice en Conexiones antes de
       intentarlo, no solo cuando el envío ya ha fallado
+- [x] La pieza del día llega **sola** a la bandeja: el ciclo del plan termina
+      arrancando un `publish.cycle` aparte (`plan.propose`, `plan.cycle` v3) y
+      solo cuando hay a dónde y hay qué —canal conectado, vídeo montado, guion
+      que pasó los guardarraíles—, una propuesta por guion. No se le pone horario
+      al publicador a propósito: la puerta de aprobación se abre **antes** de que
+      corra el paso, así que un reloj crearía una aprobación vacía cada vuelta
 
 ---
 

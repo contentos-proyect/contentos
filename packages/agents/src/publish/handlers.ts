@@ -74,7 +74,12 @@ function buscarPublisher(
  * cosas diferentes.
  */
 export const publishPlan: StepHandler = async (ctx) => {
-  const scriptId = leerId(ctx.params['scriptId'], ctx.outputs, 'scriptId')
+  // También por la entrada de la ejecución, y no solo por parámetro o por las
+  // salidas del paso anterior: cuando el ciclo del plan ofrece la pieza del día
+  // arranca un `publish.cycle` APARTE, y ahí no hay paso anterior del que leer
+  // nada. Sin esto cogería «el último guion en borrador», que casi siempre es el
+  // mismo y algún día no lo será.
+  const scriptId = leerId(ctx.params['scriptId'] ?? ctx.input['scriptId'], ctx.outputs, 'scriptId')
   const guion = await ctx.db.run((sql) =>
     scriptId
       ? sql.maybeOne<{ id: string; hook: string; status: string }>(

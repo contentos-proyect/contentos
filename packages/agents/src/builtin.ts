@@ -37,7 +37,14 @@ import {
   type PublishDeps,
 } from './publish/handlers'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
-import { createPlanDraft, planAdapt, planAdvance, planBind, type PlanDeps } from './plan/handlers'
+import {
+  createPlanDraft,
+  createPlanPropose,
+  planAdapt,
+  planAdvance,
+  planBind,
+  type PlanDeps,
+} from './plan/handlers'
 
 /**
  * Handlers integrados.
@@ -292,6 +299,14 @@ export function createRegistry({
       .register('plan.bind', {
         handler: planBind,
         description: 'Devuelve al hueco lo que salió de él: guion y publicación',
+      })
+      .register('plan.propose', {
+        handler: createPlanPropose(plan),
+        // Sin capacidad, y no es un descuido: este paso no envía nada. Arranca
+        // el ciclo que pedirá permiso, y la puerta sigue estando donde estaba
+        // —en `publish.send`—. Declarar PUBLISH aquí habría puesto DOS
+        // aprobaciones por pieza para una sola cosa irreversible.
+        description: 'Deja la pieza terminada esperando el visto bueno, si hay canal y vídeo',
       })
       .register('plan.adapt', {
         handler: planAdapt,
@@ -707,8 +722,14 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   // v2: la pieza del día llega hasta el vídeo. Hasta aquí «sacar la pieza»
   // terminaba en un texto, y lo que el plan promete —treinta días gestionados—
   // exige algo que se pueda subir.
-  version: 2,
-  description: 'Mantiene el plan del mes y saca la pieza del hueco que toca, montada en vídeo',
+  //
+  // v3: y llega hasta la bandeja. Hasta aquí el ciclo terminaba con un MP4 en
+  // el disco que nadie iba a mirar: para que saliera había que entrar a mano y
+  // pulsar «Publicar» por cada pieza, o sea justo lo contrario de «encárgate».
+  // Sigue sin publicar nada solo —`propose` arranca el ciclo que PIDE permiso—,
+  // pero ahora lo terminado se ve sin que haya que ir a buscarlo.
+  version: 3,
+  description: 'Mantiene el plan del mes, saca la pieza del hueco que toca y la deja a un clic',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
@@ -773,6 +794,18 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       priority: 6,
       timeoutS: 900,
       retries: 1,
+    },
+    // El último metro. Necesita `render` —no vale ofrecer lo que no se puede
+    // subir— y `bind` para que el hueco ya esté atado a su guion cuando la
+    // pieza entre en la bandeja. Si el render falla, este paso se salta solo:
+    // el motor marca inalcanzable lo que cuelga de un paso fallido, así que no
+    // hace falta comprobar aquí que el vídeo salió.
+    {
+      key: 'propose',
+      uses: 'plan.propose',
+      needs: ['bind', 'render'],
+      priority: 7,
+      timeoutS: 60,
     },
   ],
 })

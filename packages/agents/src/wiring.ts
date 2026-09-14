@@ -11,7 +11,7 @@ import {
 } from '@contentos/video'
 import { buildMediaStack, type MediaStack } from '@contentos/media'
 import { buildPublishStack, type PublishStack } from '@contentos/publish'
-import { BUILTIN_WORKFLOWS, MEDIA_UNDERSTAND_WORKFLOW } from './builtin'
+import { BUILTIN_WORKFLOWS, MEDIA_UNDERSTAND_WORKFLOW, PUBLISH_WORKFLOW } from './builtin'
 import { createRegistry } from './builtin'
 import { fabricaEnVivo } from './publish/vivo'
 import { DbUsageStore } from './usage-store'
@@ -138,7 +138,27 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
     learning: { publishers: publish.publishers, ...(enVivo ? { enVivo } : {}) },
     // El planificador funciona sin router: si no hay modelo, el plan sale con
     // los temas repartidos desde los hallazgos más relevantes.
-    plan: { router },
+    plan: {
+      router,
+      // Y lo que cierra el modo autónomo: de «la pieza del día está montada» a
+      // «espera tu visto bueno», sin que nadie entre a pulsar «Publicar».
+      //
+      // Va inyectado por lo mismo que `entender` ahí arriba: crear una ejecución
+      // necesita la conexión entera y un paso solo tiene la de su proyecto.
+      //
+      // Ejecución APARTE y no pasos añadidos al ciclo del plan: el envío se
+      // para en la puerta de aprobación, y eso dejaría el ciclo entero aparcado
+      // esperando a una persona. La marca es el guion, así que la misma pieza no
+      // se ofrece dos veces por mucho que el ciclo se repita.
+      proponer: (projectId, scriptId) =>
+        createRun(db, {
+          projectId,
+          spec: PUBLISH_WORKFLOW,
+          trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+          input: { scriptId },
+          idempotencyKey: `publish.cycle:${scriptId}`,
+        }),
+    },
   })
 
   const deps: EngineDeps = {

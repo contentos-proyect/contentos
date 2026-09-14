@@ -90,8 +90,11 @@ export const AGENTES: Agente[] = [
   {
     clave: 'publicador',
     nombre: 'Publicador',
-    hace: 'Prepara el envío, verifica la cuenta y publica. Nunca dos veces.',
+    hace: 'Prepara el envío, verifica la cuenta y publica. Nunca dos veces. Con el Estratega encendido lo lanza él solo en cuanto la pieza del día está montada: se para en tu visto bueno, no antes.',
     icono: 'enviar',
+    // Sigue siendo «a demanda» y no «programable»: no tiene horario ni debería
+    // tenerlo. Lo que cambió es quién lo pide —el ciclo del plan, una vez por
+    // pieza terminada—, no que corra cada X por si acaso.
     cadencia: 'a-demanda',
     workflowKey: PUBLISH_WORKFLOW.key,
   },
@@ -117,7 +120,7 @@ export const AGENTES: Agente[] = [
   {
     clave: 'estrategia',
     nombre: 'Estrategia',
-    hace: 'Traza el plan de los próximos treinta días con su objetivo, adelanta el hueco que toca y escribe su pieza. Cada hueco lleva escrito por qué está ahí.',
+    hace: 'Traza el plan de los próximos treinta días con su objetivo, adelanta el hueco que toca, escribe su pieza, la monta y la deja esperando tu visto bueno. Cada hueco lleva escrito por qué está ahí.',
     icono: 'calendario',
     cadencia: 'programable',
     workflowKey: PLAN_WORKFLOW.key,

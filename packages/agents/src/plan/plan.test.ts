@@ -11,8 +11,9 @@ import {
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { ModelRouter } from '@contentos/adapters'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
+import { DryRunPublisher } from '@contentos/publish'
 import type { VideoRenderer } from '@contentos/video'
-import { PLAN_WORKFLOW, createRegistry } from '../builtin'
+import { PLAN_WORKFLOW, PUBLISH_WORKFLOW, createRegistry } from '../builtin'
 
 /**
  * El plan de contenido, contra una base de datos de verdad.
@@ -125,7 +126,20 @@ function deps(r: RouterFalso = router): EngineDeps {
     db: h.db,
     registry: createRegistry({
       content: { router: falso },
-      plan: { router: falso },
+      plan: {
+        router: falso,
+        // El mismo cableado que en `wiring.ts`, porque es justo lo que hay que
+        // probar: que la pieza terminada arranca un ciclo de publicación APARTE
+        // y que ese ciclo se para en la puerta de aprobación.
+        proponer: (projectId, scriptId) =>
+          createRun(h.db, {
+            projectId,
+            spec: PUBLISH_WORKFLOW,
+            trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+            input: { scriptId },
+            idempotencyKey: `publish.cycle:${scriptId}`,
+          }),
+      },
       // La pieza del día llega hasta el vídeo (v2): montar el timeline y
       // renderizarlo. Ninguno de los dos gasta modelo.
       video: {
@@ -134,6 +148,10 @@ function deps(r: RouterFalso = router): EngineDeps {
         publicDir: salidaVideo,
         workDir: salidaVideo,
       },
+      // Y desde la v3 llega a la bandeja, así que el ciclo que se encola tiene
+      // que encontrar sus handlers registrados. El de ensayo no manda nada:
+      // aquí lo que se mira es dónde se para, no qué sale.
+      publish: { publishers: [new DryRunPublisher()] },
     }),
     worker: 'test',
   }
@@ -211,6 +229,16 @@ async function sembrar(p: ProjectId, title: string, summary?: string): Promise<s
   return fila.id
 }
 
+/** Una cuenta conectada. De ensayo: lo que se mira no es qué sale, sino si sale. */
+const conectarCanal = (p: ProjectId): Promise<unknown> =>
+  h.db.withProject(p, (sql) =>
+    sql.query(
+      `insert into channels (project_id, platform, external_account_id, handle)
+       values ($1,'dry-run','cuenta-plan','@plan')`,
+      [p],
+    ),
+  )
+
 interface FilaSlot {
   slot_on: string
   platform: string
@@ -267,6 +295,9 @@ beforeEach(async () => {
   router = new RouterFalso()
   for (const t of [
     'jobs',
+    'approvals',
+    'publications',
+    'channels',
     'runs',
     'video_renders',
     'video_edls',
@@ -691,6 +722,193 @@ describe('plan.adapt', () => {
     )
     expect(aprendido.applied).toBe(false)
   }, 90_000)
+})
+
+// ---------------------------------------------------------------------------
+// El último metro: de la pieza montada a la bandeja
+// ---------------------------------------------------------------------------
+
+/** El guion con su gancho y el texto de publicación, para no repetirlo cinco veces. */
+function guionar(k: string): void {
+  router
+    .responder({
+      rationale: 'Una pieza para empezar.',
+      slots: [
+        {
+          i: 0,
+          theme: 'Cuánta leche da una vaca de verdad',
+          porque: 'La cifra sorprende',
+          topics: ['vacas'],
+          evidence: [k],
+        },
+      ],
+    })
+    .responder({
+      hook: 'Adivina cuánta leche da una vaca',
+      sections: [{ heading: 'El dato', text: 'Una vaca produce 1400 litros al año.' }],
+      cta: 'Sígueme para más',
+      citations: [{ text: 'Una vaca produce 1400 litros de leche al año', knowledgeItemId: k }],
+    })
+    .siempre({ title: 'Cuánta leche da una vaca', description: 'El dato', hashtags: ['vacas'] })
+}
+
+const aprobaciones = (p: ProjectId): Promise<{ action: string; status: string }[]> =>
+  h.db.withProject(p, (sql) =>
+    sql.query<{ action: string; status: string }>(`select action, status from approvals`),
+  )
+
+describe('plan.propose', () => {
+  /**
+   * LA prueba de la v3, y la que faltaba para que «encárgate» signifique algo.
+   *
+   * Hasta aquí el modo autónomo investigaba, planificaba, escribía y montaba el
+   * vídeo —y se paraba ahí. La bandeja de aprobaciones se quedaba vacía para
+   * siempre: para que algo saliera había que entrar y pulsar «Publicar» pieza a
+   * pieza, que es justo lo contrario de lo que ese botón promete.
+   *
+   * Lo que se comprueba es DÓNDE se para, no qué sale: la pieza llega sola hasta
+   * la puerta de aprobación y ahí se queda. Nadie ha aprobado nada, así que no
+   * se ha enviado nada.
+   */
+  it('la pieza del día llega sola a la bandeja, y ahí se para', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const propuesta = await salida<{ scriptId: string; runId: string; propuesto: boolean }>(
+      VACAS,
+      'plan.propose',
+    )
+    expect(propuesta.propuesto).toBe(true)
+    expect(propuesta.runId).not.toBeNull()
+
+    // Ejecución APARTE, no pasos añadidos al ciclo del plan: el del plan terminó
+    // su trabajo y no se queda aparcado esperando a una persona.
+    const ciclos = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ workflow_key: string; status: string }>(
+        `select workflow_key, status from runs order by created_at`,
+      ),
+    )
+    expect(ciclos.map((c) => c.workflow_key)).toEqual(['plan.cycle', 'publish.cycle'])
+    expect(ciclos[0]?.status).toBe('succeeded')
+    expect(ciclos[1]?.status).toBe('awaiting_approval')
+
+    // Y la puerta sigue donde estaba: una aprobación, la del envío.
+    expect(await aprobaciones(VACAS)).toEqual([{ action: 'publish.send', status: 'pending' }])
+
+    // El envío está escrito, con su vídeo y contra el guion de HOY —no «el
+    // último borrador que hubiera»—, y sin salir a ninguna parte.
+    const envio = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string; script_id: string; media_path: string | null }>(
+        `select state, script_id, media_path from publications`,
+      ),
+    )
+    expect(envio.state).toBe('planned')
+    expect(envio.script_id).toBe(propuesta.scriptId)
+    expect(envio.media_path).not.toBeNull()
+
+    const aviso = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ summary: string }>(`select summary from events where kind = 'plan.propuesta'`),
+    )
+    expect(aviso?.summary).toMatch(/visto bueno/)
+  }, 120_000)
+
+  /**
+   * La misma pieza no se ofrece dos veces.
+   *
+   * El ciclo del plan lo dispara un reloj dos veces al día, se puede relanzar a
+   * mano encima y el paso tiene reintentos. Sin la marca por guion, cada vuelta
+   * dejaría otra aprobación para lo mismo, y una bandeja con la misma pieza
+   * repetida enseña a aprobar sin mirar.
+   */
+  it('ofrecer otra vez la misma pieza no crea una segunda aprobación', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+    const primera = await salida<{ scriptId: string; propuesto: boolean }>(VACAS, 'plan.propose')
+    expect(primera.propuesto).toBe(true)
+
+    await ejecutar(VACAS, SOLO('plan.propose', { scriptId: primera.scriptId }))
+    const segunda = await salida<{ propuesto: boolean; motivo: string }>(VACAS, 'plan.propose')
+    expect(segunda.propuesto).toBe(false)
+    expect(segunda.motivo).toMatch(/ya se había propuesto/)
+
+    const ciclos = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ workflow_key: string }>(`select workflow_key from runs`),
+    )
+    expect(ciclos.filter((c) => c.workflow_key === 'publish.cycle')).toHaveLength(1)
+    expect(await aprobaciones(VACAS)).toHaveLength(1)
+  }, 120_000)
+
+  /**
+   * Y una segunda vuelta del ciclo no vuelve a ofrecer: no porque se frene, sino
+   * porque no hay nada nuevo que ofrecer. El hueco de hoy ya está escrito, así
+   * que `advance` no saca otro y la vuelta sale gratis —que es justo lo que se
+   * espera de un ciclo que corre dos veces al día durante treinta.
+   */
+  it('la segunda vuelta del día no tiene nada que ofrecer', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const segunda = await salida<{ propuesto: boolean; motivo: string }>(VACAS, 'plan.propose')
+    expect(segunda.propuesto).toBe(false)
+    expect(segunda.motivo).toMatch(/ningún guion/)
+    expect(await aprobaciones(VACAS)).toHaveLength(1)
+  }, 120_000)
+
+  /**
+   * Sin cuenta conectada no se ofrece nada, y el ciclo del plan termina bien
+   * igualmente: escribir y montar la pieza sigue siendo trabajo hecho.
+   *
+   * Una aprobación que no se puede cumplir —«¿subo esto?» «¿a dónde?»— es peor
+   * que ninguna: enseña a ignorar la bandeja.
+   */
+  it('sin canal conectado no se ofrece nada y el ciclo termina igual', async () => {
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const propuesta = await salida<{ propuesto: boolean; motivo: string }>(VACAS, 'plan.propose')
+    expect(propuesta.propuesto).toBe(false)
+    expect(propuesta.motivo).toMatch(/ningún canal conectado/)
+
+    const ciclos = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ workflow_key: string; status: string }>(`select workflow_key, status from runs`),
+    )
+    expect(ciclos).toEqual([{ workflow_key: 'plan.cycle', status: 'succeeded' }])
+    expect(await aprobaciones(VACAS)).toEqual([])
+  }, 120_000)
+
+  /**
+   * Un guion rechazado por los guardarraíles no se ofrece.
+   *
+   * `plan.bind` ya dejó el hueco en `failed`; pedir permiso para publicar
+   * justamente eso sería ofrecer a mano lo que el sistema acaba de descartar.
+   */
+  it('un guion rechazado no llega a la bandeja', async () => {
+    await conectarCanal(VACAS)
+    const k = await sembrar(VACAS, 'La producción lechera varía mucho')
+    router
+      .responder({ slots: [] })
+      .responder({
+        hook: 'Una vaca da 9.000 litros al año',
+        sections: [{ text: 'Y eso son 24 litros diarios.' }],
+        citations: [{ text: 'La producción lechera varía mucho', knowledgeItemId: k }],
+      })
+      .siempre({ title: 'no debería llegar', description: '', hashtags: [] })
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    expect(await aprobaciones(VACAS)).toEqual([])
+    expect(
+      await h.db.withProject(VACAS, (sql) => sql.query(`select 1 from publications`)),
+    ).toEqual([])
+  }, 120_000)
 })
 
 // ---------------------------------------------------------------------------
