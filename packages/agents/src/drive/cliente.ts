@@ -18,7 +18,9 @@ import { ContentOsError } from '@contentos/core'
  *
  *   · listar   → GET /drive/v3/files con `q`, `fields`, `pageToken`, `pageSize`
  *   · bajar    → GET /drive/v3/files/{id}?alt=media
- *   · renovar  → POST https://oauth2.googleapis.com/token, grant_type=refresh_token
+ *
+ * (la renovación del token está en `google/acceso.ts`: es de la cuenta, no de
+ * Drive, y la comparte con YouTube)
  *
  * Las URL se construyen aquí enteras y nunca salen de datos del usuario, así
  * que no hace falta la guarda anti-SSRF del `FetchAdapter`; lo que sí hace
@@ -27,7 +29,6 @@ import { ContentOsError } from '@contentos/core'
  */
 
 const API = 'https://www.googleapis.com/drive/v3'
-const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 
 /** La carpeta es un archivo más en Drive; solo se distingue por el tipo. */
 export const TIPO_CARPETA = 'application/vnd.google-apps.folder'
@@ -100,50 +101,11 @@ function comoError(status: number, cuerpo: string, retryAfter: string | null): C
   })
 }
 
-export interface TokenRenovado {
-  accessToken: string
-  expiresInS: number | null
-}
-
 /**
- * Cambia el permiso de larga duración por un acceso nuevo.
- *
- * Es lo que permite que el sistema trabaje de noche: el acceso de Google dura
- * una hora, así que sin esto cualquier ciclo automático moriría en cuanto
- * pasara la primera.
+ * La renovación del token es de Google, no de Drive: la comparten YouTube y
+ * este cliente. Se re-exporta para no romper a quien la importaba de aquí.
  */
-export async function renovarAcceso(
-  refreshToken: string,
-  clientId: string,
-  clientSecret: string,
-  signal?: AbortSignal,
-): Promise<TokenRenovado> {
-  const res = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-    ...(signal ? { signal } : {}),
-  })
-  const cuerpo = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok || typeof cuerpo['access_token'] !== 'string') {
-    const descripcion =
-      typeof cuerpo['error_description'] === 'string' ? cuerpo['error_description'] : ''
-    throw new ContentOsError(
-      `No se pudo renovar el acceso a Google (${res.status}). ${descripcion} ` +
-        'Desconecta y vuelve a conectar la cuenta.',
-      { class: 'needs_auth', provider: 'google-drive', status: res.status },
-    )
-  }
-  return {
-    accessToken: cuerpo['access_token'],
-    expiresInS: typeof cuerpo['expires_in'] === 'number' ? cuerpo['expires_in'] : null,
-  }
-}
+export { renovarAcceso, type TokenRenovado } from '../google/acceso'
 
 export interface OpcionesListar {
   /** Solo lo modificado después de esto. Sin ello, barrido completo. */

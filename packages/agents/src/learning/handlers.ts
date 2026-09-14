@@ -1,5 +1,6 @@
 import type { StepHandler } from '@contentos/engine'
 import type { Metricas, Publisher } from '@contentos/publish'
+import { resolverPublisher, type FabricaEnVivo } from '../publish/vivo'
 import { analizar, porQueNoAun, type Hallazgo, type Muestra } from './analisis'
 
 /**
@@ -16,6 +17,8 @@ import { analizar, porQueNoAun, type Hallazgo, type Muestra } from './analisis'
 
 export interface LearningDeps {
   publishers: Publisher[]
+  /** Igual que en publicación: lo que necesita la credencial del proyecto. */
+  enVivo?: FabricaEnVivo
 }
 
 // ---------------------------------------------------------------------------
@@ -56,7 +59,7 @@ export function createAnalyticsCollect(deps: LearningDeps): StepHandler {
 
     for (const pub of publicadas) {
       if (ctx.signal.aborted) break
-      const publisher = deps.publishers.find((p) => p.platform === pub.platform)
+      const publisher = await resolverPublisher(deps.publishers, deps.enVivo, ctx, pub.platform)
       if (!publisher?.metrics) {
         sinSoporte++
         continue

@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 931 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 961 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -84,14 +84,14 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 3 · Ingesta multimedia | completa · se sube desde el navegador hasta 8 MB            |
 | 4 · Motor de vídeo     | completa: Remotion + FFmpeg                                 |
 | 5 · Contenido          | completa: ideas, guiones y textos, con guardarraíles        |
-| 6 · Publicación        | motor completo · faltan las cuentas reales                  |
+| 6 · Publicación        | motor + **adaptador de YouTube** · falta qué vídeo subir    |
 | 7 · Aprendizaje        | completa: métricas y análisis · faltan datos que analizar   |
 | 8 · Plan de 30 días    | completa: plan versionado, adaptación y calendario          |
 | 9 · Imagen             | genera y adapta a los cuatro lienzos · **clave Cloudflare** |
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**931 pruebas en verde** en 50 ficheros (`npm test`). Lint, formato, tipos y
+**961 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -199,20 +199,44 @@ vacío, que sirve de testigo del aislamiento.
    GINO enseña el menú como hasta hoy. Once pruebas, y las que importan son las
    de cuando se equivoca.
 
+10. **YouTube ya tiene adaptador real, y con prueba.** Era el que tenía que
+    contestar la pregunta que [ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)
+    deja abierta a cada plataforma: ¿puedes saber, sin adivinar, si tu envío
+    llegó? YouTube no tiene claves de idempotencia —el mismo vídeo mandado dos
+    veces se publica dos veces—, pero su subida reanudable deja una **sesión que
+    se puede consultar**. Así que la sesión se apunta en la fila del envío
+    (migración `0019`) **antes de mandar un solo byte**, y con eso las tres
+    respuestas del puerto se demuestran en vez de suponerse: sin sesión apuntada
+    no hubo bytes, un `308` es el propio YouTube diciendo que no lo tiene entero,
+    y una sesión caducada es «no se puede saber» y va a la mesa de alguien
+    ([ADR-0027](docs/ADR/0027-youtube-sesion-como-prueba.md)). El publicador se
+    arma **dentro del paso**, porque la credencial es del proyecto y vive cifrada;
+    si armarlo falla, cae en el declarado y el envío no sale. Sigue detrás de
+    `PUBLISH_LIVE`. De paso salió que `docs/INTEGRATIONS.md` mentía: una subida no
+    cuesta 1600 unidades de 10 000 —seis vídeos al día— sino **1 unidad de una
+    bolsa propia de 100 subidas diarias**, así que el reparto de cuota entre
+    proyectos que iba a construirse no hace falta. Y la renovación del token de
+    Google, que estaba dentro del cliente de Drive, se movió a `google/acceso.ts`:
+    dos copias del mismo refresco habrían sido arreglar una y dejar la otra
+    caducando.
+
 ## Lo siguiente, en orden
 
 1. **Las claves de la lista de abajo.** Es lo único que separa al sistema de
    trabajar solo de verdad. Con Cloudflare y Google AI ya hay imagen, visión y
    transcripción; con OpenRouter o Groq, texto.
-2. **El reloj de Vercel está creado pero NO activo**
+2. **Qué vídeo se sube.** Es lo único que ya bloquea a YouTube, y es un hueco
+   real: `publications.media_path` no lo rellena nadie y no hay enlace entre un
+   guion y el vídeo renderizado a partir de él. El adaptador prefiere fallar
+   —«este envío no tiene ningún vídeo asociado»— antes que coger el render más
+   reciente y arriesgarse a publicar el vídeo equivocado. Hay que decidir dónde
+   vive ese enlace (`video_edls.script_id`, o el envío apuntando al render) y
+   rellenarlo al planificar.
+3. **El reloj de Vercel está creado pero NO activo**
    ([ADR-0023](docs/ADR/0023-presupuesto-vercel.md)). Mientras no se active, el
    motor avanza cuando alguien abre la web o corre `npm run worker`. Activarlo es
    lo que convierte «gestiona los próximos treinta días» en algo que pasa sin
    que nadie mire.
-3. **Adaptador real de YouTube.** El motor de publicación está probado; falta la
-   implementación contra su API, y sobre todo decidir honestamente si puede
-   implementar `findByIdempotency`
-   ([ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md)).
 4. **Convertir en reglas las frases que se repitan.** Los turnos de GINO quedan
    guardados como eventos. Lo que el traductor resuelva una y otra vez merece
    entrar en la tabla de `intencion.ts`, donde sale gratis y para siempre; el
@@ -252,8 +276,9 @@ Y cuando toque desplegar de verdad:
   ejercita pero la carrera de verdad no se reproduce. Anotado en
   [ADR-0016](docs/ADR/0016-pglite.md).
 - **Antes de tocar cualquier integración externa:** rellenar el registro de
-  verificación de [INTEGRATIONS.md](docs/INTEGRATIONS.md) §9. Sigue vacío a
-  propósito.
+  verificación de [INTEGRATIONS.md](docs/INTEGRATIONS.md) §9. Drive y YouTube ya
+  tienen su fila; el resto sigue vacío a propósito. YouTube es la prueba de que
+  el registro vale: la cuota que dábamos por buena estaba mal por dieciséis.
 - **Cuando haya vídeo real:** el corredor pesado nunca ha corrido en GitHub
   Actions de verdad, solo sus piezas por separado. La primera ejecución con
   `DATABASE_URL` apuntando a Supabase es la que lo demuestra.
@@ -261,7 +286,12 @@ Y cuando toque desplegar de verdad:
   implementar `findByIdempotency`. La tentación será devolver `null` para que el
   sistema reintente solo; devolver `null` sin poder demostrarlo es exactamente
   el bug que [ADR-0021](docs/ADR/0021-publicar-sin-duplicar.md) existe para
-  impedir.
+  impedir. YouTube ya lo contestó y el razonamiento está escrito
+  ([ADR-0027](docs/ADR/0027-youtube-sesion-como-prueba.md)); sirve de plantilla,
+  no de excusa para copiarlo sin comprobar.
+- **La primera subida real de YouTube.** Todo está probado contra dobles
+  construidos desde la documentación, no contra la API. Esa primera vez va con
+  `PUBLISH_LIVE` apagado hasta ver el circuito entero.
 - **Verificar la API de vídeo de OpenRouter** antes de escribir su adaptador. Lo
   que se lee por ahí no coincide con su documentación oficial, y esa es la regla:
   nada de integrar por lo que dice internet.

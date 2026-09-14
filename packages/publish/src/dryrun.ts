@@ -125,7 +125,11 @@ export interface PublishStack {
 }
 
 const PENDIENTES: Record<string, string> = {
-  youtube: 'faltan credenciales OAuth de Google y la reserva de cuota',
+  // YouTube ya tiene adaptador real (`youtube.ts`), pero no se puede construir
+  // aquí: necesita la credencial DEL PROYECTO, y esto solo ve el entorno. Lo
+  // arma el cableado por proyecto; esta fila es lo que responde mientras no
+  // haya cuenta conectada, y por eso dice qué falta en vez de «no existe».
+  youtube: 'falta conectar la cuenta de Google en «Conexiones», aceptando el acceso a YouTube',
   instagram: 'falta la app de Meta y la revisión de permisos',
   facebook: 'falta la app de Meta y la revisión de permisos',
   tiktok: 'falta pasar la auditoría de TikTok; hasta entonces solo borrador',

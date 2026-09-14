@@ -5,6 +5,7 @@ import {
   verificarCuenta,
   type Publisher,
 } from '@contentos/publish'
+import { resolverPublisher, type FabricaEnVivo } from './vivo'
 
 /**
  * Publicar: el único paso irreversible del sistema.
@@ -28,6 +29,11 @@ import {
 
 export interface PublishDeps {
   publishers: Publisher[]
+  /**
+   * Los destinos que hay que armar dentro del paso porque necesitan la
+   * credencial del proyecto. Sin ella, manda la lista de arriba (`vivo.ts`).
+   */
+  enVivo?: FabricaEnVivo
 }
 
 interface FilaPublicacion {
@@ -45,8 +51,12 @@ interface FilaPublicacion {
   scheduled_for: Date | null
 }
 
-function buscarPublisher(deps: PublishDeps, platform: string): Publisher | null {
-  return deps.publishers.find((p) => p.platform === platform) ?? null
+function buscarPublisher(
+  ctx: Parameters<StepHandler>[0],
+  deps: PublishDeps,
+  platform: string,
+): Promise<Publisher | null> {
+  return resolverPublisher(deps.publishers, deps.enVivo, ctx, platform)
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +212,7 @@ async function enviarUna(
     return await marcarFallo(ctx, pub, `el canal está ${canal.status}`)
   }
 
-  const publisher = buscarPublisher(deps, pub.platform)
+  const publisher = await buscarPublisher(ctx, deps, pub.platform)
   if (!publisher) return await marcarFallo(ctx, pub, `sin adaptador para ${pub.platform}`)
 
   const disponible = await publisher.isAvailable()
@@ -353,7 +363,7 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
     let aRevisar = 0
 
     for (const fila of colgadas) {
-      const publisher = buscarPublisher(deps, fila.platform)
+      const publisher = await buscarPublisher(ctx, deps, fila.platform)
       if (!publisher) continue
 
       const veredicto = await decidirReintento(publisher, fila.idempotency_key)

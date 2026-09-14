@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**931 pruebas en verde, en 50 ficheros.** Lo verificado de punta a punta:
+**961 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -173,12 +173,15 @@ La fase más grande y la más arriesgada.
 
 > **Estado:** el motor está completo y probado sin credenciales
 > ([ADR-0021](ADR/0021-publicar-sin-duplicar.md)): aprobación, verificación de
-> cuenta en cada envío, idempotencia y reconciliación en dos fases. Lo que
-> falta de cada plataforma es su OAuth y su auditoría, no código de motor.
+> cuenta en cada envío, idempotencia y reconciliación en dos fases. **YouTube ya
+> tiene adaptador real** ([ADR-0027](ADR/0027-youtube-sesion-como-prueba.md)),
+> probado contra dobles construidos desde la documentación oficial y detrás del
+> pestillo `PUBLISH_LIVE`. Del resto de plataformas falta su OAuth y su
+> auditoría, no código de motor.
 
 Orden deliberado: de menos a más fricción.
 
-1. YouTube (con reserva de cuota)
+1. YouTube — **adaptador escrito**; falta subida real y enlazar el vídeo al envío
 2. Facebook + Instagram (misma familia OAuth)
 3. TikTok (borrador/privado hasta pasar auditoría)
 4. X — **solo si el análisis coste/beneficio sale a favor**
@@ -190,9 +193,13 @@ Orden deliberado: de menos a más fricción.
 **Aceptación**
 
 - [ ] Publico en YouTube desde el sistema, con aprobación
-- [ ] Un intento de publicar con la cuenta de otro proyecto **se aborta**
-- [ ] Un reintento tras timeout **no** duplica la publicación
-- [ ] La cuota de YouTube se reserva y se reparte entre proyectos
+- [x] Un intento de publicar con la cuenta de otro proyecto **se aborta**
+- [x] Un reintento tras timeout **no** duplica la publicación
+- [x] ~~La cuota de YouTube se reserva y se reparte entre proyectos~~ —
+      innecesario: son 100 subidas diarias en bolsa propia, no 6
+      ([INTEGRATIONS §3](INTEGRATIONS.md#3-plataformas-sociales))
+- [ ] **Bloqueante:** `publications.media_path` lo rellena alguien — hoy no hay
+      enlace entre un guion y el vídeo renderizado, así que no hay nada que subir
 
 ---
 

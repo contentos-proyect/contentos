@@ -1,0 +1,26 @@
+-- 0019 · La prueba de que una subida existió.
+--
+-- YouTube no tiene claves de idempotencia. Se le puede mandar dos veces el
+-- mismo vídeo y las dos veces lo publica, así que la pregunta «¿llegó lo mío?»
+-- —la que [ADR-0021](../../../docs/ADR/0021-publicar-sin-duplicar.md) obliga a
+-- responder con certeza antes de reenviar nada— no tiene respuesta por sí sola.
+--
+-- Lo que sí tiene es el protocolo de subida reanudable: al empezar, Google
+-- devuelve una URI de sesión, y esa sesión SE PUEDE CONSULTAR. Contesta una de
+-- dos cosas útiles: «he recibido N bytes de M» (o sea, el vídeo todavía no
+-- existe) o «esto ya terminó, aquí lo tienes». Esa URI es la única prueba que
+-- queda cuando el proceso muere a mitad de una subida de diez minutos.
+--
+-- Por eso se guarda, y por eso se guarda AQUÍ y no en memoria: el proceso que
+-- pregunta después casi nunca es el que subía. Es el mismo razonamiento que
+-- puso `publishing` en el estado —lo que se escribe después de la acción
+-- arriesgada no se escribe cuando la acción arriesgada mata al proceso—.
+--
+-- Forma: {"uri": "https://…", "bytes": 12345}. `jsonb` y no dos columnas porque
+-- cada plataforma guardará lo suyo: TikTok, cuando llegue, no tiene URI de
+-- sesión sino identificador de publicación, y eso no es un `alter table` nuevo.
+--
+-- El orden de las escrituras es lo que hace que esto valga: la sesión se apunta
+-- ANTES de mandar un solo byte. Sin fila, no hubo bytes; sin bytes, no hay
+-- vídeo. Es lo que permite decir «no llegó» sin adivinar.
+alter table publications add column if not exists upload_session jsonb;

@@ -242,11 +242,22 @@ describe('destinos disponibles sin configurar nada', () => {
     expect((await ensayo!.isAvailable()).ok).toBe(true)
   })
 
+  /**
+   * El motivo tiene que decir qué HACER, no solo qué falta. YouTube ya tiene
+   * adaptador real, así que lo único pendiente es una acción suya; si el texto
+   * dijera «no implementado» estaría mintiendo desde hoy.
+   */
   it('las plataformas reales se declaran con su motivo, no desaparecen', async () => {
     const yt = buildPublishStack({}).publishers.find((p) => p.platform === 'youtube')!
     const d = await yt.isAvailable()
     expect(d.ok).toBe(false)
-    expect(d.reason).toMatch(/credenciales|cuota/)
+    expect(d.reason).toMatch(/conectar la cuenta/)
+  })
+
+  /** Sin el pestillo no hay destinos reales, tenga o no cuenta conectada. */
+  it('PUBLISH_LIVE es lo que enciende los destinos reales', () => {
+    expect(buildPublishStack({ PUBLISH_LIVE: 'true' }).enVivo).toBe(true)
+    expect(buildPublishStack({ PUBLISH_LIVE: '1' }).enVivo).toBe(false)
   })
 
   /** Lo honesto mientras no exista implementación probada contra la API real. */

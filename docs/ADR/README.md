@@ -32,6 +32,7 @@ Un ADR no se edita cuando cambia de opinión: se marca `Sustituido por` y se esc
 | [0024](0024-objetos-pequenos-en-postgres.md) | Objetos pequeños en Postgres (precede a 0011)   | Aceptada |
 | [0025](0025-material-donde-esta.md)          | El material se mira donde está (`remote_uri`)   | Aceptada |
 | [0026](0026-el-modelo-elige-ficha.md)        | El modelo elige ficha, no acción (GINO)         | Aceptada |
+| [0027](0027-youtube-sesion-como-prueba.md)   | La sesión de subida como prueba (responde 0021) | Aceptada |
 
 Del 0015 en adelante, todos nacieron **durante** la implementación, no antes. Los tres
 primeros los forzó la máquina real (sin Docker, sin psql, sin Supabase CLI) y el

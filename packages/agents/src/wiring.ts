@@ -13,6 +13,7 @@ import { buildMediaStack, type MediaStack } from '@contentos/media'
 import { buildPublishStack, type PublishStack } from '@contentos/publish'
 import { BUILTIN_WORKFLOWS, MEDIA_UNDERSTAND_WORKFLOW } from './builtin'
 import { createRegistry } from './builtin'
+import { fabricaEnVivo } from './publish/vivo'
 import { DbUsageStore } from './usage-store'
 
 /**
@@ -80,6 +81,10 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
   // recorre el circuito entero sin mandar nada: el fallo por defecto es "no se
   // publicó" y no "se publicó donde no tocaba".
   const publish = buildPublishStack(env)
+  // Los destinos reales no caben ahí: necesitan la credencial DEL PROYECTO, y
+  // eso solo existe dentro del paso. `PUBLISH_LIVE` es el pestillo — tener la
+  // cuenta conectada no basta para que el sistema empiece a publicar solo.
+  const enVivo = publish.enVivo ? fabricaEnVivo(env) : undefined
 
   // Catálogo COMPLETO siempre, aunque este proceso solo drene un carril: el
   // tick recoge de la cola global y un registro parcial haría fallar con
@@ -126,8 +131,11 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
         }),
     },
     content: { router },
-    publish: { publishers: publish.publishers },
-    learning: { publishers: publish.publishers },
+    // Los dos reciben la misma fábrica: medir es tan «de la cuenta real» como
+    // publicar, y sin ella el aprendizaje seguiría preguntándole al ensayo, que
+    // contesta «publicado en ninguna parte, visto por nadie».
+    publish: { publishers: publish.publishers, ...(enVivo ? { enVivo } : {}) },
+    learning: { publishers: publish.publishers, ...(enVivo ? { enVivo } : {}) },
     // El planificador funciona sin router: si no hay modelo, el plan sale con
     // los temas repartidos desde los hallazgos más relevantes.
     plan: { router },

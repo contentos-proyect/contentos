@@ -2,7 +2,7 @@
 
 > ⚠️ **Aviso obligatorio.** Todo lo que sigue procede de mi conocimiento hasta **mayo de 2026**. Las APIs de plataformas sociales cambian de condiciones, precios y permisos con frecuencia y sin aviso. **Ninguna cifra ni capacidad de este documento debe darse por buena sin verificar la documentación oficial en el momento de implementar.** Es tu regla 34 y es la correcta.
 >
-> Cada integración lleva su columna `Verificado`. Hoy están todas en `PENDIENTE`, y así deben permanecer hasta que alguien lea la documentación vigente y ponga la fecha.
+> Cada integración lleva su columna `Verificado`. Las que siguen en `PENDIENTE` deben permanecer así hasta que alguien lea la documentación vigente y ponga la fecha. Las que ya la tienen —Google Drive y YouTube, las dos el 13/09/2026— llevan debajo lo que se comprobó, **incluido dónde me equivocaba**: la cifra de cuota de YouTube que este documento daba por buena estaba mal por un factor de dieciséis (§3).
 
 ---
 
@@ -52,23 +52,27 @@ interface SocialAdapter {
 
 | Plataforma | Estado esperado               | Riesgo               | Verificado |
 | ---------- | ----------------------------- | -------------------- | ---------- |
-| YouTube    | Data API v3, subida soportada | **Cuota diaria**     | PENDIENTE  |
+| YouTube    | Data API v3, subida soportada | Cuota diaria         | 13/09/2026 |
 | TikTok     | Content Posting API           | **Auditoría de app** | PENDIENTE  |
 | Instagram  | Content Publishing API        | Requisitos de cuenta | PENDIENTE  |
 | Facebook   | Graph API (Páginas)           | Permisos y revisión  | PENDIENTE  |
 | X          | API v2                        | **Coste**            | PENDIENTE  |
 
-### YouTube — el que menos sorpresas dará
+### YouTube — verificado, y la cifra que teníamos era falsa
 
-Lo que recuerdo y **hay que confirmar**: la Data API v3 asigna una cuota diaria por proyecto (del orden de 10.000 unidades) y una subida de vídeo consume una parte muy grande de ella (del orden de 1.600 unidades). Si ambas cifras se confirman, el techo práctico es de **unas 6 subidas al día para todos los proyectos juntos**, porque la cuota es del proyecto de Google Cloud, no de la cuenta de YouTube.
+Aquí decía, de memoria y sin comprobar, que una subida consume **1.600 unidades** de una bolsa diaria de 10.000, o sea **unas 6 subidas al día** para todos los proyectos juntos, y que por tanto haría falta modelar la cuota como recurso compartido con reserva previa.
 
-Consecuencias de diseño, si se confirma:
+**Comprobado contra la documentación oficial el 13/09/2026: no es así.** `videos.insert` consume **1 unidad de una bolsa propia de 100 subidas diarias**, separada de la bolsa general de 10.000 unidades. El resto de llamadas que usa el sistema (`videos.list`, `channels.list`, `playlistItems.list`) cuesta **1 unidad** cada una de la bolsa general. `search.list` también tiene bolsa propia, de 100 llamadas al día, y el sistema no la usa.
 
-- La cuota se modela como **recurso compartido con reserva previa**, igual que el presupuesto. Un proyecto no puede agotar la del resto.
-- Se puede solicitar ampliación de cuota a Google — con formulario y revisión.
-- Alternativa: un proyecto de Google Cloud por marca, si sus términos lo permiten. **Verificar antes**, porque eludir cuotas multiplicando proyectos puede violar los términos.
+Cien subidas diarias, no seis. **El mecanismo de reserva de cuota entre proyectos no hace falta**, y con él se va el motivo por el que el planificador iba a tener que repartir un recurso escaso. La cuota sigue siendo del proyecto de Google Cloud y no de la cuenta de YouTube, así que el límite se comparte entre marcas — pero a cien al día eso deja de ser un problema de diseño.
 
-Este es el ejemplo perfecto de por qué el paso 2 del protocolo existe: una cifra en la documentación cambia el diseño del planificador entero.
+Lo que sí condiciona el diseño, y está resuelto en [ADR-0027](ADR/0027-youtube-sesion-como-prueba.md):
+
+- **No hay claves de idempotencia.** El mismo vídeo mandado dos veces se publica dos veces. Lo que sí se puede consultar es la sesión de subida reanudable, y ahí está la prueba de si un envío llegó.
+- **Límites del recurso:** título 100 caracteres, descripción 5.000, y los dos rechazan `<` y `>`.
+- **`status.publishAt`** solo vale si `privacyStatus` es `private`: programar obliga a subir en privado.
+
+Este sigue siendo el ejemplo perfecto de por qué el paso 2 del protocolo existe, solo que al revés de como estaba escrito: la cifra recordada habría hecho construir un subsistema entero que no hacía falta.
 
 ### TikTok — el de la trampa
 
@@ -193,10 +197,15 @@ Tu §29 lo pide bien: no basta una sola fuente.
 
 ## 9. Registro de verificación
 
-Se rellena al verificar cada integración, no al imaginarla. Las plataformas
-siguen sin verificar porque siguen sin construirse: **es deuda pendiente, y
+Se rellena al verificar cada integración, no al imaginarla. Las plataformas que
+siguen sin verificar es porque siguen sin construirse: **es deuda pendiente, y
 quiero que se vea.** Los proveedores de IA y multimedia, en cambio, ya tienen su
 fila, porque ya se usan.
+
+YouTube es la primera plataforma social que se rellena, y de paso demostró para
+qué sirve esta tabla: la cifra de cuota que llevábamos tres semanas dando por
+buena estaba equivocada por un factor de dieciséis, y en la dirección que más
+trabajo inútil habría costado (ver §3).
 
 Una nota sobre TikTok: cambió su API el 4 de agosto de 2026 (OAuth 2.0, nuevos
 `Get User Info`, `List Videos` y `Query Videos`). No rompe nada **porque no hay
@@ -204,16 +213,16 @@ integración**: lo único que existe es el canal de prueba, que deja el borrador
 dice que falta pasar su auditoría. Cuando se construya, se construye contra la
 API nueva y esta fila se rellena entonces.
 
-| Proveedor     | Verificado el | Por                                          | Cuotas                                                                                                                       | Limitaciones                                                                                                                          | Doc                                       |
-| ------------- | ------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| YouTube       | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| TikTok        | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| Instagram     | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| Facebook      | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| X             | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| Google Drive  | 13/09/2026    | documentación oficial (endpoints, no cuotas) | sin medir: el 429 se trata como `rate_limited` con su `Retry-After`, y cada barrido anota sus llamadas en el libro de costes | los documentos nativos (Docs, Hojas) no se descargan: hay que exportarlos, con techo de 10 MB, a formatos que este sistema no procesa | developers.google.com/workspace/drive/api |
-| Canva         | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
-| Transcripción | —             | —                                            | —                                                                                                                            | —                                                                                                                                     | —                                         |
+| Proveedor     | Verificado el | Por                                          | Cuotas                                                                                                                       | Limitaciones                                                                                                                                                                                                        | Doc                                       |
+| ------------- | ------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| YouTube       | 13/09/2026    | documentación oficial (Data API v3)          | `videos.insert`: 100 subidas/día en bolsa propia; el resto de llamadas del sistema, 1 unidad de las 10.000 diarias           | sin claves de idempotencia (ver [ADR-0027](ADR/0027-youtube-sesion-como-prueba.md)); título 100 y descripción 5.000 caracteres, sin `<` ni `>`; `publishAt` exige `private`; la sesión de subida caduca a la semana | developers.google.com/youtube/v3          |
+| TikTok        | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
+| Instagram     | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
+| Facebook      | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
+| X             | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
+| Google Drive  | 13/09/2026    | documentación oficial (endpoints, no cuotas) | sin medir: el 429 se trata como `rate_limited` con su `Retry-After`, y cada barrido anota sus llamadas en el libro de costes | los documentos nativos (Docs, Hojas) no se descargan: hay que exportarlos, con techo de 10 MB, a formatos que este sistema no procesa                                                                               | developers.google.com/workspace/drive/api |
+| Canva         | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
+| Transcripción | —             | —                                            | —                                                                                                                            | —                                                                                                                                                                                                                   | —                                         |
 
 ### Proveedores de IA y multimedia
 
