@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 972 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 982 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -91,7 +91,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**972 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**982 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -240,6 +240,17 @@ vacío, que sirve de testigo del aislamiento.
     planifica igual y se emite `publish.sin_video` —avisar al planificar es avisar
     cuando todavía se puede renderizar—. `CONTENT_WORKFLOW` y `PLAN_WORKFLOW` van
     ya por la versión 2 y terminan en un MP4.
+
+12. **Y quien aprueba ve lo que va a soltar.** El aviso de `publish.sin_video`
+    solo servía si alguien lo leía, y la bandeja de aprobaciones enseñaba el
+    nombre del paso —`publish.send`— y nada más: se podía dar el visto bueno a un
+    envío sin archivo sin enterarse. Resultó que la columna que hacía falta ya
+    existía desde la migración `0008`: `publications.run_id`, que no rellenaba
+    nadie. Como la aprobación también guarda su `run_id`, con rellenarla se puede
+    preguntar «qué envíos va a soltar esta aprobación» sin tocar el esquema. La
+    tarjeta lista ahora cada envío —plataforma, cuenta, título— y marca en rojo
+    los que no tienen vídeo. Aprobar a ciegas es lo único que esa pantalla existe
+    para evitar.
 
 ## Lo siguiente, en orden
 

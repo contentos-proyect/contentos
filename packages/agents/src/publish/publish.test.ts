@@ -607,6 +607,28 @@ describe('qué vídeo se sube', () => {
     expect(pub.script_id).toBe(guion)
   }, 60_000)
 
+  /**
+   * Sin esta atadura, la bandeja de aprobaciones solo puede enseñar el nombre
+   * del paso —`publish.send`— y quien aprueba lo hace a ciegas. La columna
+   * existía desde la migración 0008 y no la rellenaba nadie.
+   */
+  it('el envío recuerda de qué ejecución salió, que es por dónde lo ve quien aprueba', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS)
+
+    await ejecutar(VACAS)
+
+    const fila = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ run_id: string | null; aprobacion: string | null }>(
+        `select p.run_id,
+                (select a.run_id from approvals a where a.status = 'pending' limit 1) as aprobacion
+           from publications p`,
+      ),
+    )
+    expect(fila.run_id).not.toBeNull()
+    expect(fila.run_id).toBe(fila.aprobacion)
+  }, 60_000)
+
   it('cada plataforma se lleva el formato que le toca', async () => {
     await crearCanalEn(VACAS, 'youtube')
     await crearCanalEn(VACAS, 'tiktok')

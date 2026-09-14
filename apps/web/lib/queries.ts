@@ -270,6 +270,14 @@ export async function actividadGlobal(limite = 40): Promise<EventoGlobal[]> {
   }))
 }
 
+/** Un envío concreto que esta aprobación va a soltar. */
+export interface EnvioPendiente {
+  platform: string
+  cuenta: string | null
+  titulo: string
+  conVideo: boolean
+}
+
 export interface AprobacionPendiente {
   id: string
   projectId: string
@@ -281,6 +289,7 @@ export interface AprobacionPendiente {
   requestedAt: string
   expiresAt: string | null
   payload: Record<string, unknown>
+  envios: EnvioPendiente[]
 }
 
 export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
@@ -297,9 +306,23 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
       requested_at: string
       expires_at: string | null
       payload: Record<string, unknown>
+      envios: EnvioPendiente[] | null
     }>(
+      // Los envíos que esta aprobación va a soltar, atados por el `run_id` que
+      // comparten. «Aprobar» sin saber qué se aprueba es lo único que esta
+      // pantalla existe para evitar, y hasta ahora la tarjeta solo decía el
+      // nombre del paso: `publish.send`.
       `select a.id, a.project_id, p.name as proyecto, p.slug, a.action, a.capability,
-              a.reason, a.requested_at, a.expires_at, a.payload
+              a.reason, a.requested_at, a.expires_at, a.payload,
+              (select json_agg(json_build_object(
+                        'platform', pu.platform,
+                        'cuenta', c.handle,
+                        'titulo', pu.title,
+                        'conVideo', pu.media_path is not null)
+                      order by pu.platform)
+                 from publications pu
+                 join channels c on c.id = pu.channel_id
+                where pu.run_id = a.run_id and pu.state = 'planned') as envios
          from approvals a join projects p on p.id = a.project_id
         where a.status = 'pending'
         order by a.requested_at asc`,
@@ -316,6 +339,7 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
     requestedAt: f.requested_at,
     expiresAt: f.expires_at,
     payload: f.payload ?? {},
+    envios: f.envios ?? [],
   }))
 }
 

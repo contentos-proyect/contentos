@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**972 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**982 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -192,7 +192,8 @@ Orden deliberado: de menos a más fricción.
 
 - Verificación de cuenta antes de publicar
 - Programación, reintentos, reconciliación en dos fases
-- Cola de aprobaciones en la interfaz
+- Cola de aprobaciones en la interfaz, que **dice qué envíos va a soltar cada
+  aprobación** y marca los que no tienen vídeo (`publications.run_id`)
 
 **Aceptación**
 
@@ -206,6 +207,9 @@ Orden deliberado: de menos a más fricción.
       **mismo** guion (`video_edls.script_id`, migración `0020`) y en el formato
       que la plataforma prefiere. Sin render, el envío se planifica igual y se
       emite `publish.sin_video`, que avisa mientras todavía se puede renderizar
+- [x] La bandeja de aprobaciones enseña **qué se va a publicar** —plataforma,
+      cuenta, título— antes de que nadie dé el visto bueno, y señala en rojo el
+      envío que no tiene archivo que subir
 
 ---
 

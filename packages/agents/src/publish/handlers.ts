@@ -139,8 +139,8 @@ export const publishPlan: StepHandler = async (ctx) => {
       sql.maybeOne<{ id: string }>(
         `insert into publications
            (project_id, channel_id, script_id, render_id, media_path, platform, title,
-            description, hashtags, visibility, idempotency_key, state)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned')
+            description, hashtags, visibility, idempotency_key, state, run_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12)
          on conflict (project_id, idempotency_key) do nothing
          returning id`,
         [
@@ -155,6 +155,12 @@ export const publishPlan: StepHandler = async (ctx) => {
           copia?.hashtags ?? [],
           visibilidad,
           marca,
+          // De qué ejecución salió este envío. La columna existía desde la
+          // migración 0008 y no la rellenaba nadie; sin ella, la aprobación que
+          // libera el envío —que sí guarda su `run_id`— no tiene forma de decir
+          // QUÉ está a punto de soltar, y aprobar a ciegas es lo único que esta
+          // pantalla existe para evitar.
+          ctx.scope.runId,
         ],
       ),
     )

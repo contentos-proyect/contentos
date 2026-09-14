@@ -76,6 +76,42 @@ export default async function Aprobaciones() {
                   {a.reason}
                 </p>
               )}
+              {a.envios.length > 0 && (
+                <div style={{ margin: '10px 0 0' }}>
+                  <p className="muted" style={{ margin: '0 0 6px', fontSize: 12.5 }}>
+                    {a.envios.length === 1 ? 'Va a salir esto:' : `Van a salir ${a.envios.length}:`}
+                  </p>
+                  {a.envios.map((e, i) => (
+                    <div
+                      key={`${e.platform}-${i}`}
+                      className="between"
+                      style={{ fontSize: 13, padding: '4px 0', gap: 8 }}
+                    >
+                      <span className="tag">{e.platform}</span>
+                      {e.cuenta && <span className="muted mono">{e.cuenta}</span>}
+                      <span className="spacer" />
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '55%',
+                        }}
+                      >
+                        {e.titulo}
+                      </span>
+                      {/* Un envío sin archivo va a fallar en la subida. Verlo
+                          aquí es verlo cuando todavía se puede renderizar. */}
+                      {!e.conVideo && <span className="tag warn">sin vídeo</span>}
+                    </div>
+                  ))}
+                  {a.envios.some((e) => !e.conVideo) && (
+                    <p className="muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
+                      Lo marcado como «sin vídeo» no tiene archivo que subir y fallará al enviarse.
+                    </p>
+                  )}
+                </div>
+              )}
               {a.expiresAt && (
                 <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
                   Caduca {hace(a.expiresAt)}. Si caduca, no se hace.
