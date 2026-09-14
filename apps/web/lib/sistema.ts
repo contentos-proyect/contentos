@@ -1,5 +1,5 @@
 import 'server-only'
-import { HUECOS, type Hueco } from '@contentos/core'
+import { HUECOS, diaDeCuota, type Hueco } from '@contentos/core'
 import { agrupar, type Proveedor, type Registro } from './agrupar'
 import { db, mediaStack, modelRouter } from './engine'
 import { PROVEEDORES as PROVEEDORES_VISION, activos as activosVision } from './vision'
@@ -55,9 +55,13 @@ const COMO_ACTIVAR: Record<string, string> = {
 export async function estadoSistema(): Promise<EstadoSistema> {
   const database = await db()
 
+  // El día se pregunta a `diaDeCuota`, NO a `current_date`: el router apunta el
+  // gasto en UTC y la sesión de Postgres puede estar en otra zona. Aquí eso se
+  // notaba de 19:00 a 23:59 hora de Lima, con la pantalla enseñando cero.
   const usoHoy = await database.withSystem((sql) =>
     sql.query<{ provider: string; requests: number }>(
-      `select provider, requests from provider_usage where day = current_date`,
+      `select provider, requests from provider_usage where day = $1`,
+      [diaDeCuota()],
     ),
   )
   const porProveedor = new Map(usoHoy.map((u) => [u.provider, u.requests]))

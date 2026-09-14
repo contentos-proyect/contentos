@@ -1,4 +1,5 @@
 import type { ProviderUsage, ProviderUsageStore } from '@contentos/adapters'
+import { diaDeCuota } from '@contentos/core'
 import type { Db } from '@contentos/db'
 
 /**
@@ -12,8 +13,9 @@ import type { Db } from '@contentos/db'
 export class DbUsageStore implements ProviderUsageStore {
   constructor(private readonly db: Db) {}
 
+  /** Una sola definición de «hoy» para toda la tabla: ver `diaDeCuota`. */
   private hoy(): string {
-    return new Date().toISOString().slice(0, 10)
+    return diaDeCuota()
   }
 
   async usedToday(provider: string): Promise<ProviderUsage> {
