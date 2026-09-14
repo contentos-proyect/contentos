@@ -593,6 +593,9 @@ export async function responderLectura(
       const s = await systemStatus()
       const canales = await canalesProyecto(proyecto.id)
       const conectados = canales.filter((c) => c.status === 'connected').length
+      const reales = canales.filter(
+        (c) => c.status === 'connected' && c.platform !== 'dry-run',
+      ).length
       const lineas = [
         s.secondsSinceTick === null
           ? 'El latido nunca ha sonado: el reloj no está activo todavía.'
@@ -602,6 +605,13 @@ export async function responderLectura(
           ? `${plural(proyecto.errorsToday, 'error', 'errores')} en las últimas 24 horas.`
           : 'Ningún error en las últimas 24 horas.',
         `${plural(conectados, 'canal conectado', 'canales conectados')}.`,
+        // Y si alguno es real, si puede soltar algo. «1 canal conectado» junto a
+        // «todo en orden» es verdad y aun así deja creer que se está publicando;
+        // quien decide eso es el pestillo, no la cuenta. El canal de ensayo no
+        // cuenta: ese no envía por diseño y decirlo ahí sobraría.
+        reales > 0 && process.env['PUBLISH_LIVE'] !== 'true'
+          ? 'Ojo: el envío real está apagado, así que de momento no sale nada de verdad.'
+          : '',
         s.usingLocalDb ? 'Estás sobre la base local, no la de producción.' : '',
       ].filter(Boolean)
       return con(

@@ -51,6 +51,14 @@ export default async function AjustesSistema() {
           <div className="n">{estado.pestilloDePago ? 'abierto' : 'cerrado'}</div>
           <div className="et">pestillo de gasto</div>
         </div>
+        {/* El otro pestillo. Se enseña al lado del de gasto porque son la misma
+            idea aplicada a las dos cosas que no se pueden deshacer solas: pagar
+            y publicar. Y porque «tengo la cuenta conectada» no contesta si algo
+            va a salir, que es lo que se viene a mirar aquí. */}
+        <div className={`kpi ${estado.pestilloDePublicacion ? 'alerta' : ''}`}>
+          <div className="n">{estado.pestilloDePublicacion ? 'abierto' : 'cerrado'}</div>
+          <div className="et">pestillo de publicación</div>
+        </div>
         <div className="kpi">
           <div className="n">{estado.baseLocal ? 'local' : 'nube'}</div>
           <div className="et">base de datos</div>
@@ -64,6 +72,27 @@ export default async function AjustesSistema() {
             ContentOS ignora cualquier proveedor de pago mientras el pestillo esté cerrado. Tener
             una clave configurada no basta para gastar: hay que abrirlo a mano poniendo{' '}
             <code>ALLOW_PAID_MODELS=true</code> en <code>.env.local</code>.
+          </p>
+        </div>
+      )}
+
+      {estado.pestilloDePublicacion ? (
+        <div className="aviso warn">
+          <b>El envío real está encendido.</b>
+          <p>
+            Lo que se apruebe en la bandeja sale de verdad a la plataforma. Sigue haciendo falta que
+            alguien apruebe cada envío —eso no se puede desactivar—, pero a partir de ahí ya no hay
+            ensayo. Para volver al ensayo, quita <code>PUBLISH_LIVE</code> del entorno.
+          </p>
+        </div>
+      ) : (
+        <div className="aviso ok">
+          <b>Nada sale a internet todavía.</b>
+          <p>
+            El circuito de publicación se recorre entero —preparar, pedir permiso, verificar cuenta,
+            reconciliar— y se para justo antes de enviar. Tener una cuenta conectada no basta:
+            encenderlo es poner <code>PUBLISH_LIVE=true</code> en el entorno, a mano y el día que
+            puedas mirar el primer envío mientras ocurre.
           </p>
         </div>
       )}

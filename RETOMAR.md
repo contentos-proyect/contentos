@@ -273,9 +273,12 @@ vacío, que sirve de testigo del aislamiento.
     podía saber. Quien acabara de conectar YouTube se iría a conectarlo otra vez
     y volvería a leer lo mismo. Ahora, sin pestillo, una plataforma que **sí**
     tiene adaptador contesta lo único que seguro falta —`PUBLISH_LIVE=true`— y
-    las que no lo tienen siguen explicando lo suyo. Y la pantalla de Conexiones
-    lo dice antes, no después: con la cuenta conectada y el envío apagado avisa
-    ahí mismo, en vez de dejar que se descubra cuando no salga nada.
+    las que no lo tienen siguen explicando lo suyo. Y se dice antes, no después,
+    en los tres sitios donde se viene a mirar: Conexiones avisa con la cuenta ya
+    conectada, Configuración enseña el **pestillo de publicación** al lado del de
+    gasto —son la misma idea aplicada a las dos cosas que no se deshacen solas:
+    pagar y publicar—, y GINO lo añade a «cómo está el sistema» cuando hay algún
+    canal real conectado. El de ensayo no cuenta: ese no envía por diseño.
 
 ## Lo siguiente, en orden
 

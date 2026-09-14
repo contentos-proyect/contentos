@@ -20,6 +20,15 @@ export interface EstadoSistema {
   /** Lo que falta por construir, del catálogo de @contentos/core. */
   huecos: Hueco[]
   pestilloDePago: boolean
+  /**
+   * Si algo puede salir de verdad a internet (`PUBLISH_LIVE`).
+   *
+   * Es el otro pestillo, y el que no se puede deshacer: el de gasto cuesta
+   * dinero, este cuesta un vídeo publicado. Se mira aquí porque esta pantalla es
+   * donde se viene a saber qué puede hacer el sistema ahora mismo, y «puede
+   * publicar» es lo más grande que cabe en esa respuesta.
+   */
+  pestilloDePublicacion: boolean
   baseLocal: boolean
   carrilPesado: { configurado: boolean; motivo: string }
 }
@@ -164,6 +173,9 @@ export async function estadoSistema(): Promise<EstadoSistema> {
     proveedores: agrupar(registros, COMO_ACTIVAR),
     huecos: HUECOS,
     pestilloDePago: process.env['ALLOW_PAID_MODELS'] === 'true',
+    // La cadena exacta, igual que en `buildPublishStack`: un «1» no enciende
+    // nada, y esta pantalla tiene que decir lo mismo que hará el motor.
+    pestilloDePublicacion: process.env['PUBLISH_LIVE'] === 'true',
     baseLocal: !process.env['DATABASE_URL'],
     carrilPesado: {
       configurado: Boolean(repo && token),
