@@ -2,6 +2,7 @@ import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
+import { AVISO_HORA, horaDelHueco } from '../../../../lib/formato'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { planProyecto, publicacionesProyecto, type HuecoPlan } from '../../../../lib/queries'
 import { cancelarPublicacionAction, planificarAction, programarAction } from '../../../acciones'
@@ -101,7 +102,10 @@ function Hueco({ h, slug }: { h: HuecoPlan; slug: string }) {
         <span className="tag">{h.platform}</span>
         <span className="tag">{FORMATO[h.format] ?? h.format}</span>
         <b style={{ flex: 1, minWidth: 0 }}>{h.theme}</b>
-        {h.hour !== null && <span className="mono">{String(h.hour).padStart(2, '0')}:00</span>}
+        {/* La hora del plan es una recomendación, no una programación: el aviso
+            de arriba lo explica una vez, y aquí basta con no decir «09:00» a
+            secas, que es lo que se leía como «sale a las nueve». */}
+        {h.hour !== null && <span className="mono">{horaDelHueco(h.hour)}</span>}
         <span className={`tag ${estado.clase}`}>{estado.texto}</span>
       </div>
       {/* El porqué es el motivo de que esta tabla exista. Va completo, no
@@ -263,6 +267,16 @@ export default async function Calendario({ params }: ParamsProyecto) {
               </div>
             )}
           </div>
+
+          {/* Una vez, y solo si hay horas que aclarar. El plan aconseja una hora
+              por hueco, pero nada del motor la ejecuta: no existe columna con la
+              zona horaria del proyecto ni nadie rellena el `scheduledFor` del
+              envío. Callarlo dejaba una pantalla prometiendo salidas a su hora. */}
+          {porVenir.some((h) => h.hour !== null) && (
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 13 }}>
+              {AVISO_HORA}
+            </p>
+          )}
 
           {porVenir.length === 0 ? (
             <p className="empty">

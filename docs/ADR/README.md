@@ -34,6 +34,7 @@ Un ADR no se edita cuando cambia de opinión: se marca `Sustituido por` y se esc
 | [0026](0026-el-modelo-elige-ficha.md)         | El modelo elige ficha, no acción (GINO)         | Aceptada |
 | [0027](0027-youtube-sesion-como-prueba.md)    | La sesión de subida como prueba (responde 0021) | Aceptada |
 | [0028](0028-de-que-guion-salio-este-video.md) | De qué guion salió este vídeo (cierra 0027)     | Aceptada |
+| [0029](0029-dos-capas-de-vision.md)           | Dos capas de visión, a propósito (precisa 0010) | Aceptada |
 
 Del 0015 en adelante, todos nacieron **durante** la implementación, no antes. Los tres
 primeros los forzó la máquina real (sin Docker, sin psql, sin Supabase CLI) y el

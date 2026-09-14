@@ -287,6 +287,7 @@ resta lo ya acumulado.
 ## 12. Últimos commits
 
 ```
+2c1769e  docs(retomar): era un diario de 459 lineas, y hace falta un mecanismo de continuidad
 ccc9a41  feat(doctor): isAvailable() solo miraba si la variable tenia texto dentro
 9d728b4  fix(ci): la CI comprobaba cinco puertas y el ritual de local tres
 e426516  fix(web): la bandeja no decia que rechazar deshace el trabajo preparado
@@ -328,31 +329,48 @@ subida de YouTube), `0020` (de qué guion salió el vídeo).
 
 ## 14. Errores conocidos
 
-**E1 · La hora del plan se enseña pero no se honra.** `content_plan_slots.hour`
-(migración `0015`, línea 72) está documentada como «hora del día en la zona del
-proyecto, no en UTC; la conversión real se hace al programar el envío». **Esa
-conversión no existe en ninguna parte, y tampoco existe columna de zona horaria
-del proyecto.** El calendario y GINO enseñan «09:00» y el sistema no publica a
-las nueve: publica cuando llega la aprobación. No publica a destiempo —no
-publica solo—, pero la pantalla promete algo que el motor no hace. Hay que
-decidir entre las dos salidas honestas: convertir de verdad (añadir la zona del
-proyecto y programar el envío), o dejar de enseñar una hora que no se cumple.
+**E1 · La hora del plan no se honra** (la pantalla ya no promete que sí).
+`content_plan_slots.hour` (migración `0015`, línea 74) está documentada como
+«hora del día en la zona del proyecto, no en UTC; la conversión real se hace al
+programar el envío». **Esa conversión no existe en ninguna parte, y tampoco
+existe columna de zona horaria del proyecto.** El sistema no publica a las
+nueve: publica cuando llega la aprobación. Nunca ha publicado a destiempo —no
+publica solo—, pero el calendario y GINO enseñaban «09:00» a secas, que se lee
+como una promesa de salida.
 
-**E2 · El recuento de proveedores cuenta alias como proveedores.**
-`packages/media/src/factory.ts` monta `ocr: [new GeminiOcr(gemini)]` reutilizando
-**la misma instancia** de `GeminiMultimodal`. Con Gemini además presente en el
-router de texto y en `apps/web/lib/vision.ts`, un recuento ingenuo informa de
-hasta cuatro «proveedores» para una sola credencial. Hay que distinguir
-**PROVEEDOR / CAPACIDAD / MODELO / CONFIGURACIÓN** y contar por credencial.
+La mitad barata está hecha: la hora se dice como lo que es
+(`horaDelHueco` en [`apps/web/lib/formato.ts`](apps/web/lib/formato.ts) → «prevista 09:00»),
+con un aviso una vez por pantalla, y `formato.test.ts` vigila que nadie vuelva a
+formatearla a mano.
 
-**E3 · La visión está implementada dos veces.** `packages/media` es la capa de
-proveedores, y `apps/web/lib/vision.ts` (649 líneas) es **una segunda capa
-completa de enrutado**: descubrimiento de modelos con caché de una hora,
-clasificación por clave/tokens/enfriamiento, cooldowns y comprobación cruzada
-por cuenta mayoritaria. No es código muerto —está endurecida para producción—,
-así que unificarla es una refactorización de verdad, no una edición rápida.
-Hasta que se haga, **un cambio en el enrutado de visión hay que hacerlo en los
-dos sitios**.
+Lo que **falta** para honrarla de verdad, medido: el puerto de publicación ya
+tiene el campo (`scheduledFor` en
+[`packages/publish/src/ports.ts:40`](packages/publish/src/ports.ts)) y YouTube ya
+lo respeta (`youtube.ts:306-317`: manda `publishAt` y fuerza `private`); **nadie
+en el sistema lo rellena** —solo lo hace una prueba—. Así que faltan dos cosas:
+una columna con la zona horaria del proyecto y el cableado que convierta
+`slot_on + hour` en un instante al crear el envío. Eso es una función nueva, no
+estabilización: **no se hace en esta fase**, y por eso está en
+[§17](#17-proximas-acciones-prioritarias) y no aquí como algo a medias.
+
+**E2 · CORREGIDO (era un error mío de auditoría).** Escribí aquí que el recuento
+de proveedores contaba los alias como proveedores distintos. **Es falso: ya está
+resuelto, y bien.** El catálogo de `packages/core/src/providers.ts` mapea cada
+alias a su proveedor real (`google-ai-studio`, `gemini-ocr` y `gemini` son una
+ficha), `apps/web/lib/agrupar.ts` funde las bolsas de cuota que comparten cuenta
+para no contar `usadoHoy` dos veces, y `apps/web/lib/catalogo.test.ts` lo vigila
+en las dos direcciones. Se deja escrito el error para que nadie vuelva a
+"arreglarlo".
+
+**E3 · La visión vive en dos capas, y es deliberado.** `packages/media` es la
+capa de capacidades del motor; `apps/web/lib/vision.ts` (613 líneas) es el lector
+de capturas de la web, con descubrimiento de modelos, enfriamientos, cupos por
+modelo y comprobación cruzada por cuenta mayoritaria. **No es duplicación
+accidental**: `apps/web/lib/sistema.ts:146-151` ya documentaba por qué, y desde
+hoy lo registra [ADR-0029](docs/ADR/0029-dos-capas-de-vision.md) con el caso de
+producción que lo justifica. Lo que sigue siendo verdad —y es el coste asumido—
+es que **un cambio en el enrutado de visión hay que hacerlo en los dos sitios**,
+y nada lo obliga.
 
 **E4 · `docs/INTEGRATIONS.md` §9 está casi vacío** a propósito, pero es deuda:
 ver [§8](#8-integraciones-externas-pendientes).
@@ -361,7 +379,7 @@ ver [§8](#8-integraciones-externas-pendientes).
 
 ## 15. ADRs
 
-Veintiocho, en [docs/ADR/](docs/ADR/). Los que hay que leer antes de tocar
+Veintinueve, en [docs/ADR/](docs/ADR/). Los que hay que leer antes de tocar
 según qué:
 
 | Si vas a tocar…          | Lee                                                                                                                                                                               |
@@ -372,7 +390,7 @@ según qué:
 | GINO o cualquier entrada | [0009 inyección](docs/ADR/0009-defensa-inyeccion-prompts.md) · [0026 el modelo elige ficha](docs/ADR/0026-el-modelo-elige-ficha.md)                                               |
 | publicar                 | [0013 HITL](docs/ADR/0013-publicacion-hitl.md) · [0021 sin duplicar](docs/ADR/0021-publicar-sin-duplicar.md) · [0027 sesión YouTube](docs/ADR/0027-youtube-sesion-como-prueba.md) |
 | vídeo                    | [0006 EDL](docs/ADR/0006-edl-intermedia.md) · [0018 motor](docs/ADR/0018-motor-de-video.md) · [0028 de qué guion](docs/ADR/0028-de-que-guion-salio-este-video.md)                 |
-| modelos o proveedores    | [0010 router](docs/ADR/0010-router-de-modelos.md) · [0014 coste cero](docs/ADR/0014-prioridad-coste-cero.md)                                                                      |
+| modelos o proveedores    | [0010 router](docs/ADR/0010-router-de-modelos.md) · [0014 coste cero](docs/ADR/0014-prioridad-coste-cero.md) · [0029 dos capas de visión](docs/ADR/0029-dos-capas-de-vision.md)   |
 | despliegue o coste       | [0023 presupuesto Vercel](docs/ADR/0023-presupuesto-vercel.md) · [0020 carriles](docs/ADR/0020-carriles-de-computo.md)                                                            |
 | la base de datos         | [0016 PGlite](docs/ADR/0016-pglite.md) · [0017 sin Prisma](docs/ADR/0017-sin-prisma.md) · [0024 objetos](docs/ADR/0024-objetos-pequenos-en-postgres.md)                           |
 
@@ -404,16 +422,22 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
-1. **Empujar `ccc9a41`** si aún no está empujado, y confirmar la CI a mano en
-   https://github.com/contentos-proyect/contentos/actions
+1. **Confirmar la CI a mano** en
+   https://github.com/contentos-proyect/contentos/actions. Sigue siendo el único
+   punto abierto de la investigación de fallos: en local pasan las cinco puertas,
+   y el resultado de GitHub no lo he podido leer (B1).
 2. **Alberto: el permiso de Actions en el token** (B1, 2 minutos). Es lo que
    convierte la investigación de un fallo de CI de media hora en veinte segundos.
 3. **Alberto: `CONTENTOS_KEK` + Cloudflare + Google AI** (15 minutos). Con eso
    el sistema genera imágenes y lee capturas de verdad, en local y gratis.
 4. **Verificar** con `npm run doctor` cada una según se ponga.
-5. **E1**, la hora del plan: decidir entre convertir o dejar de prometer.
-6. **E2** y **E3**: proveedores y visión.
-7. **Supabase + Vercel + reloj**, y entonces las pruebas de punta a punta.
+5. **Supabase + Vercel + reloj**, y entonces las pruebas de punta a punta.
+
+Y lo que **no** va aquí, para que nadie lo retome por error: **E2 y E3 están
+cerrados** (uno era un error mío de auditoría, el otro es una decisión
+registrada en [ADR-0029](docs/ADR/0029-dos-capas-de-vision.md)), y la mitad
+pendiente de **E1** —columna de zona horaria del proyecto y cableado de
+`scheduledFor`— es una función nueva: no se abre durante la estabilización.
 
 ---
 
@@ -515,9 +539,12 @@ utf8` corrompe los acentos, y `[System.IO.File]::WriteAllText` dispara el
 
 ## 20. Última actualización
 
-**14 de septiembre de 2026**, tras cerrar la investigación de la CI (`9d728b4`)
-y añadir el comprobador de credenciales y la guía de acciones manuales
-(`ccc9a41`).
+**14 de septiembre de 2026**, tras cerrar la investigación de la CI (`9d728b4`),
+añadir el comprobador de credenciales y la guía de acciones manuales (`ccc9a41`),
+partir este fichero del diario (`2c1769e`) y corregir los errores conocidos: E1
+deja de prometer una hora que no se cumple, y E2 y E3 estaban mal auditados por
+mí —el primero ya estaba resuelto, el segundo es una decisión, ahora en
+[ADR-0029](docs/ADR/0029-dos-capas-de-vision.md)—.
 
 Lo que **no** se puede dar por bueno de esta sesión: que la CI de GitHub esté en
 verde. Está verificada en local con las cinco puertas, y no he podido leer el

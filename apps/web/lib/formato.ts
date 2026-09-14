@@ -34,3 +34,26 @@ export function hace(fecha: string | Date | null | undefined): string {
 export function euros(cents: number): string {
   return (cents / 100).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 }
+
+/**
+ * La hora de un hueco del plan es una PREVISIÓN, no una programación.
+ *
+ * `content_plan_slots.hour` existe desde que existe el plan, y la migración
+ * `0015` la describe como «hora del día en la zona del proyecto». Esa conversión
+ * no existe en ninguna parte: no hay columna con la zona horaria del proyecto, y
+ * nadie rellena el `scheduledFor` del envío, que es lo único que una plataforma
+ * podría honrar (YouTube lo hace; ver `packages/publish/src/youtube.ts`). La
+ * pieza sale cuando se aprueba, no a la hora del hueco.
+ *
+ * Así que la hora se dice con la palabra que la convierte en lo que es. Un
+ * «09:00» a secas promete una salida a las nueve, y eso deja a alguien esperando
+ * sentado a que ocurra algo que nadie ha programado. El plan sigue diciendo a
+ * qué hora conviene publicar —esa es su recomendación, y vale— pero quien la
+ * ejecuta es la aprobación.
+ */
+export function horaDelHueco(hour: number | null): string {
+  return hour === null ? 'sin hora' : `prevista ${String(hour).padStart(2, '0')}:00`
+}
+
+/** Se dice una vez por pantalla o respuesta, y solo si hay alguna hora que aclarar. */
+export const AVISO_HORA = 'La hora es la que aconseja el plan: la pieza sale cuando la apruebas.'

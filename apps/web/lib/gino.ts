@@ -9,7 +9,7 @@ import {
   type Intencion,
   type Ventana,
 } from '@contentos/agents'
-import { euros, hace } from './formato'
+import { AVISO_HORA, euros, hace, horaDelHueco } from './formato'
 import { hrefProyecto } from './modules'
 import {
   absenceDigest,
@@ -430,7 +430,7 @@ export async function responderLectura(
 
       const lineas = deHoy.map(
         (hu) =>
-          `${hu.hour === null ? 'hoy' : `${String(hu.hour).padStart(2, '0')}:00`} · ${plataformaDe(hu.platform)} · ${hu.theme}${hu.publication_id ? ' · ya está' : ''}`,
+          `${horaDelHueco(hu.hour)} · ${plataformaDe(hu.platform)} · ${hu.theme}${hu.publication_id ? ' · ya está' : ''}`,
       )
       const siguiente = porVenir[0]
       if (siguiente) {
@@ -439,6 +439,9 @@ export async function responderLectura(
         )
       }
       lineas.push(`Del plan entero llevas ${hechos} de ${huecos.length} huecos con pieza.`)
+      // Solo cuando hay hora que aclarar. Repetir la advertencia en un día sin
+      // horas sería ruido, y una advertencia que sale siempre se deja de leer.
+      if (deHoy.some((hu) => hu.hour !== null)) lineas.push(AVISO_HORA)
 
       return con(
         deHoy.length === 0
