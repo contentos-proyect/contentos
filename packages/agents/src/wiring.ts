@@ -150,12 +150,14 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
       // para en la puerta de aprobación, y eso dejaría el ciclo entero aparcado
       // esperando a una persona. La marca es el guion, así que la misma pieza no
       // se ofrece dos veces por mucho que el ciclo se repita.
-      proponer: (projectId, scriptId) =>
+      proponer: (projectId, scriptId, plataformas) =>
         createRun(db, {
           projectId,
           spec: PUBLISH_WORKFLOW,
           trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
-          input: { scriptId },
+          // A dónde va, si el hueco lo dijo y esa cuenta está conectada. Vacío
+          // significa «a donde se pueda», igual que el botón de la pantalla.
+          input: { scriptId, ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}) },
           idempotencyKey: `publish.cycle:${scriptId}`,
         }),
     },

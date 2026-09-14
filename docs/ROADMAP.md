@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**1003 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**1010 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -171,6 +171,12 @@ La fase más grande y la más arriesgada.
 - [ ] Una idea con datos de otro proyecto **se bloquea y alerta**
 - [ ] Los guiones respetan el tono de la memoria del proyecto
 - [ ] Toda afirmación factual del guion apunta a un `knowledge_item`
+- [x] El plan reparte el mes entre las cuentas **conectadas** —no entre una lista
+      fija— y cada pieza se ofrece a la red que su hueco eligió, que es para la
+      que se escribió el texto
+- [x] El hueco cuenta en qué punto está hasta el final: «en cola para salir»
+      cuando el envío existe y «publicado» cuando salió. Lo mueve quien mueve la
+      publicación, porque cuando `plan.bind` corre todavía no hay ninguna
 
 ---
 

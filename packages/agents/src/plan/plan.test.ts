@@ -131,12 +131,12 @@ function deps(r: RouterFalso = router): EngineDeps {
         // El mismo cableado que en `wiring.ts`, porque es justo lo que hay que
         // probar: que la pieza terminada arranca un ciclo de publicación APARTE
         // y que ese ciclo se para en la puerta de aprobación.
-        proponer: (projectId, scriptId) =>
+        proponer: (projectId, scriptId, plataformas) =>
           createRun(h.db, {
             projectId,
             spec: PUBLISH_WORKFLOW,
             trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
-            input: { scriptId },
+            input: { scriptId, ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}) },
             idempotencyKey: `publish.cycle:${scriptId}`,
           }),
       },
@@ -229,13 +229,30 @@ async function sembrar(p: ProjectId, title: string, summary?: string): Promise<s
   return fila.id
 }
 
-/** Una cuenta conectada. De ensayo: lo que se mira no es qué sale, sino si sale. */
+/**
+ * Una cuenta conectada. De ensayo: lo que se mira no es qué sale, sino si sale.
+ *
+ * La cuenta es `dry-run-account` y no un nombre cualquiera porque el envío
+ * pregunta a la plataforma de quién es el token en CADA intento: con otro
+ * identificador el ensayo abortaría por «la credencial apunta a otra cuenta»,
+ * que es justo la comprobación que aquí no se está probando.
+ */
 const conectarCanal = (p: ProjectId): Promise<unknown> =>
   h.db.withProject(p, (sql) =>
     sql.query(
       `insert into channels (project_id, platform, external_account_id, handle)
-       values ($1,'dry-run','cuenta-plan','@plan')`,
+       values ($1,'dry-run','dry-run-account','@plan')`,
       [p],
+    ),
+  )
+
+/** Una cuenta de una red de verdad, para mirar a dónde manda el plan cada pieza. */
+const conectarCanalEn = (p: ProjectId, platform: string): Promise<unknown> =>
+  h.db.withProject(p, (sql) =>
+    sql.query(
+      `insert into channels (project_id, platform, external_account_id, handle)
+       values ($1,$2,$3,$4)`,
+      [p, platform, `cuenta-${platform}`, `@${platform}`],
     ),
   )
 
@@ -489,6 +506,57 @@ describe('plan.draft', () => {
     const huecos = await huecosDe(VACAS, plan!.id)
     expect(huecos.every((x) => x.evidence.length === 1)).toBe(true)
     expect(huecos.every((x) => x.porque.startsWith('Reparto automático'))).toBe(true)
+  }, 90_000)
+
+  /**
+   * El plan reparte entre las cuentas que existen, no entre las de la lista.
+   *
+   * El reloj llama a este paso con `{ piecesPerWeek: 3 }` y nada más, así que la
+   * rotación salía de la lista por defecto —Instagram, YouTube, TikTok— hubiera o
+   * no cuenta conectada. Un proyecto con solo YouTube recibía dos tercios del mes
+   * repartidos entre dos redes donde no puede publicar: veinte huecos que se
+   * escriben, se montan y no llegan a ninguna parte.
+   */
+  it('el plan rota entre los canales conectados, no entre los de la lista', async () => {
+    await conectarCanalEn(VACAS, 'youtube')
+    await conectarCanalEn(VACAS, 'tiktok')
+    router.siempre({ slots: [] })
+
+    await ejecutar(VACAS, SOLO('plan.draft', PLAN_DE_30))
+
+    const [plan] = await planes(VACAS)
+    const redes = new Set((await huecosDe(VACAS, plan!.id)).map((x) => x.platform))
+    expect([...redes].sort()).toEqual(['tiktok', 'youtube'])
+  }, 90_000)
+
+  /**
+   * Pero lo que se pide a mano manda. Planificar para una red antes de conectar
+   * la cuenta es una forma legítima de empezar: primero se decide qué se quiere
+   * hacer y después se abre el canal.
+   */
+  it('la lista que se pide a mano manda sobre lo conectado', async () => {
+    await conectarCanalEn(VACAS, 'youtube')
+    router.siempre({ slots: [] })
+
+    await ejecutar(
+      VACAS,
+      SOLO('plan.draft', { days: 30, cadence: { piecesPerWeek: 3, platforms: ['tiktok'] } }),
+    )
+
+    const [plan] = await planes(VACAS)
+    const redes = new Set((await huecosDe(VACAS, plan!.id)).map((x) => x.platform))
+    expect([...redes]).toEqual(['tiktok'])
+  }, 90_000)
+
+  /** Y sin ninguna cuenta conectada el plan sale igual: es lo que se mira el primer día. */
+  it('sin cuentas conectadas el plan sale con la lista de siempre', async () => {
+    router.siempre({ slots: [] })
+
+    await ejecutar(VACAS, SOLO('plan.draft', PLAN_DE_30))
+
+    const [plan] = await planes(VACAS)
+    const redes = new Set((await huecosDe(VACAS, plan!.id)).map((x) => x.platform))
+    expect([...redes].sort()).toEqual(['instagram', 'tiktok', 'youtube'])
   }, 90_000)
 
   it('sin nada investigado avisa de que el plan no tiene respaldo', async () => {
@@ -757,6 +825,31 @@ const aprobaciones = (p: ProjectId): Promise<{ action: string; status: string }[
     sql.query<{ action: string; status: string }>(`select action, status from approvals`),
   )
 
+/** Da el visto bueno a lo que esté esperando y deja que el motor siga. */
+async function aprobarTodo(p: ProjectId): Promise<number> {
+  const filas = await h.db.withProject(p, (sql) =>
+    sql.query<{ id: string }>(
+      `update approvals set status = 'approved', decided_at = now(), decided_by = 'user:alberto'
+        where status = 'pending' returning id`,
+    ),
+  )
+  if (filas.length === 0) return 0
+  for (let i = 0; i < 12; i++) {
+    const rep = await tick(deps(), { batch: 5, lanes: ['inline', 'heavy'], concurrencyPerProject: 4 })
+    if (rep.processed === 0 && rep.runsCreated === 0 && rep.approvalsResumed === 0) break
+  }
+  return filas.length
+}
+
+/** El hueco del plan, tal y como lo leería el calendario. */
+const hueco = (p: ProjectId): Promise<{ status: string; platform: string; publication_id: string | null }> =>
+  h.db.withProject(p, (sql) =>
+    sql.one<{ status: string; platform: string; publication_id: string | null }>(
+      `select status, platform, publication_id from content_plan_slots
+        where script_id is not null order by created_at limit 1`,
+    ),
+  )
+
 describe('plan.propose', () => {
   /**
    * LA prueba de la v3, y la que faltaba para que «encárgate» signifique algo.
@@ -908,6 +1001,84 @@ describe('plan.propose', () => {
     expect(
       await h.db.withProject(VACAS, (sql) => sql.query(`select 1 from publications`)),
     ).toEqual([])
+  }, 120_000)
+
+  /**
+   * La pieza va a la red que el plan eligió, no a todas las que haya.
+   *
+   * El hueco dice a dónde va y por qué, y `content.social` escribió el texto para
+   * ESA red. Ofrecerla además al resto de cuentas conectadas publicaría en dos
+   * sitios con el texto de uno, y pondría dos envíos en la bandeja donde el plan
+   * pedía uno.
+   */
+  it('la pieza sale a la red del hueco, no a todas las conectadas', async () => {
+    await conectarCanalEn(VACAS, 'instagram')
+    await conectarCanalEn(VACAS, 'youtube')
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const h1 = await hueco(VACAS)
+    const envios = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ platform: string }>(`select platform from publications`),
+    )
+    expect(envios).toEqual([{ platform: h1.platform }])
+    expect(await aprobaciones(VACAS)).toHaveLength(1)
+  }, 120_000)
+})
+
+// ---------------------------------------------------------------------------
+// El calendario, contando lo que de verdad pasó
+// ---------------------------------------------------------------------------
+
+/**
+ * La migración `0015` dejó escrito el camino de un hueco:
+ * `planned → ideated → scripted → scheduled → published`. Solo se recorrían los
+ * tres primeros tramos: `plan.bind` movía el hueco a `scheduled` si ya existía
+ * la publicación, y nunca existía —`bind` corre en el ciclo del plan y la
+ * publicación nace en el de publicación, después—. El calendario decía «guion
+ * escrito» de una pieza que esperaba el visto bueno, y lo seguía diciendo cuando
+ * ya estaba publicada: `plan.advance` solo vuelve a mirar los huecos en
+ * `planned`, así que ese estado se quedaba puesto para siempre.
+ */
+describe('el hueco cuenta en qué punto está', () => {
+  it('en cuanto el envío existe, el hueco deja de decir «guion escrito»', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const h1 = await hueco(VACAS)
+    expect(h1.status).toBe('scheduled')
+    expect(h1.publication_id).not.toBeNull()
+  }, 120_000)
+
+  it('y cuando la pieza sale de verdad, el hueco queda publicado', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+    expect(await aprobarTodo(VACAS)).toBe(1)
+
+    const envio = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string }>(`select state from publications`),
+    )
+    expect(envio.state).toBe('published')
+    expect((await hueco(VACAS)).status).toBe('published')
+  }, 120_000)
+
+  /**
+   * Y sin envío, el hueco no se adelanta. Un calendario que dijera «en cola»
+   * cuando no hay cola sería peor que uno que no dice nada: se confía en él.
+   */
+  it('sin canal conectado el hueco se queda en «guion escrito»', async () => {
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+
+    const h1 = await hueco(VACAS)
+    expect(h1.status).toBe('scripted')
+    expect(h1.publication_id).toBeNull()
   }, 120_000)
 })
 

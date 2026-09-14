@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 1003 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 1010 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -92,7 +92,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**1003 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**1010 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -310,6 +310,34 @@ vacío, que sirve de testigo del aislamiento.
     apagado ni siquiera un sí saca nada. Cinco pruebas nuevas, una de ellas
     recorre el camino entero: del plan vacío a `publish.send` esperando visto
     bueno, con el MP4 ya apuntado en el envío.
+
+17. **Y el calendario dejó de mentir.** Tres cosas que solo se ven cuando el
+    circuito llega hasta el final, y que aparecieron al mirar el paso siguiente
+    al de arriba. **Una**: el camino de un hueco está escrito en la migración
+    `0015` —`planned → ideated → scripted → scheduled → published`— y solo se
+    recorrían los tres primeros tramos. `plan.bind` movía el hueco a
+    «programado» **si ya existía la publicación**, y nunca existía: `bind` corre
+    en el ciclo del plan y la publicación nace después, en el de publicación.
+    Los dos últimos estados eran código muerto, así que el calendario decía
+    «guion escrito» de una pieza que estaba esperando el visto bueno —y lo
+    seguía diciendo cuando ya estaba publicada, para siempre, porque
+    `plan.advance` solo vuelve a mirar los huecos en `planned`. Ahora el hueco lo
+    mueve quien mueve la publicación: pasa a «en cola para salir» cuando el envío
+    se escribe y a «publicado» cuando sale de verdad, también si quien lo cierra
+    es la reconciliación. **Dos**: el plan repartía el mes entre Instagram,
+    YouTube y TikTok por defecto, hubiera cuentas conectadas o no. Un proyecto
+    con solo YouTube recibía dos tercios del mes en redes donde no puede
+    publicar: veinte huecos que se escriben, se montan y no llegan a ninguna
+    parte. Ahora rota entre los canales conectados; lo que se pide a mano sigue
+    mandando —planificar antes de conectar es una forma legítima de empezar— y
+    sin ninguna cuenta el plan sale igual con la lista de siempre, que es lo que
+    se mira el primer día. **Tres**: la pieza sale a la red que el hueco eligió,
+    no a todas las conectadas. El texto de publicación se escribe para ESA red y
+    para ninguna otra, así que ofrecerla a las tres cuentas publicaría en tres
+    sitios con el texto de una y pondría tres aprobaciones donde el plan pedía
+    una. Si la red del hueco no está conectada, manda lo que haya —que es lo que
+    hace el botón «Publicar» de la pantalla, y lo que mantiene utilizable el
+    canal de ensayo. Siete pruebas nuevas.
 
 ## Lo siguiente, en orden
 

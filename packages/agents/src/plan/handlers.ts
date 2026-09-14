@@ -49,8 +49,16 @@ export interface PlanDeps {
    * ni siquiera entonces sale nada. Sin esta dependencia el modo autónomo
    * investigaba, planificaba, escribía y montaba el vídeo —y ahí se quedaba,
    * con la bandeja de aprobaciones vacía para siempre.
+   *
+   * `plataformas` es a dónde va la pieza: la red que el plan eligió para ese
+   * hueco. Vacío significa «a donde se pueda», que es lo que hace el publicador
+   * cuando lo lanza una persona desde la pantalla.
    */
-  proponer?: (projectId: ProjectId, scriptId: string) => Promise<string | null>
+  proponer?: (
+    projectId: ProjectId,
+    scriptId: string,
+    plataformas: readonly string[],
+  ) => Promise<string | null>
 }
 
 interface FilaPlan {
@@ -152,7 +160,7 @@ const VACIO_PLAN = (motivo: string) => ({
 export function createPlanDraft(deps: PlanDeps): StepHandler {
   return async (ctx) => {
     const dias = Math.min(Math.max(Math.round(Number(ctx.params['days'] ?? 30)) || 30, 1), 120)
-    const cadencia = cadenciaValida(ctx.params['cadence'])
+    const cadencia = await cadenciaDelProyecto(ctx, ctx.params['cadence'])
     const hoy = await hoyEn(ctx)
 
     // Idempotente a propósito: esto lo va a llamar un reloj todos los días y
@@ -692,6 +700,11 @@ export const planBind: StepHandler = async (ctx) => {
  *    un reintento del paso, una segunda vuelta del ciclo o un `plan.cycle`
  *    lanzado a mano no ofrecen la misma pieza dos veces.
  *
+ * 4. **A la red que eligió el plan**, cuando esa red está conectada. El hueco
+ *    dice a dónde va la pieza y por qué, y el texto se escribió para ese sitio:
+ *    mandarla además a las otras dos cuentas conectadas sería publicar en tres
+ *    sitios con el texto de uno, y triplicar la bandeja por pieza.
+ *
  * Lo que este paso NO hace es publicar. Ni puede: PUBLISH arranca en nivel 1
  * —prepara y espera un clic (ADR-0013)— y el pestillo `PUBLISH_LIVE` es una
  * segunda cerradura por detrás de esa. Esto solo hace que lo que ya estaba
@@ -700,10 +713,14 @@ export const planBind: StepHandler = async (ctx) => {
 const PROPUESTO = (campos: {
   scriptId?: string | null
   runId?: string | null
+  platforms?: readonly string[]
   motivo: string | null
 }) => ({
   scriptId: campos.scriptId ?? null,
   runId: campos.runId ?? null,
+  // Copia y no la misma lista: la salida de un paso se guarda como JSON, y
+  // `readonly string[]` no lo es para el compilador.
+  platforms: [...(campos.platforms ?? [])],
   propuesto: Boolean(campos.runId),
   motivo: campos.motivo,
 })
@@ -728,14 +745,37 @@ export function createPlanPropose(deps: PlanDeps): StepHandler {
     }
 
     const canales = await ctx.db.run((sql) =>
-      sql.one<{ n: string }>(`select count(*)::text as n from channels where status = 'connected'`),
+      sql.query<{ platform: string }>(
+        `select distinct platform from channels where status = 'connected'`,
+      ),
     )
-    if (Number(canales.n) === 0) {
+    if (canales.length === 0) {
       // Sin aviso: es el estado normal de un proyecto recién creado y el sitio
       // donde eso se arregla —«Conexiones»— ya lo dice. Un evento por vuelta
       // sería ruido diario contando algo que nadie ha roto.
       return PROPUESTO({ scriptId, motivo: 'el proyecto no tiene ningún canal conectado' })
     }
+
+    // A dónde va. El hueco lo decidió el plan y lo dejó escrito con su porqué, y
+    // `content.social` escribió el texto para esa red y para ninguna otra: sin
+    // decirlo, la pieza saldría a las tres cuentas conectadas con el texto de
+    // una. Se prefiere en vez de exigirse a propósito. Los huecos solo pueden
+    // decir una de las seis redes de verdad (migración 0015), así que un proyecto
+    // que solo tenga conectado el canal de ensayo no acertaría nunca, y quedarse
+    // sin ofrecer nada por eso convertiría la prueba de fuego del sistema en algo
+    // que no se puede ensayar. Cuando la red del hueco no está, manda lo que hay
+    // —que es exactamente lo que hace el botón «Publicar» de la pantalla.
+    const slotId = leerDeSalidas(ctx, 'slotId')
+    const hueco = slotId
+      ? await ctx.db.run((sql) =>
+          sql.maybeOne<{ platform: string }>(
+            `select platform from content_plan_slots where id = $1`,
+            [slotId],
+          ),
+        )
+      : null
+    const destino =
+      hueco && canales.some((c) => c.platform === hueco.platform) ? [hueco.platform] : []
 
     // La misma condición que mira `publish.plan` al elegir archivo (`done` y con
     // ruta), preguntada antes de crear nada. Un envío sin vídeo se planifica
@@ -761,8 +801,10 @@ export function createPlanPropose(deps: PlanDeps): StepHandler {
       return PROPUESTO({ scriptId, motivo: 'el guion todavía no tiene ningún vídeo montado' })
     }
 
-    const runId = await deps.proponer(ctx.scope.projectId, scriptId)
-    if (!runId) return PROPUESTO({ scriptId, motivo: 'esta pieza ya se había propuesto' })
+    const runId = await deps.proponer(ctx.scope.projectId, scriptId, destino)
+    if (!runId) {
+      return PROPUESTO({ scriptId, platforms: destino, motivo: 'esta pieza ya se había propuesto' })
+    }
 
     await ctx.emit({
       kind: 'plan.propuesta',
@@ -770,9 +812,9 @@ export function createPlanPropose(deps: PlanDeps): StepHandler {
       subjectType: 'script',
       subjectId: scriptId,
       summary: 'La pieza del día está lista y espera tu visto bueno para salir',
-      data: { scriptId, runId },
+      data: { scriptId, runId, platforms: destino },
     })
-    return PROPUESTO({ scriptId, runId, motivo: null })
+    return PROPUESTO({ scriptId, runId, platforms: destino, motivo: null })
   }
 }
 
@@ -1010,6 +1052,46 @@ function cadenciaValida(bruto: unknown): Cadencia {
     ...cad,
     platforms: canales.length > 0 ? canales : normalizarCadencia(undefined).platforms,
   }
+}
+
+/**
+ * La cadencia, pero rotando entre los canales que el proyecto tiene de verdad.
+ *
+ * El reloj llama a este paso con `{ piecesPerWeek: 3 }` y nada más, así que la
+ * lista de redes salía de la de por defecto —Instagram, YouTube, TikTok— hubiera
+ * o no cuenta conectada. Un proyecto con solo YouTube recibía dos tercios del
+ * mes repartidos entre dos sitios donde no puede publicar: veinte huecos que se
+ * escriben, se montan y no llegan a ninguna parte. Gasto de modelo y de disco
+ * para un calendario que promete lo que no puede cumplir.
+ *
+ * Lo que se declara a mano manda: quien pide un plan para TikTok lo quiere para
+ * TikTok, aunque todavía no haya conectado la cuenta —planificar antes de
+ * conectar es una forma legítima de empezar—. Y sin ninguna red conectada se
+ * vuelve a la lista de por defecto, que es lo que permite ver un plan completo
+ * el primer día, antes de conectar nada.
+ */
+async function cadenciaDelProyecto(
+  ctx: Parameters<StepHandler>[0],
+  bruto: unknown,
+): Promise<Cadencia> {
+  const cadencia = cadenciaValida(bruto)
+  const pedidas = ((bruto ?? {}) as JsonObject)['platforms']
+  const declarada =
+    Array.isArray(pedidas) &&
+    pedidas.some((p) => typeof p === 'string' && PLATAFORMAS.includes(p.toLowerCase()))
+  if (declarada) return cadencia
+
+  const canales = await ctx.db.run((sql) =>
+    sql.query<{ platform: string }>(
+      `select distinct platform from channels where status = 'connected' order by platform`,
+    ),
+  )
+  // El canal de ensayo no entra: no es una red, es un sumidero para probar. Cae
+  // fuera solo, porque `PLATAFORMAS` son las seis que acepta la base.
+  const conectados = canales
+    .map((c) => c.platform.toLowerCase())
+    .filter((p) => PLATAFORMAS.includes(p))
+  return conectados.length > 0 ? { ...cadencia, platforms: conectados } : cadencia
 }
 
 /**

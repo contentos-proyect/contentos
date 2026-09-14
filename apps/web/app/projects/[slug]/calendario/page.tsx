@@ -78,7 +78,11 @@ const ESTADO_HUECO: Record<string, { texto: string; clase: string }> = {
   planned: { texto: 'por preparar', clase: '' },
   ideated: { texto: 'idea lista', clase: '' },
   scripted: { texto: 'guion escrito', clase: 'ok' },
-  scheduled: { texto: 'programado', clase: 'ok' },
+  // «En cola» y no «programado»: desde que el envío existe hasta que sale puede
+  // estar esperando el visto bueno o esperando su hora, y el hueco no distingue
+  // una cosa de la otra. Lo que las dos comparten —y lo único que hay que saber
+  // mirando el calendario— es que la pieza ya no depende de que nadie la escriba.
+  scheduled: { texto: 'en cola para salir', clase: 'ok' },
   published: { texto: 'publicado', clase: 'ok' },
   skipped: { texto: 'saltado', clase: 'warn' },
   failed: { texto: 'falló', clase: 'err' },

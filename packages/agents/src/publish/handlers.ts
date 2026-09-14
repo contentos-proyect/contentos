@@ -6,6 +6,7 @@ import {
   type Publisher,
 } from '@contentos/publish'
 import { aspectoParaPlataforma } from '@contentos/video'
+import { marcarHuecoProgramado, marcarHuecoPublicado } from '../plan/huecos'
 import { leerId } from '../salidas'
 import { resolverPublisher, type FabricaEnVivo } from './vivo'
 
@@ -94,9 +95,15 @@ export const publishPlan: StepHandler = async (ctx) => {
   if (!guion) return VACIO_PLAN('no hay guion que publicar')
   if (guion.status === 'rejected') return VACIO_PLAN('el guion está rechazado')
 
-  const plataformas = (
-    Array.isArray(ctx.params['platforms']) ? (ctx.params['platforms'] as unknown[]) : []
-  ).filter((p): p is string => typeof p === 'string')
+  // A qué redes. Por la entrada de la ejecución igual que el guion, y por el
+  // mismo motivo: el ciclo que arranca el plan trae escrito dónde va la pieza
+  // —lo decidió el hueco, con su porqué, y `content.social` escribió el texto
+  // para ESA red y para ninguna otra—. Sin leerlo de aquí, la pieza del día
+  // saldría a todos los canales conectados con el texto de uno solo.
+  const pedidas = ctx.params['platforms'] ?? ctx.input['platforms']
+  const plataformas = (Array.isArray(pedidas) ? (pedidas as unknown[]) : []).filter(
+    (p): p is string => typeof p === 'string',
+  )
 
   // Solo canales de ESTE proyecto y en estado utilizable. El aislamiento por
   // filas ya lo garantiza, pero la consulta lo dice igual: quien lea esto
@@ -175,6 +182,13 @@ export const publishPlan: StepHandler = async (ctx) => {
     }
   }
 
+  // Si esta pieza salió de un hueco del plan, el hueco se entera. Se hace aquí y
+  // no en `plan.bind` porque cuando `bind` corre todavía no hay publicación
+  // ninguna: es este paso el que la crea. Sin esto el calendario se quedaba
+  // diciendo «guion escrito» para una pieza que ya estaba esperando el visto
+  // bueno, y lo seguía diciendo después de publicarla.
+  const slotId = await marcarHuecoProgramado(ctx, guion.id)
+
   // Un envío sin archivo no se esconde. El adaptador va a fallar con «este envío
   // no tiene ningún vídeo asociado» cuando le toque, y eso pasará minutos u
   // horas después; decirlo al planificar es decirlo cuando todavía se puede
@@ -192,13 +206,14 @@ export const publishPlan: StepHandler = async (ctx) => {
     })
   }
 
-  return { publicaciones: creadas, motivo: null, scriptId: guion.id, conVideo, sinVideo }
+  return { publicaciones: creadas, motivo: null, scriptId: guion.id, slotId, conVideo, sinVideo }
 }
 
 const VACIO_PLAN = (motivo: string) => ({
   publicaciones: 0,
   motivo,
   scriptId: null,
+  slotId: null,
   conVideo: 0,
   sinVideo: 0,
 })
@@ -422,6 +437,7 @@ async function marcarPublicada(
       [pub.id, externalId, url ?? null],
     ),
   )
+  await marcarHuecoPublicado(ctx, pub.id)
 }
 
 async function marcarFallo(
@@ -482,6 +498,10 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
             [fila.id, veredicto.resultado.externalId, veredicto.resultado.url ?? null],
           ),
         )
+        // El hueco del plan también se cierra por aquí. Un envío que se quedó en
+        // el aire y resultó haber llegado está publicado igual, y el calendario
+        // que lo enseñara «en cola» estaría contando el fallo, no el resultado.
+        await marcarHuecoPublicado(ctx, fila.id)
         cerradas++
       } else if (veredicto.accion === 'reenviar') {
         // Se sabe que NO llegó: se devuelve a la cola para que salga otra vez.
