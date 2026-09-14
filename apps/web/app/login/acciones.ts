@@ -51,7 +51,12 @@ export async function crearPrimeraCuenta(
   try {
     await crearUsuario(email, contrasena)
   } catch (err) {
-    return err instanceof Error ? err.message : 'No se pudo crear la cuenta.'
+    // Al registro, no a la pantalla. Lo que llega aquí es lo que diga la base en
+    // crudo —«duplicate key value violates unique constraint…»—, que no ayuda a
+    // quien lo lee y sí cuenta cosas de dentro a quien todavía no ha entrado.
+    // Lo que puede fallar de forma esperable ya está comprobado ahí arriba.
+    console.error('[login] no se pudo crear la primera cuenta', err)
+    return 'No se pudo crear la cuenta. El motivo está en los registros del servidor.'
   }
 
   const cabeceras = await headers()

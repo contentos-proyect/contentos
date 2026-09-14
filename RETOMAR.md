@@ -280,6 +280,15 @@ vacío, que sirve de testigo del aislamiento.
     pagar y publicar—, y GINO lo añade a «cómo está el sistema» cuando hay algún
     canal real conectado. El de ensayo no cuenta: ese no envía por diseño.
 
+15. **Y la puerta ya no cuenta de más.** El login es lo único que se ve sin haber
+    entrado, y enseñaba en pantalla el error de la base tal cual: cuando no
+    responde, ese mensaje trae dentro el anfitrión y el usuario con los que se
+    intentó conectar, y al crear la primera cuenta salía el «duplicate key value
+    violates unique constraint» en bruto. Ahora el detalle va siempre al registro
+    del servidor y a la pantalla solo fuera de producción. En local se diagnostica
+    igual de rápido; desplegado, un desconocido ve «no se puede comprobar quién
+    eres» y nada más.
+
 ## Lo siguiente, en orden
 
 1. **Las claves de la lista de abajo.** Es lo único que separa al sistema de
