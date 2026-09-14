@@ -33,7 +33,7 @@ izquierda a derecha: nada llega a `VERIFICADO` sin pasar por los anteriores.
 | Groq                   | Texto · transcripción                    | **IMPLEMENTADO** | `GROQ_API_KEY`                                 | D · credencial  | `npm run doctor`       |
 | OpenRouter             | Texto · visión (modelos `:free`)         | **IMPLEMENTADO** | `OPENROUTER_API_KEY`                           | D · credencial  | `npm run doctor`       |
 | Mistral                | Respaldo para leer capturas              | **IMPLEMENTADO** | `MISTRAL_API_KEY`                              | D · credencial  | `npm run doctor`       |
-| Supabase               | Base de datos desplegada                 | **IMPLEMENTADO** | `DATABASE_URL`                                 | E · infra       | `npm run doctor`       |
+| Supabase               | Base de datos desplegada                 | **IMPLEMENTADO** | `DATABASE_URL`                                 | E · infra ⛔    | `npm run doctor`       |
 | Vercel                 | Dónde vive la web                        | **IMPLEMENTADO** | (varias)                                       | E · infra       | abrir la URL           |
 | Reloj (pg_cron)        | Que el motor avance solo                 | **IMPLEMENTADO** | `WORKER_SECRET`                                | E · infra       | `system_heartbeat`     |
 | Google Cloud (OAuth)   | Subir a YouTube · leer Drive             | **IMPLEMENTADO** | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | D · credencial  | conectar en Conexiones |
@@ -53,7 +53,7 @@ No hace falta hacerlo todo, ni en un día. Tres tandas, en este orden:
 
 1. **[Permiso de Actions en el token](#1-permiso-de-actions-en-el-token-de-github)** · 2 minutos. Desbloquea que yo lea los fallos de la CI en vez de reconstruirlos commit a commit.
 2. **[CONTENTOS_KEK](#2-contentos_kek-la-clave-maestra)** + **[Cloudflare](#3-cloudflare-workers-ai)** + **[Google AI](#4-google-ai-studio-gemini)** · 15 minutos. Con esto el sistema genera imágenes, lee capturas y escribe textos de verdad, en local y gratis.
-3. **[Supabase](#7-supabase-la-base-de-datos-de-verdad)** + **[Vercel](#8-vercel-la-instalacion-publica)** + **[el reloj](#9-el-reloj-que-el-motor-avance-solo)** · una tarde. Es lo que convierte «gestiona los próximos treinta días» en algo que ocurre sin que nadie mire.
+3. **[Supabase](#7-supabase-la-base-de-datos-de-verdad)** + **[Vercel](#8-vercel-la-instalacion-publica)** + **[el reloj](#9-el-reloj-que-el-motor-avance-solo)** · una tarde. Es lo que convierte «gestiona los próximos treinta días» en algo que ocurre sin que nadie mire. **⛔ Empieza por leer el aviso del punto 7: tu cuota gratuita de Supabase está agotada y esa tanda no se puede terminar hoy.**
 
 Lo de las plataformas (YouTube, Meta, TikTok) va después, y tiene su propio
 ritmo porque **depende de revisiones ajenas que tardan días**.
@@ -287,8 +287,38 @@ de Node, sobre `./.data/contentos`. Funciona y es real, pero **vive en este
 ordenador**. Para que ContentOS trabaje con el portátil apagado, la base tiene
 que estar en la nube. Y además es donde vive el reloj (punto 9).
 
+> **⛔ Antes de intentarlo: tu cuota gratuita de Supabase está agotada.**
+>
+> Lo he comprobado hoy (14/09/2026) leyendo tu cuenta, solo lectura: tu
+> organización —`sanguialbertcod@gmail.com's Org`, plan **free**— tiene **dos
+> proyectos activos**, `DinerControl` y `dinercontrol-prod`, los dos en marcha.
+> Y el plan gratuito de Supabase da derecho a **dos proyectos activos**, contados
+> por usuario propietario sobre todas sus organizaciones; los proyectos en pausa
+> no cuentan ([FAQ de facturación de Supabase](https://supabase.com/docs/guides/platform/billing-faq),
+> verificado hoy).
+>
+> O sea: **«New project» te va a rechazar**, y crear otra organización no lo
+> arregla porque el límite te sigue a ti. No es un fallo de ContentOS ni algo que
+> yo pueda resolver desde aquí. Las salidas son tuyas, y ninguna es obvia:
+>
+> 1. **Pausar el proyecto de Supabase que ya no uses.** Yo no toco nada de
+>    DinerControl, ni para mirar si uno de los dos está de más: esa decisión y esa
+>    mano son tuyas.
+> 2. **Pasar la organización a Pro** (de pago). No lo contrato ni lo activo sin
+>    que me lo digas tú.
+> 3. **Otro Postgres gestionado gratuito.** Antes de mandarte a ninguno hay que
+>    verificar que soporta las cuatro extensiones de las que depende el sistema
+>    —`pgvector`, `pgmq`, `pg_cron`, `pg_net`—. No te doy un nombre sin
+>    comprobarlo.
+> 4. **Quedarte como estás.** ContentOS funciona hoy entero sobre PGlite, en
+>    local. Lo que no hay así es el reloj: nada avanza con el portátil apagado.
+>
+> Todo lo de abajo sigue siendo correcto **el día que haya sitio para el
+> proyecto**; no lo intentes antes.
+
 - **URL oficial:** https://supabase.com/dashboard
-- **Cuenta necesaria:** cuenta de Supabase (plan gratuito).
+- **Cuenta necesaria:** cuenta de Supabase (plan gratuito, **con un hueco libre**
+  — ver el aviso de arriba).
 - **Navegación exacta:**
   1. **New project**. Región **europea** (la más cercana a donde estén los
      lectores; el plan gratuito no cobra por región).
@@ -366,10 +396,12 @@ borrado de filas viejas y da igual cuándo pase.
 hora por hueco (`content_plan_slots.hour`) pensada como «hora local del
 proyecto», y **hoy nadie la convierte a un instante real**: no existe columna de
 zona horaria del proyecto y la publicación no se programa a esa hora, ocurre
-cuando das el visto bueno. O sea: el calendario enseña «09:00» y el sistema no
-publica a las nueve. No publica a destiempo —no publica solo— pero la pantalla
-promete algo que el motor no hace. Está apuntado en RETOMAR.md como error
-conocido.
+cuando das el visto bueno. El calendario ya no te dice «09:00» sino «prevista
+09:00», con el aviso de que la pieza sale cuando la apruebas —la hora del plan
+es una recomendación suya, no una alarma—. Nunca ha publicado a destiempo: no
+publica solo. Cuando quieras que la hora se cumpla de verdad hay que añadir la
+zona horaria del proyecto y programar el envío; es una función nueva y está
+apuntada como tal en RETOMAR.md (E1).
 
 - **Requisitos previos:** Supabase (punto 7) y Vercel (punto 8) hechos, y
   `npm run db:migrate` aplicado hasta la migración `0014`.

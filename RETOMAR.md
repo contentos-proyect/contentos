@@ -132,7 +132,7 @@ Clasificados por quién puede resolverlos.
 | --- | ------------------------------------------------------ | ------------------ | ---------- |
 | B1  | El token no lee Actions: no puedo ver los fallos de CI | D · credencial     | Alberto    |
 | B2  | No existe `.env.local`: cero credenciales              | B · manual         | Alberto    |
-| B3  | No hay proyecto de Supabase                            | E · infra          | Alberto    |
+| B3  | Supabase: la cuota gratuita está agotada, no cabe otro | E · infra          | Alberto    |
 | B4  | No hay instalación en Vercel                           | E · infra          | Alberto    |
 | B5  | El reloj (pg_cron) está escrito pero no activado       | E · infra          | Alberto    |
 | B6  | Meta exige revisión de app para publicar               | C · aprobación     | Meta       |
@@ -144,6 +144,24 @@ Clasificados por quién puede resolverlos.
 `/actions/workflows` y `/commits/{sha}/check-runs`. Por eso la investigación de
 la CI del 13 y el 14 hubo que hacerla reconstruyendo cada commit en una copia de
 trabajo y pasándole prettier a mano, en vez de leer el registro.
+
+**B3 también está medido, y es peor de lo que parecía.** No es «falta crear el
+proyecto»: **no cabe**. Consultado el 14/09/2026 contra su cuenta (solo lectura):
+la organización `sanguialbertcod@gmail.com's Org` está en plan **free** y tiene
+**dos proyectos activos**, `DinerControl` y `dinercontrol-prod`. El plan gratuito
+de Supabase da derecho a dos proyectos activos por usuario propietario, contados
+sobre todas sus organizaciones —los pausados no cuentan—, así que crear otra
+organización no lo esquiva
+([FAQ de facturación](https://supabase.com/docs/guides/platform/billing-faq),
+verificada ese día). Las cuatro salidas posibles están escritas en el punto 7 de
+[docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md) y **todas son
+decisión suya**: pausar un proyecto de DinerControl (que yo no toco), pagar Pro,
+buscar otro Postgres que traiga `pgvector` + `pgmq` + `pg_cron` + `pg_net` —sin
+verificar eso no se propone ninguno—, o seguir en PGlite y sin reloj.
+
+Esto arrastra a **B4 y B5**: sin base en la nube, la instalación de Vercel no
+tiene a qué conectarse y el reloj no tiene dónde vivir. La tanda «una tarde» de
+la guía **no se puede terminar hoy**, y así está dicho allí.
 
 Nada de lo tipo A (que pueda resolver yo solo) queda abierto.
 
@@ -276,6 +294,11 @@ cada 5 minutos y llamando a la web solo si hay trabajo. Los frenos (15 min entre
 llamadas, 60 si el trabajo pendiente es del carril pesado, 48 llamadas al día)
 viven en la base, no en el código de la función. El SQL exacto de activación
 está en [docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md#9-el-reloj-que-el-motor-avance-solo).
+
+**Y hoy no se puede desplegar**, por una razón que no está en el código: la
+cuota gratuita de Supabase de su cuenta está agotada (B3, [§6](#6-bloqueadores)).
+Sin base en la nube, Vercel no tiene a qué conectarse y el reloj no tiene dónde
+vivir.
 
 Cuando se despliegue: **Root Directory `apps/web`**, y en el panel de Vercel
 poner la Deployment Retention Policy en los plazos más cortos —el almacén de
@@ -431,7 +454,10 @@ según qué:
 3. **Alberto: `CONTENTOS_KEK` + Cloudflare + Google AI** (15 minutos). Con eso
    el sistema genera imágenes y lee capturas de verdad, en local y gratis.
 4. **Verificar** con `npm run doctor` cada una según se ponga.
-5. **Supabase + Vercel + reloj**, y entonces las pruebas de punta a punta.
+5. **Alberto: decidir qué hacer con Supabase** (B3). No es «crear el proyecto»:
+   no cabe uno más en el plan gratuito, y las cuatro salidas son suyas. Hasta que
+   esto se decida, **Vercel y el reloj no se pueden hacer** y las pruebas de punta
+   a punta se quedan en local.
 
 Y lo que **no** va aquí, para que nadie lo retome por error: **E2 y E3 están
 cerrados** (uno era un error mío de auditoría, el otro es una decisión
@@ -502,6 +528,12 @@ Cosas que son verdad fuera del repositorio y que no se deducen del código:
   repositorio**, así que `gh` autenticado con ella devuelve 404, no 403.
 - **El dominio es `contentosredes.top`**, comprado en Alibaba Cloud. De ahí
   cuelgan `CONTENTOS_URL` y las URIs de redirección de OAuth.
+- **La cuota gratuita de Supabase de su cuenta está agotada** (14/09/2026): dos
+  proyectos activos, los dos de DinerControl, en una organización de plan free
+  que da derecho a dos. No cabe un tercero y otra organización no lo esquiva
+  porque el límite va por usuario propietario. Es el bloqueador B3, y arrastra a
+  Vercel y al reloj. **Ninguna sesión debe mandarle a pulsar «New project» sin
+  leer antes el punto 7 de `docs/ACCIONES_DE_ALBERTO.md`.**
 - **La cuota de subida de YouTube es 1 unidad de una bolsa propia de 100 subidas
   diarias**, no 1600 de 10 000. `docs/INTEGRATIONS.md` decía lo segundo y estaba
   mal por dieciséis; el reparto de cuota entre proyectos que iba a construirse
@@ -545,6 +577,10 @@ partir este fichero del diario (`2c1769e`) y corregir los errores conocidos: E1
 deja de prometer una hora que no se cumple, y E2 y E3 estaban mal auditados por
 mí —el primero ya estaba resuelto, el segundo es una decisión, ahora en
 [ADR-0029](docs/ADR/0029-dos-capas-de-vision.md)—.
+
+Y con la auditoría de Supabase hecha contra la cuenta real (B3), que era justo
+lo que pedía el encargo: no mandarle a crear algo que ya existe —ni, como resultó
+ser el caso, algo que no cabe—.
 
 Lo que **no** se puede dar por bueno de esta sesión: que la CI de GitHub esté en
 verde. Está verificada en local con las cinco puertas, y no he podido leer el
