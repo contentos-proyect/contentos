@@ -17,7 +17,7 @@
 nada: el último commit puede estar sin empujar.
 
 El sistema **funciona entero en local y no ha tocado nunca un servicio real.**
-Las once fases están escritas, con 1031 pruebas en verde —incluida la travesía
+Las once fases están escritas, con 1033 pruebas en verde —incluida la travesía
 entera de punta a punta ([§9](#9-tests))—, y cada integración externa está
 probada contra dobles construidos desde la documentación oficial.
 Ninguna credencial está configurada: **no existe `.env.local` en este equipo**.
@@ -234,7 +234,7 @@ que se daba por buena estaba mal por dieciséis.
 
 ## 9. Tests
 
-**1031 pruebas en 54 ficheros**, todas en verde. Cifra sumada de la última
+**1033 pruebas en 55 ficheros**, todas en verde. Cifra sumada de la última
 ejecución de `npm test` (14/09/2026, nueve paquetes). Las cinco puertas de
 `npm run verify` pasaron ese mismo día: 28/28 tareas de turbo, salida 0.
 
@@ -444,6 +444,28 @@ producción que lo justifica. Lo que sigue siendo verdad —y es el coste asumid
 es que **un cambio en el enrutado de visión hay que hacerlo en los dos sitios**,
 y nada lo obliga.
 
+**E1b · Dato medido el 14/09, que cambia al desplegar.** La sesión de PGlite en
+este equipo abre en `Etc/GMT+5` (heredado de `America/Lima`), así que hoy
+`current_date` es la fecha de Lima. **En Supabase será UTC**, y con ello el
+`current_date` de [`plan/handlers.ts:93` y `:473`](packages/agents/src/plan/handlers.ts)
+—el «hoy» del plan y la ventana de `plan.advance`— pasará a cambiar de día a las
+**19:00 hora de Lima**, no a medianoche. No rompe nada hoy (el plan mira un día
+por delante), pero es exactamente la columna de zona horaria que falta en E1.
+
+**E5 · CORREGIDO · `provider_usage` tenía dos definiciones de «hoy».** El router
+apuntaba el gasto con la fecha UTC de Node
+([`usage-store.ts`](packages/agents/src/usage-store.ts)) y el panel del sistema
+lo leía con `current_date`, la fecha de la sesión de Postgres
+(`apps/web/lib/sistema.ts:60`). Con la sesión en `Etc/GMT+5`, **de 19:00 a 23:59
+cada día el panel enseñaba «0 peticiones» con el sistema trabajando**: el gasto
+ya se apuntaba en el día siguiente. El router nunca se equivocó —lee y escribe
+con la misma definición, así que la cuota se respetaba—; mentía la pantalla.
+Arreglado con una sola definición ([`packages/core/src/dia.ts`](packages/core/src/dia.ts),
+`diaDeCuota()`), usada por los dos lados, y vigilado por
+[`usage-store.test.ts`](packages/agents/src/usage-store.test.ts), que fuerza el
+desacuerdo desde dos sesiones separadas por 26 horas en vez de esperar a que dé
+la hora.
+
 **E4 · `docs/INTEGRATIONS.md` §9 está casi vacío** a propósito, pero es deuda:
 ver [§8](#8-integraciones-externas-pendientes).
 
@@ -634,6 +656,11 @@ ser el caso, algo que no cabe—.
 Y con **la travesía de punta a punta ya escrita y en verde** ([§9](#9-tests)):
 un proyecto que va viviendo hacia delante desde vacío hasta pieza publicada,
 con una pausa en vuelo y un rechazo que no resucita por medio.
+
+El cierre de la fase, punto por punto, está en
+**[docs/INFORME_ESTABILIZACION.md](docs/INFORME_ESTABILIZACION.md)**: es una
+instantánea con fecha, no un documento vivo. Dice también, sin adornos, qué
+criterios de terminación **no** se cumplen todavía.
 
 Lo que **no** se puede dar por bueno de esta sesión: que la CI de GitHub esté en
 verde. Está verificada en local con las cinco puertas, y no he podido leer el
