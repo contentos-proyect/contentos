@@ -836,14 +836,20 @@ async function aprobarTodo(p: ProjectId): Promise<number> {
   )
   if (filas.length === 0) return 0
   for (let i = 0; i < 12; i++) {
-    const rep = await tick(deps(), { batch: 5, lanes: ['inline', 'heavy'], concurrencyPerProject: 4 })
+    const rep = await tick(deps(), {
+      batch: 5,
+      lanes: ['inline', 'heavy'],
+      concurrencyPerProject: 4,
+    })
     if (rep.processed === 0 && rep.runsCreated === 0 && rep.approvalsResumed === 0) break
   }
   return filas.length
 }
 
 /** El hueco del plan, tal y como lo leería el calendario. */
-const hueco = (p: ProjectId): Promise<{ status: string; platform: string; publication_id: string | null }> =>
+const hueco = (
+  p: ProjectId,
+): Promise<{ status: string; platform: string; publication_id: string | null }> =>
   h.db.withProject(p, (sql) =>
     sql.one<{ status: string; platform: string; publication_id: string | null }>(
       `select status, platform, publication_id from content_plan_slots
@@ -999,9 +1005,9 @@ describe('plan.propose', () => {
     await ejecutar(VACAS, PLAN_WORKFLOW)
 
     expect(await aprobaciones(VACAS)).toEqual([])
-    expect(
-      await h.db.withProject(VACAS, (sql) => sql.query(`select 1 from publications`)),
-    ).toEqual([])
+    expect(await h.db.withProject(VACAS, (sql) => sql.query(`select 1 from publications`))).toEqual(
+      [],
+    )
   }, 120_000)
 
   /**

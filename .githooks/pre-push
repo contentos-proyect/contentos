@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# Lo barato, antes de empujar.
+#
+# Las dos veces que la CI se ha puesto roja fue por formato y por lint: dos
+# comprobaciones que juntas duran menos de un minuto y que se habían quedado
+# fuera del ritual de local. Enterarse por un correo media hora después es la
+# forma más rápida de acostumbrarse a ignorar los correos de la CI.
+#
+# Corre `verify:rapido` —paridad, formato, lint y tipos— y NO las pruebas ni el
+# build. Esos dos tardan minutos y nunca han sido los que rompieron la CI; un
+# gancho que se hace largo es un gancho que se acaba saltando con --no-verify, y
+# entonces no protege de nada. Lo lento sigue estando en `npm run verify`, que
+# es lo que se corre antes de commitear, y en la propia CI.
+#
+# Se instala solo: scripts/preparar-hooks.mjs apunta core.hooksPath aquí en cada
+# npm install.
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pre-push: npm no está en el PATH; me aparto."
+  exit 0
+fi
+
+echo "pre-push: comprobando paridad, formato, lint y tipos…"
+
+if ! npm run --silent verify:rapido; then
+  echo ""
+  echo "pre-push: esto mismo habría tumbado la CI. Nada empujado."
+  echo "  Formato:  npm run format"
+  echo "  Completo: npm run verify"
+  exit 1
+fi

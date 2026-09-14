@@ -552,7 +552,9 @@ describe('decir que no también es una decisión', () => {
 
     expect(await estadoDelRun(VACAS)).toBe('cancelled')
     const pasos = await h.db.withProject(VACAS, (sql) =>
-      sql.query<{ status: string }>(`select status from run_steps where status = 'awaiting_approval'`),
+      sql.query<{ status: string }>(
+        `select status from run_steps where status = 'awaiting_approval'`,
+      ),
     )
     expect(pasos).toEqual([])
     expect(espia.envios).toHaveLength(0)

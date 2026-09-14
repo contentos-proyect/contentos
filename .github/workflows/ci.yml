@@ -1,3 +1,16 @@
+# La puerta antes de main.
+#
+# Un solo paso de verificación, y a propósito. Cuando esto eran cinco pasos
+# —formato, lint, tipos, pruebas, build— la lista de la CI y la del ritual de
+# local se separaron sin que nadie lo decidiera: prettier vivía solo aquí. El
+# resultado fueron dos tandas de correos "All jobs have failed" por ficheros mal
+# formateados que en local pasaban en verde.
+#
+# Ahora hay una sola lista, la de `npm run verify`, y scripts/paridad-ci.mjs
+# tumba la verificación si este fichero vuelve a ejecutar algo por su cuenta.
+# Se pierde el detalle de qué paso falla en la pestaña de Actions; se gana que
+# lo que te para aquí sea lo mismo que te para antes de empujar. El registro del
+# paso sigue diciendo qué puerta se cerró.
 name: CI
 
 on:
@@ -12,6 +25,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     steps:
       - uses: actions/checkout@v4
 
@@ -22,22 +37,22 @@ jobs:
 
       - run: npm ci
 
-      - name: Formato
-        run: npm run format:check
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Tipos
-        run: npm run typecheck
+      # El repositorio es privado: los minutos de Actions se cuentan (2000 al
+      # mes) y el build de la web solo son ya casi tres. Sin esta caché, cada
+      # empujón vuelve a compilar y a correr las mil pruebas desde cero aunque
+      # el commit solo toque un README. Turbo indexa por contenido, así que un
+      # acierto es correcto por construcción: solo rehace lo que cambió.
+      - name: Caché de turbo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
 
       # Aquí viven los canarios de aislamiento. No necesitan servicios: PGlite
       # levanta un Postgres real dentro del proceso de Node.
       #
       # Si algo de esto se pone rojo, NO se despliega. Un fallo de aislamiento
       # no lanza excepción en producción: devuelve datos de más, en silencio.
-      - name: Pruebas
-        run: npm test
-
-      - name: Build
-        run: npm run build
+      - name: Verificación (la misma orden que en local)
+        run: npm run verify
