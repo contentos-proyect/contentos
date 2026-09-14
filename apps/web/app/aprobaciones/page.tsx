@@ -117,6 +117,15 @@ export default async function Aprobaciones() {
                   Caduca {hace(a.expiresAt)}. Si caduca, no se hace.
                 </p>
               )}
+              {/* Qué pasa si dices que no. Hace falta decirlo porque ahora
+                  rechazar DESHACE: cancela la ejecución y descarta los envíos
+                  que se habían dejado escritos mientras esperaba respuesta.
+                  Un botón que destruye trabajo preparado no puede parecer un
+                  «ya lo veré luego». */}
+              <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
+                Rechazar cancela la ejecución y descarta lo que estuviera preparado. La nota queda
+                guardada con la decisión.
+              </p>
 
               <form action={decidirAction} className="pie-form">
                 <input type="hidden" name="projectId" value={a.projectId} />
