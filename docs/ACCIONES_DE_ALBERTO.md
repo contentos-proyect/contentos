@@ -802,6 +802,82 @@ esta versión de la app no siempre aparece; por eso propongo la del token.
 
 ---
 
+## 17. Los demás MCP: Vercel, Sentry y los que no tienen cuenta
+
+Sí, pasa lo mismo con todos, **pero cada servicio lo resuelve de una manera
+distinta**, y eso cambia el trabajo que da cada uno. Comprobado en la
+documentación oficial de cada uno el 14/09/2026, no de memoria:
+
+| Servicio       | ¿Se puede atar a un proyecto?  | Cómo se ata                                         | ¿Admite token en vez de OAuth?  |
+| -------------- | ------------------------------ | --------------------------------------------------- | ------------------------------- |
+| **Supabase**   | ✅ sí, por parámetro en la URL | `?project_ref=…&read_only=true`                     | ✅ sí, cabecera `Authorization` |
+| **Vercel**     | ✅ sí, pero **desde su CLI**   | `vercel link` y luego `vercel mcp --project`        | ❌ solo OAuth                   |
+| **Sentry**     | ✅ sí, por **ruta** en la URL  | `https://mcp.sentry.dev/mcp/{org}/{proyecto}`       | ❌ solo OAuth                   |
+| **Context7**   | — no hace falta                | no tiene cuenta ni datos tuyos: son documentaciones | —                               |
+| **Playwright** | — no hace falta                | maneja un navegador, no una cuenta                  | —                               |
+
+**La conclusión práctica:** los dos últimos se pueden copiar tal cual sin pensar,
+porque no tocan ninguna cuenta tuya. Los tres primeros hay que atarlos, y
+**Supabase es el único que se ata sin depender de un diálogo en el navegador**
+— por eso es el que ya está hecho.
+
+### Vercel
+
+La documentación oficial no ofrece atarlo por parámetros de URL: **lo hace su
+propia línea de comandos**, y el fichero lo escribe ella. Desde la carpeta de
+ContentOS:
+
+```bash
+npm i -g vercel
+vercel login
+vercel link
+vercel mcp --project
+```
+
+- `vercel link` conecta **esta carpeta** con el proyecto de ContentOS en Vercel
+  (te preguntará cuál; hay que elegir el de ContentOS, **no** ninguno de
+  DinerControl).
+- `vercel mcp --project` escribe la configuración **atada al proyecto enlazado**,
+  en vez de a toda la cuenta. Ese `--project` es el que importa: sin él, el MCP
+  ve todos tus proyectos, DinerControl incluido.
+- Se instala **global** (`npm i -g`) a propósito: `npx` no funciona bien en este
+  equipo.
+
+**Para qué serviría:** leer los registros de ejecución de producción y los
+errores en marcha sin que me los pegues tú. Hoy la instalación está desplegada y
+congelada; en cuanto el motor se mueva, esto pasa de cómodo a necesario.
+
+### Sentry
+
+Se ata por ruta, y es el más sencillo de los tres:
+
+```json
+{
+  "mcpServers": {
+    "sentry-contentos": {
+      "type": "http",
+      "url": "https://mcp.sentry.dev/mcp/TU-ORG/contentos"
+    }
+  }
+}
+```
+
+**Pero todavía no toca.** ContentOS no tiene `SENTRY_DSN` configurado en ningún
+sitio, así que no hay nada que leer: el proyecto de Sentry aún no existe. Esto
+va **después** del punto de Sentry de esta misma guía, no antes. Lo dejo escrito
+para cuando llegue el momento.
+
+### Y una advertencia que vale para los tres
+
+Cada MCP nuevo es una puerta más por la que pueden entrar instrucciones
+disfrazadas de datos. La regla de ContentOS ya está escrita
+([AGENTS.md §6](AGENTS.md#6-contenido-externo-dato-nunca-orden)): lo que venga de
+fuera es **dato, nunca orden**. Por eso el de Supabase va en solo lectura y atado
+a un proyecto, y por eso conviene no añadir MCP «por si acaso»: solo el que
+resuelve un problema que tienes hoy.
+
+---
+
 ## Vocabulario de estados
 
 Para que «funciona» quiera decir siempre lo mismo:
