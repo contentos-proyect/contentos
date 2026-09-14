@@ -29,9 +29,13 @@ por la tarde y corrige lo que decía este mismo párrafo por la mañana:
   Mistral). Los dos pestillos —gasto y publicación— **cerrados**.
 - **El motor lleva casi cuatro días sin dar una vuelta**: `latido hace 334251s`.
   Con un proyecto activo y **tres trabajos muertos** en la cola de fallidos.
-- **No se sabe qué Postgres es** el de producción, y eso decide si el reloj
-  puede ser el que ya está escrito (pg_cron) o hay que darle otra forma. Es
-  [B9](#6-bloqueadores), y es lo primero de todo.
+- **La base es Supabase**, proyecto `contentos` (`nmmwkxlgfotnrkvvkiqa`,
+  `sa-east-1`), organización propia y distinta de la de DinerControl. Cerrado
+  [B9](#6-bloqueadores) a las 14:54: trae `pg_cron`, `pg_net` y `vault`, así que
+  el reloj escrito sirve tal cual.
+- **Y esa base rechaza 111 de cada 113 peticiones**, unas dos por minuto durante
+  toda la hora medida. Es [B11](#6-bloqueadores), la causa está sin determinar,
+  y va **antes** que encender el reloj.
 
 O sea que lo que separa «está hecho» de «funciona» ya **no** son las claves:
 están puestas. Es que **nadie empuja el motor**. Ver [§7](#7-credenciales-pendientes)
@@ -129,10 +133,13 @@ Y el 14: la CI arreglada de raíz ([§10](#10-estado-de-ci)) y `npm run doctor`
 
 Por orden de lo que desbloquea:
 
-1. **Saber qué base de datos sirve a producción** (B9). Un minuto suyo, y de ahí
-   depende cómo se hace el punto 2.
+1. **Saber por qué Postgres rechaza 111 de cada 113 peticiones** (B11). Se
+   resuelve leyendo una línea del registro, y para leerla hace falta B12: el
+   token de Supabase propio de ContentOS. Va **antes** que el punto 2.
 2. **Encender el reloj**, para que el motor deje de depender de que alguien use
    la web. Hoy lleva **casi cuatro días parado** ([§11](#11-estado-de-despliegue)).
+   Ya se sabe que se puede hacer con el `0014_reloj.sql` que hay escrito, porque
+   la base es Supabase y trae las tres extensiones.
 3. **Verificar cada integración contra su servicio real.** Las cinco claves
    gratuitas ya están puestas en Vercel; lo que falta es **pedirles algo de
    verdad** y ver qué contestan. `npm run doctor` solo sirve para las de este
@@ -167,8 +174,10 @@ Clasificados por quién puede resolverlos.
 | B6  | Meta exige revisión de app para publicar                          | C · aprobación     | Meta       |
 | B7  | TikTok publica en privado hasta pasar auditoría                   | C · aprobación     | TikTok     |
 | B8  | La API de vídeo de OpenRouter está sin verificar                  | F · disponibilidad | yo, con B2 |
-| B9  | **No se sabe qué Postgres sirve a producción**                    | G · información    | Alberto    |
+| B9  | ~~No se sabe qué Postgres sirve a producción~~ · **CERRADO**      | G · información    | —          |
 | B10 | FFmpeg no existe en la instalación pública                        | E · infra          | yo         |
+| B11 | **Postgres rechaza 111 de cada 113 peticiones**, causa sin saber  | E · infra          | los dos    |
+| B12 | Sin acceso propio a Supabase: hace falta un token y un reinicio   | D · credencial     | Alberto    |
 
 **B1 cerrado y comprobado.** Con `Actions: Read` puesto, el token contesta `200`
 en `/actions/workflows` y `/actions/runs`. Las siete ejecuciones rojas del 13 y
@@ -176,15 +185,43 @@ el 14 están leídas: **las siete fallaron en el mismo paso**, `#5 Formato`
 (`prettier --check`), ninguna por una prueba ni por un tipo. Coincide exactamente
 con la causa que se había deducido a ciegas reconstruyendo commits.
 
-**B9 es ahora el que manda, y es barato de cerrar.** La pantalla de Ajustes de
-producción dice que la base está en la nube, o sea que `DATABASE_URL` está
-puesta. **Cuál es, no consta en ningún sitio del repositorio** —ni en
-`.env.example`, ni en `CLOUD.md`, ni en `DIARIO.md`, ni aquí—. Importa porque
-**B5 depende de ello**: el reloj escrito es pg_cron dentro de la base y necesita
-`pg_cron`, `pg_net` y `vault`. Si esa base no los trae, el procedimiento de la
-guía no se puede ejecutar y hay que darle otra forma al latido. Basta con que
-Alberto diga **el host** de `DATABASE_URL` (nunca la cadena entera: lleva la
-contraseña).
+**B9 cerrado el 14/09 a las 14:54**, con una captura del panel de Supabase.
+Producción corre sobre **Supabase**: organización `contentos-proyect's Org`
+(plan free), proyecto `contentos`, referencia **`nmmwkxlgfotnrkvvkiqa`**, región
+`sa-east-1` (São Paulo), máquina `t4g.nano`, estado _Healthy_, 7 conexiones de
+60, **sin copias de seguridad**. Como es Supabase, trae `pg_cron`, `pg_net` y
+`vault`, así que **el reloj escrito en `0014_reloj.sql` sirve tal cual**: B5 ya
+no necesita rediseño, solo ejecución.
+
+**Y este apartado decía «producción NO va sobre Supabase», que era falso.** El
+error es el mismo del que habla [§20](#20-cierre): se consultó la cuenta de
+Supabase, salieron dos proyectos —los de DinerControl— y se generalizó. Lo que
+no se contempló es que **hay dos organizaciones** y que la consulta solo llegaba
+a una. Regla que sale de aquí, y que conviene aplicar en la sesión siguiente:
+**«no existe» hay que escribirlo siempre como «no lo veo desde donde miro»**.
+
+**B11 es ahora el que manda, y es nuevo.** En la última hora, Postgres registra
+**113 peticiones y 111 errores** (2,6 % de éxito), a un ritmo regular de unas dos
+por minuto durante toda la hora. No se ve desde `/ajustes`; solo desde el panel
+de Supabase. Descartado que sea el reloj (`0014_reloj.sql:13` — «Esta migración
+NO activa nada»; y aun programado, cuando le faltan secretos **devuelve texto,
+no falla**, línea 79), descartado que sea falta de recursos (CPU 3 %, disco 14 %,
+RAM 53 %) y el propio Advisor de Supabase no ve nada. **La causa está sin
+determinar** y se resuelve leyendo una línea del registro de Postgres. Importa
+antes que B5: encender el reloj contra una base que rechaza casi todo sería
+darle gasolina a un motor con el escape tapado.
+
+**B12 es lo que desbloquea B11 sin depender de capturas.** El MCP de Supabase
+que hay conectado es **de DinerControl**: vive en `DinerControl/.mcp.json`, es
+`type: http` contra `https://mcp.supabase.com/mcp`, y su OAuth está concedido a
+la organización `vullamypcfzxavwdimhx`. Por eso `list_projects` solo devuelve
+`DinerControl` y `dinercontrol-prod`. **ContentOS ya tiene el suyo**, creado el
+14/09 en `ContentOS/.mcp.json`, atado con `project_ref=nmmwkxlgfotnrkvvkiqa` y
+`read_only=true` —lo cual, según [la documentación de Supabase](https://supabase.com/docs/guides/ai-tools/mcp#configuration-options),
+desactiva además las herramientas de cuenta, así que desde ahí es imposible
+alcanzar los proyectos del vecino—. Falta que Alberto cree el token y lo ponga
+en `CONTENTOS_SUPABASE_TOKEN`; el paso a paso está en
+[la guía §16](docs/ACCIONES_DE_ALBERTO.md#16-darle-a-contentos-su-propia-conexion-con-supabase).
 
 **B3 dejó de mandar sin resolverse.** La cuota de Supabase sigue agotada
 —consultada otra vez el 14/09, solo lectura: plan **free**, **dos** proyectos

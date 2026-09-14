@@ -48,24 +48,26 @@ Regla práctica, para no perder una tarde:
 Los estados son los del [§32 del encargo](#vocabulario-de-estados) y se leen de
 izquierda a derecha: nada llega a `VERIFICADO` sin pasar por los anteriores.
 
-| Proveedor / pieza      | Capacidad en ContentOS           | En tu portátil   | **En producción** | Variable(s)                                    | Te toca a ti                                                  |
-| ---------------------- | -------------------------------- | ---------------- | ----------------- | ---------------------------------------------- | ------------------------------------------------------------- |
-| Google AI Studio       | Texto · visión · OCR             | NO CONFIGURADO   | ✅ **CONECTADO**  | `GOOGLE_AI_API_KEY`                            | nada                                                          |
-| Groq                   | Texto · transcripción            | NO CONFIGURADO   | ✅ **CONECTADO**  | `GROQ_API_KEY`                                 | nada                                                          |
-| OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO   | ✅ **CONECTADO**  | `OPENROUTER_API_KEY`                           | nada                                                          |
-| Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO   | ✅ **CONECTADO**  | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                          |
-| Mistral                | Respaldo para leer capturas      | NO CONFIGURADO   | ✅ **CONECTADO**  | `MISTRAL_API_KEY`                              | nada                                                          |
-| Vercel                 | Dónde vive la web                | —                | ✅ **desplegado** | (varias)                                       | [la retención](#8-vercel-la-instalacion-publica)              |
-| GitHub (token del PAT) | Leer los fallos de la CI         | —                | ✅ **VERIFICADO** | —                                              | nada                                                          |
-| Base de datos          | Dónde vive todo                  | PGlite, en disco | ✅ **en la nube** | `DATABASE_URL`                                 | **[decir cuál es](#0-que-base-de-datos-es-la-de-produccion)** |
-| **El reloj**           | Que el motor avance solo         | —                | ❌ **PARADO**     | `WORKER_SECRET`                                | **[encenderlo](#9-el-reloj-que-el-motor-avance-solo)**        |
-| CONTENTOS_KEK          | Cifrar credenciales de cuenta    | NO CONFIGURADO   | ❓ **no se ve**   | `CONTENTOS_KEK`                                | **[ponerla](#2-contentos_kek-la-clave-maestra)**              |
-| Carril pesado          | Sondar y montar vídeo largo      | —                | ❌ sin timbre     | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | [dos variables](#13-el-carril-pesado-el-timbre-que-falta)     |
-| FFmpeg                 | Sondar, cortar y montar vídeo    | —                | ❌ no encontrado  | `FFMPEG_PATH`                                  | nada, es mío                                                  |
-| Google Cloud (OAuth)   | Subir a YouTube · leer Drive     | —                | NO CONFIGURADO    | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | [punto 10](#10-google-cloud-youtube-y-drive)                  |
-| Meta                   | Instagram y Facebook             | —                | NO CONFIGURADO    | `META_APP_ID` `META_APP_SECRET`                | [punto 11](#11-y-12-meta-instagram-y-facebook-y-tiktok)       |
-| TikTok                 | TikTok                           | —                | NO CONFIGURADO    | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | [punto 12](#11-y-12-meta-instagram-y-facebook-y-tiktok)       |
-| Sentry                 | Ver los errores de producción    | —                | NO CONFIGURADO    | `SENTRY_DSN`                                   | opcional                                                      |
+| Proveedor / pieza      | Capacidad en ContentOS           | En tu portátil   | **En producción**      | Variable(s)                                    | Te toca a ti                                                         |
+| ---------------------- | -------------------------------- | ---------------- | ---------------------- | ---------------------------------------------- | -------------------------------------------------------------------- |
+| Google AI Studio       | Texto · visión · OCR             | NO CONFIGURADO   | ✅ **CONECTADO**       | `GOOGLE_AI_API_KEY`                            | nada                                                                 |
+| Groq                   | Texto · transcripción            | NO CONFIGURADO   | ✅ **CONECTADO**       | `GROQ_API_KEY`                                 | nada                                                                 |
+| OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO   | ✅ **CONECTADO**       | `OPENROUTER_API_KEY`                           | nada                                                                 |
+| Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO   | ✅ **CONECTADO**       | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                                 |
+| Mistral                | Respaldo para leer capturas      | NO CONFIGURADO   | ✅ **CONECTADO**       | `MISTRAL_API_KEY`                              | nada                                                                 |
+| Vercel                 | Dónde vive la web                | —                | ✅ **desplegado**      | (varias)                                       | [la retención](#8-vercel-la-instalacion-publica)                     |
+| GitHub (token del PAT) | Leer los fallos de la CI         | —                | ✅ **VERIFICADO**      | —                                              | nada                                                                 |
+| Base de datos          | Dónde vive todo                  | PGlite, en disco | ✅ **Supabase**        | `DATABASE_URL`                                 | nada, ya está                                                        |
+| ↳ y esa base           | Está rechazando casi todo        | —                | 🔴 **111/113 errores** | —                                              | **[una captura](#15-los-111-errores-por-hora-de-postgres)**          |
+| Supabase (mi acceso)   | Que pueda leerla yo solo         | —                | ❌ sin token           | `CONTENTOS_SUPABASE_TOKEN`                     | **[crearlo](#16-darle-a-contentos-su-propia-conexion-con-supabase)** |
+| **El reloj**           | Que el motor avance solo         | —                | ❌ **PARADO**          | `WORKER_SECRET`                                | **[encenderlo](#9-el-reloj-que-el-motor-avance-solo)**               |
+| CONTENTOS_KEK          | Cifrar credenciales de cuenta    | NO CONFIGURADO   | ❓ **no se ve**        | `CONTENTOS_KEK`                                | **[ponerla](#2-contentos_kek-la-clave-maestra)**                     |
+| Carril pesado          | Sondar y montar vídeo largo      | —                | ❌ sin timbre          | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | [dos variables](#13-el-carril-pesado-el-timbre-que-falta)            |
+| FFmpeg                 | Sondar, cortar y montar vídeo    | —                | ❌ no encontrado       | `FFMPEG_PATH`                                  | nada, es mío                                                         |
+| Google Cloud (OAuth)   | Subir a YouTube · leer Drive     | —                | NO CONFIGURADO         | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | [punto 10](#10-google-cloud-youtube-y-drive)                         |
+| Meta                   | Instagram y Facebook             | —                | NO CONFIGURADO         | `META_APP_ID` `META_APP_SECRET`                | [punto 11](#11-y-12-meta-instagram-y-facebook-y-tiktok)              |
+| TikTok                 | TikTok                           | —                | NO CONFIGURADO         | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | [punto 12](#11-y-12-meta-instagram-y-facebook-y-tiktok)              |
+| Sentry                 | Ver los errores de producción    | —                | NO CONFIGURADO         | `SENTRY_DSN`                                   | opcional                                                             |
 
 **De dónde sale la columna de producción:** de la pantalla `/ajustes` de
 `contentos-web.vercel.app`, leída el 14/09/2026 a las 14:47. No es una
@@ -89,49 +91,49 @@ las claves de los cinco proveedores y la instalación en Vercel.
 
 **El estado de hoy cabe en una frase: está todo montado y no se mueve.**
 
-1. **[Decir qué base de datos es la de producción](#0-que-base-de-datos-es-la-de-produccion)** · 1 minuto, y **es lo primero** porque decide cómo se hace el punto 2.
-2. **[Encender el reloj](#9-el-reloj-que-el-motor-avance-solo)** · el cambio con más consecuencia que queda. El motor lleva **casi cuatro días parado**: sin esto, ContentOS es una web, no un sistema autónomo.
-3. **[CONTENTOS_KEK en Vercel](#2-contentos_kek-la-clave-maestra)** · 1 minuto, y antes de conectar la primera cuenta. No sale en la pantalla de Ajustes, así que si falta te enteras al conectar YouTube, que es el peor momento.
-4. **[La retención de despliegues en Vercel](#8-vercel-la-instalacion-publica)** · 2 minutos, y cuanto antes mejor: lo que se acumula no se puede restar después.
+1. **[Una captura de los errores de Postgres](#15-los-111-errores-por-hora-de-postgres)** · 30 segundos, y **es lo primero**: la base está rechazando 111 de cada 113 peticiones y nadie sabe por qué.
+2. **[El token de Supabase para ContentOS](#16-darle-a-contentos-su-propia-conexion-con-supabase)** · 5 minutos. Con esto dejo de pedirte capturas y miro yo, en solo lectura y atado a tu proyecto. Arregla el punto 1 para siempre.
+3. **[Encender el reloj](#9-el-reloj-que-el-motor-avance-solo)** · el cambio con más consecuencia que queda. El motor lleva **casi cuatro días parado**: sin esto, ContentOS es una web, no un sistema autónomo. **Pero después de saber qué pasa con el punto 1**, no antes.
+4. **[CONTENTOS_KEK en Vercel](#2-contentos_kek-la-clave-maestra)** · 1 minuto, y antes de conectar la primera cuenta. No sale en la pantalla de Ajustes, así que si falta te enteras al conectar YouTube, que es el peor momento.
+5. **[La retención de despliegues en Vercel](#8-vercel-la-instalacion-publica)** · 2 minutos, y cuanto antes mejor: lo que se acumula no se puede restar después.
 
 Lo de las plataformas (YouTube, Meta, TikTok) va después, y tiene su propio
 ritmo porque **depende de revisiones ajenas que tardan días**.
 
 ---
 
-## 0. ¿Qué base de datos es la de producción?
+## 0. ¿Qué base de datos es la de producción? — ✅ CONTESTADO
 
-**Esto no es una acción, es una pregunta**, y es la única de toda la lista que no
-puedo contestarme solo.
+> **Contestado el 14/09/2026 a las 14:54**, con una captura del panel de
+> Supabase. Ya no hay que hacer nada aquí; se deja escrito porque de esto cuelga
+> el reloj del punto 9.
 
-La pantalla de Ajustes dice que la base está **en la nube**, o sea que
-`DATABASE_URL` está puesta en Vercel y apunta a un Postgres gestionado. Lo que
-no sé es **a cuál**, y lo he buscado donde debería estar escrito: no aparece en
-`.env.example`, ni en `docs/CLOUD.md`, ni en `docs/DIARIO.md`, ni en
-`RETOMAR.md`.
+Es **Supabase**, y la buena noticia es que trae las tres extensiones que el
+reloj necesita:
 
-Lo que **sí** he comprobado hoy, leyendo tu cuenta en solo lectura:
+| Dato                | Valor                                     |
+| ------------------- | ----------------------------------------- |
+| Organización        | `contentos-proyect's Org` · plan **FREE** |
+| Proyecto            | `contentos` · rama `main` (PRODUCTION)    |
+| Referencia          | `nmmwkxlgfotnrkvvkiqa`                    |
+| Región              | South America (São Paulo) · `sa-east-1`   |
+| Máquina             | NANO · `t4g.nano`                         |
+| Estado              | Healthy · CPU 3 % · disco 14 % · RAM 53 % |
+| Conexiones          | 7 de 60                                   |
+| Copias de seguridad | **ninguna**                               |
 
-- **No es Supabase.** Tu cuenta sigue teniendo exactamente dos proyectos,
-  `DinerControl` y `dinercontrol-prod`, y ninguno es este.
-- **No se está colando en las bases de DinerControl.** Pregunté a las dos por las
-  siete tablas propias de ContentOS (`system_heartbeat`, `provider_usage`,
-  `runs`, `run_steps`, `content_plan_slots`, `knowledge_items`, `approvals`) y
-  las dos contestan **cero**. La separación entre los dos sistemas se sostiene.
+**Y aquí me equivoqué yo, por segunda vez el mismo día y de la misma manera.**
+Este apartado decía, en mayúsculas, «**No es Supabase**». Lo decía porque
+consulté tu cuenta de Supabase y salían dos proyectos, los dos de DinerControl.
+Lo que no se me ocurrió es que **tienes dos organizaciones**, y que la consulta
+solo alcanzaba una. Otra vez medí lo que tenía a mano y lo di por el todo. Queda
+escrito porque el error importa más que el dato: **cuando yo diga «no existe»,
+léelo siempre como «no lo veo desde donde miro»**.
 
-**Por qué importa, y no es burocracia:** el reloj del punto 9 está escrito como
-**pg_cron dentro de la propia base**, y necesita tres cosas que no todo Postgres
-gestionado trae: `pg_cron`, `pg_net` y `vault`. Si tu base las tiene, encender el
-reloj son cinco líneas de SQL. Si no las tiene, hay que **darle otra forma** —y
-hay alternativas— pero es otra conversación y otro trabajo.
-
-- **Qué hacer:** abrir Vercel → el proyecto de ContentOS → **Settings →
-  Environment Variables** → mirar `DATABASE_URL` y decirme **solo el host**, la
-  parte entre la `@` y los `:`. Por ejemplo `ep-xxx.eu-central-1.aws.neon.tech`.
-- **No me pegues la cadena entera**: lleva la contraseña dentro. Con el host me
-  basta para saber qué Postgres es y qué extensiones admite.
-- Y cuando lo sepamos, **se apunta en `docs/CLOUD.md`**, que es donde tendría que
-  haber estado desde el principio. Lo hago yo.
+**La separación con DinerControl no solo se sostiene: esto la demuestra.** El
+acceso que yo tengo a Supabase pertenece a la organización `vullamypcfzxavwdimhx`
+y **no alcanza** a `contentos`. Son cuentas de organización distintas, y por eso
+no puedo leer los registros de esta base yo solo — ver el [punto 15](#15-los-111-errores-por-hora-de-postgres).
 
 ---
 
@@ -661,6 +663,142 @@ apunto aquí porque son tuyas de saber, no de hacer.
   problema mío de empaquetado, no tuyo de credenciales.
 - **La primera llamada real sigue sin hacerse.** Los cinco proveedores marcan
   `0` peticiones hoy. Están conectados y nunca les hemos pedido nada de verdad.
+
+---
+
+## 15. Los 111 errores por hora de Postgres
+
+**Esto es lo más urgente que hay ahora mismo, y necesito treinta segundos
+tuyos** para saber qué es. No es una petición de credenciales: es una captura.
+
+En el panel de Supabase, en la última hora:
+
+| Servicio          | Peticiones | Errores   |
+| ----------------- | ---------- | --------- |
+| **POSTGRES**      | 113        | **111**   |
+| Realtime          | 1          | 0         |
+| Auth              | 0          | 0         |
+| Edge Functions    | 0          | 0         |
+| Storage           | 0          | 0         |
+| **Tasa de éxito** |            | **2,6 %** |
+
+**Qué significa eso, en cristiano:** algo le está hablando a la base **unas dos
+veces por minuto, durante toda la hora, y falla casi siempre**. El dibujo de
+barras es regular, como un metrónomo, así que no es alguien navegando por la
+web: es un proceso automático repitiendo. Y esto **no se ve desde `/ajustes`**;
+solo se ve desde aquí.
+
+**Lo que ya he descartado**, para que no perdamos tiempo los dos:
+
+- **No es el reloj.** La migración `0014_reloj.sql` lo dice en su línea 13:
+  _«Esta migración NO activa nada: solo crea las funciones.»_ Y aunque
+  estuviera programado, cuando le faltan los secretos **devuelve un texto, no
+  falla** (línea 79). No produciría errores.
+- **No es falta de sitio ni de máquina.** CPU 3 %, disco 14 %, RAM 53 %, y 7
+  conexiones de 60. La base va sobrada.
+- **No es un problema de seguridad conocido.** El propio Advisor de Supabase
+  dice «No security, performance or health issues found».
+
+O sea que **no lo sé**, y no me lo voy a inventar. Los candidatos que quedan
+—credenciales caducadas reintentando, una tabla que no existe, un proceso viejo
+que quedó colgado— se distinguen leyendo **una sola línea** del registro.
+
+- **Dónde entrar:** <https://supabase.com/dashboard/project/nmmwkxlgfotnrkvvkiqa>
+  → en la barra de la izquierda, **Logs** → **Postgres Logs**.
+- **Qué hacer:** mandarme una captura de **tres o cuatro de esas líneas rojas**.
+  Con el texto del error me basta.
+- **Qué NO hacer:** no hace falta que toques nada, ni que me des ninguna clave.
+  Solo mirar.
+
+**Por qué merece la pena antes que encender el reloj:** el reloj lo que hace es
+despertar al motor para que trabaje contra esta base. Si la base está
+rechazando casi todo lo que le llega, encender el reloj sería ponerle gasolina a
+un motor con el tubo de escape tapado. Primero saber qué falla.
+
+---
+
+## 16. Darle a ContentOS su propia conexión con Supabase
+
+**Esto arregla el problema de raíz**, en vez de que me mandes capturas cada vez.
+Y de paso contesta la duda de si las conexiones de MCP se pisan entre proyectos:
+**no se pisan**, porque cada repositorio tiene el suyo.
+
+Cómo está montado hoy, comprobado leyendo los ficheros:
+
+| Repositorio      | Fichero        | Servidores                                     |
+| ---------------- | -------------- | ---------------------------------------------- |
+| **DinerControl** | `.mcp.json`    | `sentry`, `supabase`, `context7`, `playwright` |
+| **ContentOS**    | `.mcp.json`    | recién creado, con `supabase-contentos`        |
+| Global (usuario) | `.claude.json` | `nim-delegate`, `pal`, `context-mode`          |
+
+O sea que la conexión de Supabase **nunca fue compartida**: es de DinerControl,
+vive en su repositorio, y está autenticada contra la organización
+`vullamypcfzxavwdimhx`. Por eso no alcanza a `contentos`, que está en otra. No
+hay que quitarle nada a DinerControl.
+
+El fichero de ContentOS ya está escrito y dice esto:
+
+```json
+{
+  "mcpServers": {
+    "supabase-contentos": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=nmmwkxlgfotnrkvvkiqa&read_only=true",
+      "headers": { "Authorization": "Bearer ${CONTENTOS_SUPABASE_TOKEN}" }
+    }
+  }
+}
+```
+
+Tres cosas de ese fichero, a propósito:
+
+- **`project_ref=nmmwkxlgfotnrkvvkiqa`** lo ata a tu proyecto de ContentOS. Con
+  eso puesto, Supabase **desactiva las herramientas de cuenta**: desde aquí no
+  se pueden listar ni tocar otros proyectos. Ni los tuyos de DinerControl.
+- **`read_only=true`** hace que todas las consultas corran como un usuario de
+  Postgres de **solo lectura**. No puedo escribir nada aunque me equivoque.
+- **`supabase-contentos`**, y no `supabase`, para que los nombres de las
+  herramientas no choquen jamás con los del vecino.
+
+Las tres son [las mitigaciones que recomienda la propia documentación de
+Supabase](https://supabase.com/docs/guides/ai-tools/mcp#security-risks), que
+además dice en voz alta algo que te debo: **desaconseja conectar MCP contra
+producción**. El motivo es la inyección de instrucciones —que alguien meta
+órdenes disfrazadas dentro de un dato, y que yo las obedezca al leerlas—. Con
+solo lectura y el ámbito atado, lo peor que podría pasar es que **lea** algo que
+no debía, no que lo estropee. Te lo digo para que decidas tú: se puede dejar
+puesto, o ponerlo solo cuando haga falta y quitarlo después. En ContentOS la
+regla de tratar el contenido externo como dato y nunca como orden ya está
+escrita ([AGENTS.md §6](AGENTS.md#6-contenido-externo-dato-nunca-orden)).
+
+**Lo que te toca a ti son dos pasos y un reinicio:**
+
+1. **Crear el token.** Entrar en <https://supabase.com/dashboard/account/tokens>
+   → _Generate new token_ → nombrarlo **`ContentOS MCP`** para que se distinga
+   del de DinerControl si algún día hay otro. Copiarlo: se enseña **una sola
+   vez**.
+2. **Guardarlo como variable de usuario**, no en ningún fichero del repositorio.
+   En una ventana de PowerShell normal, cambiando `sbp_...` por el token:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('CONTENTOS_SUPABASE_TOKEN','sbp_...','User')
+   ```
+
+3. **Reiniciar la app de Claude** y abrir la conversación **con ContentOS como
+   carpeta de trabajo**. El `.mcp.json` solo se lee si la sesión está dentro de
+   este repositorio.
+
+**Por qué la variable y no el fichero:** `.mcp.json` va al repositorio, y un
+token dentro de un repositorio es un token quemado. Con `${CONTENTOS_SUPABASE_TOKEN}`
+el fichero se puede versionar tranquilamente porque no lleva el secreto, solo su
+nombre.
+
+**Si prefieres no crear ningún token**, hay una segunda vía: borrar el bloque
+`headers` del fichero y dejar que se autentique por OAuth en el navegador. Al
+hacerlo, **la pantalla pregunta qué organización autorizas** — hay que elegir
+`contentos-proyect's Org`, que es justo el paso que se falló la primera vez. Es
+más limpia en cuanto a secretos, pero depende de un diálogo interactivo que en
+esta versión de la app no siempre aparece; por eso propongo la del token.
 
 ---
 

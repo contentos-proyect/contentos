@@ -135,8 +135,10 @@ media hora después.
 | B6  | Meta exige revisión de app para publicar         | aprobación      | Meta       |
 | B7  | TikTok publica en privado hasta pasar auditoría  | aprobación      | TikTok     |
 | B8  | La API de vídeo de OpenRouter, sin verificar     | disponibilidad  | yo, con B2 |
-| B9  | **Sin saber qué Postgres es el de producción**   | información     | Alberto    |
+| B9  | ~~Sin saber qué Postgres es~~ · **CERRADO**      | información     | —          |
 | B10 | FFmpeg no existe en la instalación pública       | infraestructura | yo         |
+| B11 | **Postgres rechaza 111 de cada 113 peticiones**  | infraestructura | los dos    |
+| B12 | Sin acceso propio a Supabase (token + reinicio)  | credencial      | Alberto    |
 
 **Esta tabla decía otra cosa por la mañana, y conviene ver qué la cambió.**
 Decía que no había instalación en Vercel (B4) y que no había ninguna credencial
@@ -152,22 +154,50 @@ en dos sitios** —el portátil y el panel de Vercel— y `npm run doctor` **sol
 el primero**. Un informe que diga «cero credenciales» sin decir dónde miró está
 mal escrito, y este lo estaba.
 
-**B3 dejó de mandar, y no porque se resolviera.** La cuota de Supabase sigue
+**Corrección de las 14:54, y es la segunda del mismo día por la misma causa.**
+Lo que sigue a este párrafo afirmaba que producción **no** corre sobre Supabase.
+Es falso: corre sobre Supabase, proyecto `contentos` (`nmmwkxlgfotnrkvvkiqa`,
+`sa-east-1`), en la organización `contentos-proyect's Org`. La deducción se hizo
+listando la cuenta y viendo dos proyectos de DinerControl, sin contemplar que
+**hay dos organizaciones** y que la consulta solo alcanzaba una. El párrafo se
+deja escrito, tachado por este, porque el patrón del error vale más que el dato:
+**dos veces el mismo día se confundió «no lo veo» con «no existe»**, primero con
+las credenciales de Vercel y ahora con la base. Y se deja porque el límite de
+Supabase sigue existiendo y ahora sí afecta: el plan es **free**, con **dos
+organizaciones** del mismo propietario.
+
+~~**B3 dejó de mandar, y no porque se resolviera.** La cuota de Supabase sigue
 agotada: leída hoy otra vez, la cuenta tiene los mismos **dos** proyectos
 activos, `DinerControl` y `dinercontrol-prod`. Producción, por tanto, **no corre
 sobre Supabase**. Comprobado además que no se está colando en las bases del
 vecino: en las dos, `information_schema` devuelve **cero** tablas de ContentOS
 (`system_heartbeat`, `provider_usage`, `runs`, `run_steps`, `content_plan_slots`,
-`knowledge_items`, `approvals`). La vecindad sin dependencia se sostiene.
+`knowledge_items`, `approvals`). La vecindad sin dependencia se sostiene.~~
 
-**Y de ahí nace B9, que es el que manda ahora.** Hay un Postgres gestionado en
-la nube sirviendo a producción y **el repositorio no dice cuál es**: no aparece
-en `.env.example`, ni en `CLOUD.md`, ni en `DIARIO.md`, ni en `RETOMAR.md`. Eso
-no es una curiosidad: **el reloj (B5) es pg_cron dentro de la base**, y si esa
-base no trae `pg_cron`, `pg_net` y `vault`, el procedimiento escrito en la guía
-**no se puede ejecutar tal cual** y hay que elegir otra forma de latir. No es
-que falte hacerlo; es que no se sabe todavía si se puede. Lo sabe Alberto y no
-cuesta nada apuntarlo.
+**Lo único de ese párrafo que sigue en pie, y es lo importante, es el
+aislamiento.** Las dos bases de DinerControl devuelven **cero** tablas de
+ContentOS, y ahora hay una prueba mejor: el acceso a Supabase que hay conectado
+pertenece a la organización `vullamypcfzxavwdimhx` y **no alcanza** al proyecto
+`contentos`. No es que se haya decidido no mirar: es que no se puede. La
+vecindad sin dependencia se sostiene, y por construcción.
+
+**B9 cerrado, y en su lugar manda B11.** Ya se sabe qué Postgres es, y es
+Supabase, así que trae `pg_cron`, `pg_net` y `vault`: **el reloj de
+`0014_reloj.sql` sirve tal cual** y B5 deja de ser un problema de diseño para
+ser uno de ejecución. Lo que ha aparecido en su lugar es peor: esa base
+**rechaza 111 de cada 113 peticiones** que recibe, a un ritmo constante de dos
+por minuto. Descartado el reloj como culpable (`0014_reloj.sql:13` dice que la
+migración no activa nada, y la línea 79 muestra que sin secretos **devuelve
+texto en vez de fallar**), descartada la falta de recursos (CPU 3 %, disco 14 %,
+RAM 53 %, 7 conexiones de 60) y con el Advisor de Supabase sin quejas. **La
+causa está sin determinar**, y determinarla cuesta leer una línea del registro
+de Postgres — para lo cual hace falta B12, la conexión propia.
+
+**De aquí sale también una consecuencia de facturación que antes no aplicaba:**
+el plan **free** de Supabase se cuenta por propietario sobre todas sus
+organizaciones, y ahora hay **dos** organizaciones y **tres** proyectos activos
+([FAQ de facturación](https://supabase.com/docs/guides/platform/billing-faq)).
+Eso no bloquea nada hoy, pero explica por qué B3 no se puede dar por muerto.
 
 ## 8. Acciones manuales que hacen falta de Alberto
 
