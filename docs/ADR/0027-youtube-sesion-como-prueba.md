@@ -82,7 +82,7 @@ que es el único sitio donde existen las dos cosas. Desde fuera sigue siendo un
 
 Tres campos de la API son declaraciones sobre el canal de Alberto, no detalles
 técnicos, y decidirlos por él sería decidir sobre su canal
-([«no decidir por el negocio»](../../CLAUDE.md)):
+([«no decidir por el negocio»](../../apps/web/CLAUDE.md)):
 
 - **`containsSyntheticMedia`** no se rellena sola. Un vídeo compuesto de imágenes
   generadas y uno que él grabó con una cámara y solo pasó por aquí para montarse
