@@ -13,12 +13,13 @@
 ## 1. Estado actual
 
 **14 de septiembre de 2026.** Rama `main` en `contentos-proyect/contentos`
-(privado). Todo commiteado. El último commit, `ccc9a41`, puede estar sin empujar:
-comprobar con `git status` antes de nada.
+(privado). Todo commiteado. Comprobar con `git status` y `git log -3` antes de
+nada: el último commit puede estar sin empujar.
 
 El sistema **funciona entero en local y no ha tocado nunca un servicio real.**
-Las once fases están escritas, con 1015 pruebas en verde, y cada integración
-externa está probada contra dobles construidos desde la documentación oficial.
+Las once fases están escritas, con 1031 pruebas en verde —incluida la travesía
+entera de punta a punta ([§9](#9-tests))—, y cada integración externa está
+probada contra dobles construidos desde la documentación oficial.
 Ninguna credencial está configurada: **no existe `.env.local` en este equipo**.
 
 Eso es lo que separa hoy «está hecho» de «funciona»: no falta código, faltan
@@ -74,7 +75,8 @@ internet.
 
 **La fase de ahora no es ampliar, es estabilizar**: dejar la CI en verde por
 construcción, verificar cada integración contra su servicio real, y llevar el
-circuito completo de punta a punta una vez.
+circuito completo de punta a punta una vez. Lo último ya está hecho **en local**
+([§9](#9-tests)); falta repetirlo con las credenciales puestas.
 
 ---
 
@@ -116,11 +118,19 @@ Por orden de lo que desbloquea:
 2. **Desplegar**: Supabase + Vercel + activar el reloj de pg_cron.
 3. **Verificar cada integración contra su servicio real**, con `npm run doctor`
    y después con el trabajo de verdad.
-4. **Los tres arreglos de estabilización** de [§14](#14-errores-conocidos): la
-   hora del plan, el recuento de proveedores y la duplicación de visión.
-5. **Las pruebas de punta a punta** (A–J): del proyecto vacío a la pieza
-   publicada, incluyendo un rechazo y una pausa.
-6. **La primera subida real a YouTube**, con `PUBLISH_LIVE` apagado.
+4. **Repetir la travesía contra servicios reales.** El recorrido completo —del
+   proyecto vacío a la pieza publicada, con un rechazo y una pausa por medio— ya
+   corre en local con dobles en los bordes ([§9](#9-tests)). Lo que falta es el
+   mismo camino con las credenciales puestas, subiendo un peldaño cada vez:
+   ensayo → arenero → real sin destruir nada → real con aprobación.
+5. **La primera subida real a YouTube**, con `PUBLISH_LIVE` apagado.
+
+Lo que **ya no** está aquí, y por qué: de los tres arreglos de
+[§14](#14-errores-conocidos), el del recuento de proveedores era un error mío de
+auditoría (E2, nunca existió), el de la visión en dos capas es deliberado y está
+registrado (E3, [ADR-0029](docs/ADR/0029-dos-capas-de-vision.md)), y la hora del
+plan (E1) es función nueva, no estabilización: vive en
+[§17](#17-proximas-acciones-prioritarias).
 
 ---
 
@@ -224,14 +234,51 @@ que se daba por buena estaba mal por dieciséis.
 
 ## 9. Tests
 
-**1015 pruebas en 52 ficheros**, todas en verde. Cifra de la última ejecución
-completa de `npm run verify` (14/09/2026, 2 m 24 s, 28/28 tareas de turbo).
+**1031 pruebas en 54 ficheros**, todas en verde. Cifra sumada de la última
+ejecución de `npm test` (14/09/2026, nueve paquetes). Las cinco puertas de
+`npm run verify` pasaron ese mismo día: 28/28 tareas de turbo, salida 0.
 
 ```bash
 npm test            # solo las pruebas
 npm run verify      # las cinco puertas, lo mismo que corre la CI
 npm run verify:rapido   # sin pruebas ni build (es lo que corre el pre-push)
 ```
+
+### La travesía de punta a punta
+
+[`packages/agents/src/e2e.test.ts`](packages/agents/src/e2e.test.ts) recorre el
+circuito entero **con un solo proyecto que va viviendo hacia delante**: no borra
+tablas entre etapas ni siembra a mano lo que debería haber dejado la anterior.
+Esa forma es el punto: todas las demás pruebas de base de datos empiezan
+limpiando y plantando sus propias condiciones, así que ninguna puede cazar un
+desajuste entre lo que una etapa **escribe** y lo que la siguiente **espera**.
+Los dobles están solo en los bordes —la red, el modelo, el motor de vídeo— y el
+publicador es el de ensayo de verdad, no un simulacro.
+
+| Etapa | Qué protege                                                                                         |
+| ----- | --------------------------------------------------------------------------------------------------- |
+| **A** | Un proyecto recién creado está vacío y **no se rellena solo**: sin fuentes no hay ni una petición.  |
+| **B** | Con una fuente, la investigación deja hallazgos **con procedencia** (`source_id` en todos).         |
+| **C** | El freno para un ciclo **en vuelo**, y al soltarlo sigue donde estaba, sin repetir lo ya hecho.     |
+| **D** | Un rechazo cancela el envío y **veinte vueltas después sigue cancelado**: nunca vuelve a `planned`. |
+| **E** | El día siguiente sigue el **mismo** plan y saca la pieza del hueco que toca; no replanifica.        |
+| **F** | Con el visto bueno, la pieza sale al canal conectado y queda con su `external_id`.                  |
+| **G** | Una segunda vuelta el mismo día **no publica nada otra vez** (idempotencia).                        |
+| **H** | El ciclo de aprendizaje mide lo que hay —nada— y **no concluye nada**.                              |
+| **I** | El proyecto vecino no se ha enterado de nada: nueve tablas a cero.                                  |
+
+Dos detalles que costaron encontrar y conviene no perder:
+
+- **La pausa de C solo es real si el ciclo está a medias.** Un tick drena el
+  carril entero ([`tick.ts:132-144`](packages/engine/src/tick.ts)), así que
+  contar ticks nunca deja nada a mitad. La prueba drena solo `inline` y deja el
+  `video.render` del carril pesado en cola: esa es la forma de producción, no un
+  truco de laboratorio.
+- **H no es un hueco, es la respuesta correcta.** `DryRunPublisher.metrics()`
+  devuelve `null` a propósito ([`dryrun.ts:63-74`](packages/publish/src/dryrun.ts)):
+  publicado en ninguna parte, visto por nadie. Unas cifras inventadas acabarían
+  cambiando cómo escribe el sistema de verdad. Es el **ESPERANDO DATOS REALES DE
+  PLATAFORMA** escrito como aserción en vez de como carencia.
 
 Lo que **no** cubren, y hay que saberlo:
 
@@ -242,7 +289,9 @@ Lo que **no** cubren, y hay que saberlo:
   carrera no se reproduce ([ADR-0016](docs/ADR/0016-pglite.md)).
 - **El corredor pesado nunca ha corrido en GitHub Actions**, solo sus piezas
   por separado.
-- **No hay pruebas de punta a punta todavía** (las A–J de [§5](#5-pendiente)).
+- **La travesía nunca ha corrido contra servicios reales.** Cubre el circuito
+  entero, pero con dobles en los bordes; el mismo camino con credenciales
+  puestas sigue pendiente ([§5](#5-pendiente), punto 4).
 
 ---
 
@@ -310,6 +359,8 @@ resta lo ya acumulado.
 ## 12. Últimos commits
 
 ```
+fddd19c  docs(bloqueadores): la guia mandaba a crear un proyecto de Supabase que no cabe
+ba8005b  fix(plan): el calendario prometia una hora de salida que nadie programa
 2c1769e  docs(retomar): era un diario de 459 lineas, y hace falta un mecanismo de continuidad
 ccc9a41  feat(doctor): isAvailable() solo miraba si la variable tenia texto dentro
 9d728b4  fix(ci): la CI comprobaba cinco puertas y el ritual de local tres
@@ -317,8 +368,6 @@ e426516  fix(web): la bandeja no decia que rechazar deshace el trabajo preparado
 b3ce4eb  fix(publicacion): rechazar una aprobacion no cancelaba nada, la aplazaba
 045e003  fix(plan): el calendario decia "guion escrito" de una pieza ya publicada
 ff8b0a4  feat(plan): el modo autonomo escribia y montaba la pieza, y ahi se paraba
-d7b0fda  fix(login): la unica pantalla sin puerta enseniaba el error de la base en crudo
-ab5540d  feat(publicar): el pestillo se ve donde se va a mirar, no solo cuando falla
 ```
 
 ---
@@ -456,8 +505,8 @@ según qué:
 4. **Verificar** con `npm run doctor` cada una según se ponga.
 5. **Alberto: decidir qué hacer con Supabase** (B3). No es «crear el proyecto»:
    no cabe uno más en el plan gratuito, y las cuatro salidas son suyas. Hasta que
-   esto se decida, **Vercel y el reloj no se pueden hacer** y las pruebas de punta
-   a punta se quedan en local.
+   esto se decida, **Vercel y el reloj no se pueden hacer** y la travesía de
+   punta a punta se queda donde está: en local, con dobles en los bordes.
 
 Y lo que **no** va aquí, para que nadie lo retome por error: **E2 y E3 están
 cerrados** (uno era un error mío de auditoría, el otro es una decisión
@@ -581,6 +630,10 @@ mí —el primero ya estaba resuelto, el segundo es una decisión, ahora en
 Y con la auditoría de Supabase hecha contra la cuenta real (B3), que era justo
 lo que pedía el encargo: no mandarle a crear algo que ya existe —ni, como resultó
 ser el caso, algo que no cabe—.
+
+Y con **la travesía de punta a punta ya escrita y en verde** ([§9](#9-tests)):
+un proyecto que va viviendo hacia delante desde vacío hasta pieza publicada,
+con una pausa en vuelo y un rechazo que no resucita por medio.
 
 Lo que **no** se puede dar por bueno de esta sesión: que la CI de GitHub esté en
 verde. Está verificada en local con las cinco puertas, y no he podido leer el
