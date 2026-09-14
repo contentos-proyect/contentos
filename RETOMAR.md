@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 995 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 998 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -92,7 +92,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**995 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**998 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -264,6 +264,18 @@ vacío, que sirve de testigo del aislamiento.
     momento en vez de encolar un ciclo que no haría nada, y avisa si ese guion
     ya tenía vídeo. No es programable a propósito: `content.cycle` ya termina en
     un MP4, así que un reloj que montara por su cuenta solo repetiría trabajo.
+
+14. **Y el primer día ya no manda a arreglar lo que no está roto.** Con la cuenta
+    de Google conectada y `PUBLISH_LIVE` apagado, un envío a YouTube fallaba
+    diciendo «falta conectar la cuenta de Google en Conexiones». Está conectada:
+    lo que falta es el pestillo. Ese motivo salía de la tabla del arranque, que
+    solo ve el entorno y nunca ve credenciales, así que decía lo único que no
+    podía saber. Quien acabara de conectar YouTube se iría a conectarlo otra vez
+    y volvería a leer lo mismo. Ahora, sin pestillo, una plataforma que **sí**
+    tiene adaptador contesta lo único que seguro falta —`PUBLISH_LIVE=true`— y
+    las que no lo tienen siguen explicando lo suyo. Y la pantalla de Conexiones
+    lo dice antes, no después: con la cuenta conectada y el envío apagado avisa
+    ahí mismo, en vez de dejar que se descubra cuando no salga nada.
 
 ## Lo siguiente, en orden
 

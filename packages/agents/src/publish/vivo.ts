@@ -1,5 +1,6 @@
 import type { ScopedDb, StepHandler } from '@contentos/engine'
 import {
+  NoConectado,
   YouTubePublisher,
   type MemoriaDeSubida,
   type Publisher,
@@ -28,11 +29,40 @@ type Ctx = Parameters<StepHandler>[0]
 export type FabricaEnVivo = (ctx: Ctx, platform: string) => Promise<Publisher | null>
 
 /**
+ * Las plataformas para las que YA existe un adaptador real.
+ *
+ * Es la misma lista que decide `fabricaEnVivo`, escrita aparte porque hace
+ * falta saberla también cuando la fábrica no existe. Añadir una plataforma sin
+ * añadirla aquí no rompe nada, solo devuelve el mensaje de antes; es la única
+ * fila de este fichero que hay que tocar dos veces.
+ */
+const CON_ADAPTADOR = new Set(['youtube'])
+
+/**
+ * Lo que se responde cuando hay adaptador pero no hay pestillo.
+ *
+ * Dice la verdad completa a propósito. La cuenta puede estar perfectamente
+ * conectada —acabas de conectarla— y aun así no se publica, porque encender el
+ * envío real es una decisión aparte de conectar la cuenta (ADR-0013).
+ */
+const MOTIVO_ENSAYO =
+  'el sistema está en modo ensayo: falta PUBLISH_LIVE=true en el entorno. ' +
+  'La cuenta puede estar conectada y aun así no se envía nada'
+
+/**
  * Quién atiende esta plataforma: el adaptador real si lo hay, el declarado si no.
  *
  * Un fallo al construir el vivo NO deja el envío sin destino: cae en el
  * declarado, que responde «no disponible» con su motivo. Publicar de menos es
  * recuperable; publicar por un camino a medio construir, no.
+ *
+ * El caso raro que justifica la rama del medio: sin pestillo, una plataforma que
+ * SÍ tiene adaptador no puede contestar «falta conectar la cuenta». Puede estar
+ * conectada. Antes contestaba eso —el motivo salía de la tabla del arranque, que
+ * no ve credenciales—, y quien acabara de conectar YouTube leería que no lo ha
+ * conectado, se iría a conectarlo otra vez, y volvería a leer lo mismo. Un
+ * diagnóstico que manda a arreglar lo que no está roto cuesta más que no decir
+ * nada.
  */
 export async function resolverPublisher(
   publishers: readonly Publisher[],
@@ -43,6 +73,8 @@ export async function resolverPublisher(
   if (enVivo) {
     const vivo = await enVivo(ctx, platform).catch(() => null)
     if (vivo) return vivo
+  } else if (CON_ADAPTADOR.has(platform)) {
+    return new NoConectado(platform, MOTIVO_ENSAYO)
   }
   return publishers.find((p) => p.platform === platform) ?? null
 }

@@ -26,6 +26,9 @@ function ctxDe(projectId: ProjectId): Ctx {
 
 const DECLARADO = new NoConectado('youtube', 'falta conectar la cuenta')
 
+/** Una plataforma sin adaptador: la que sí tiene que caer en lo declarado. */
+const SIN_ADAPTADOR = new NoConectado('tiktok', 'falta pasar la auditoría')
+
 class Falso implements Publisher {
   constructor(readonly platform: string) {}
   async isAvailable() {
@@ -67,9 +70,25 @@ describe('elegir destino', () => {
     expect(elegido).toBe(vivo)
   })
 
-  it('sin fábrica, queda el declarado', async () => {
+  it('sin fábrica, lo que no tiene adaptador queda en el declarado', async () => {
+    const elegido = await resolverPublisher([SIN_ADAPTADOR], undefined, ctxDe(VACAS), 'tiktok')
+    expect(elegido).toBe(SIN_ADAPTADOR)
+  })
+
+  /**
+   * Y lo que sí tiene adaptador, no.
+   *
+   * El declarado de YouTube dice «falta conectar la cuenta», y sin pestillo eso
+   * puede ser mentira: la cuenta puede estar recién conectada. Mandar a conectar
+   * lo que ya está conectado cuesta más que no decir nada, así que se contesta
+   * lo único que seguro falta.
+   */
+  it('sin fábrica, YouTube dice que falta el pestillo y no que falte la cuenta', async () => {
     const elegido = await resolverPublisher([DECLARADO], undefined, ctxDe(VACAS), 'youtube')
-    expect(elegido).toBe(DECLARADO)
+    expect(elegido).not.toBe(DECLARADO)
+    const disponible = await elegido!.isAvailable()
+    expect(disponible.ok).toBe(false)
+    expect(disponible.reason).toMatch(/PUBLISH_LIVE/)
   })
 
   /**

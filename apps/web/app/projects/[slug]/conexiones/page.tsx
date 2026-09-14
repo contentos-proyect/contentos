@@ -83,6 +83,9 @@ export default async function Conexiones({
   const sinRefresco = sp['aviso'] === 'sin-refresco'
   const falta = typeof sp['falta'] === 'string' ? sp['falta'] : null
   const hayKek = Boolean(process.env['CONTENTOS_KEK'])
+  // La cadena exacta, igual que en `buildPublishStack`: un «1» o un «yes» no
+  // encienden nada, y aquí hay que decir lo mismo que hará el motor.
+  const enVivo = process.env['PUBLISH_LIVE'] === 'true'
 
   return (
     <main>
@@ -132,6 +135,20 @@ export default async function Conexiones({
             </code>{' '}
             y ponla en <code>.env.local</code>. Guárdala también en tu gestor de contraseñas: si se
             pierde, hay que reconectar todas las cuentas.
+          </p>
+        </div>
+      )}
+
+      {google && !enVivo && (
+        <div className="aviso">
+          <b>La cuenta está conectada, pero el envío real sigue apagado.</b>
+          <p>
+            Es a propósito: conectar una cuenta y autorizar que algo salga a internet son dos
+            decisiones distintas, y la segunda no debería ocurrir porque alguien recuerde la
+            primera. Mientras tanto el circuito se recorre entero y se para justo antes de enviar,
+            diciendo esto mismo. Cuando quieras estrenarlo de verdad, pon{' '}
+            <code>PUBLISH_LIVE=true</code> en el entorno y vuelve a arrancar. Hazlo el día que
+            puedas mirar el primer envío mientras ocurre.
           </p>
         </div>
       )}

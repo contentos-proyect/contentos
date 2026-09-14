@@ -129,6 +129,9 @@ const PENDIENTES: Record<string, string> = {
   // aquí: necesita la credencial DEL PROYECTO, y esto solo ve el entorno. Lo
   // arma el cableado por proyecto; esta fila es lo que responde mientras no
   // haya cuenta conectada, y por eso dice qué falta en vez de «no existe».
+  // Ojo: con el pestillo apagado no responde esta fila sino el modo ensayo
+  // (`resolverPublisher` en agents), porque entonces la cuenta sí puede estar
+  // conectada y mandar a conectarla otra vez sería mentir.
   youtube: 'falta conectar la cuenta de Google en «Conexiones», aceptando el acceso a YouTube',
   instagram: 'falta la app de Meta y la revisión de permisos',
   facebook: 'falta la app de Meta y la revisión de permisos',

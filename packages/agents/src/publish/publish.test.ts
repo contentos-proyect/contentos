@@ -16,6 +16,7 @@ import {
   type Publisher,
 } from '@contentos/publish'
 import { PUBLISH_WORKFLOW, createRegistry } from '../builtin'
+import { resolverPublisher } from './vivo'
 
 /**
  * Publicar es lo único que no se puede deshacer, así que estas pruebas van
@@ -315,6 +316,31 @@ describe('destinos disponibles sin configurar nada', () => {
   it('PUBLISH_LIVE es lo que enciende los destinos reales', () => {
     expect(buildPublishStack({ PUBLISH_LIVE: 'true' }).enVivo).toBe(true)
     expect(buildPublishStack({ PUBLISH_LIVE: '1' }).enVivo).toBe(false)
+  })
+
+  /**
+   * El primer día de Alberto, escrito como prueba.
+   *
+   * Conecta YouTube en «Conexiones», aprueba un envío y el envío falla. Si el
+   * motivo dijera «falta conectar la cuenta de Google» —que es lo que decía la
+   * tabla del arranque, que no ve credenciales— se iría a conectarla otra vez y
+   * volvería a leer lo mismo. Sin fábrica en vivo, lo que falta es el pestillo,
+   * y eso es lo que tiene que poner.
+   */
+  it('sin el pestillo, YouTube dice que falta el pestillo y no que falte la cuenta', async () => {
+    const ctx = {} as Parameters<typeof resolverPublisher>[2]
+    const yt = await resolverPublisher(buildPublishStack({}).publishers, undefined, ctx, 'youtube')
+    const d = await yt!.isAvailable()
+    expect(d.ok).toBe(false)
+    expect(d.reason).toMatch(/PUBLISH_LIVE/)
+    expect(d.reason).not.toMatch(/falta conectar la cuenta/)
+  })
+
+  /** Y una plataforma que todavía no tiene adaptador sigue diciendo lo suyo. */
+  it('sin el pestillo, lo que no tiene adaptador sigue explicando qué le falta', async () => {
+    const ctx = {} as Parameters<typeof resolverPublisher>[2]
+    const tk = await resolverPublisher(buildPublishStack({}).publishers, undefined, ctx, 'tiktok')
+    expect((await tk!.isAvailable()).reason).toMatch(/auditoría de TikTok/)
   })
 
   /** Lo honesto mientras no exista implementación probada contra la API real. */

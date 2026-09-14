@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**995 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**998 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -210,6 +210,9 @@ Orden deliberado: de menos a más fricción.
 - [x] La bandeja de aprobaciones enseña **qué se va a publicar** —plataforma,
       cuenta, título— antes de que nadie dé el visto bueno, y señala en rojo el
       envío que no tiene archivo que subir
+- [x] Con la cuenta conectada y el pestillo apagado, el sistema dice que **falta
+      el pestillo**, no que falte la cuenta —y lo dice en Conexiones antes de
+      intentarlo, no solo cuando el envío ya ha fallado
 
 ---
 
