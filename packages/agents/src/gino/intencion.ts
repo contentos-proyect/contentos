@@ -58,6 +58,8 @@ export type Habilidad =
   | 'investigar'
   /** Proponer ideas y escribir. */
   | 'escribir'
+  /** Montar en vídeo un guion que ya está escrito. */
+  | 'montar'
   /** Trazar o repasar el plan de los próximos treinta días. */
   | 'planificar'
   /** Parar el proyecto. */
@@ -79,6 +81,7 @@ const LISTA_ACCIONES = [
   'rotular',
   'investigar',
   'escribir',
+  'montar',
   'planificar',
   'pausar',
   'reanudar',
@@ -565,6 +568,34 @@ const REGLAS: Regla[] = [
     ],
   },
   {
+    habilidad: 'montar',
+    /**
+     * Todas llevan «video» encima. No hay ni una frase suelta, y es a propósito:
+     * «monta» solo ya significa otra cosa —«monta un collage», que vive en
+     * `rotular`— y «renderiza» a secas lo escribiría cualquiera pensando en una
+     * imagen. La palabra que desambigua tiene que estar escrita.
+     *
+     * Nada de esto pisa a `biblioteca`: allí las frases de vídeo son preguntas
+     * («qué vídeos hay») y estas son órdenes.
+     */
+    frases: [
+      'monta el video del guion',
+      'haz el video del guion',
+      'pasa el guion a video',
+      'convierte el guion en video',
+      'monta el video',
+      'montame el video',
+      'haz el video',
+      'hazme el video',
+      'quiero el video',
+      'necesito el video',
+      'renderiza el video',
+      'renderiza el guion',
+      'montalo en video',
+      'pasalo a video',
+    ],
+  },
+  {
     habilidad: 'planificar',
     frases: [
       'gestiona el contenido',
@@ -1020,6 +1051,7 @@ export const MENU: FichaHabilidad[] = [
   },
   { habilidad: 'investigar', titulo: 'Investigar', ejemplo: 'investiga' },
   { habilidad: 'escribir', titulo: 'Escribir', ejemplo: 'dame ideas' },
+  { habilidad: 'montar', titulo: 'Montar el vídeo', ejemplo: 'monta el vídeo del guion' },
   { habilidad: 'planificar', titulo: 'Planificar', ejemplo: 'haz el plan del mes' },
   { habilidad: 'pausar', titulo: 'Pausar', ejemplo: 'pausa el proyecto' },
   { habilidad: 'reanudar', titulo: 'Reanudar', ejemplo: 'reanuda' },

@@ -20,7 +20,7 @@ import {
  * un programa, que es justo el trabajo que este programa venía a quitar.
  *
  * Aquí entra el modelo, y entra **con una correa muy corta**. No decide qué
- * hacer: elige una de las diecinueve fichas del menú, o dice que ninguna. Esa es
+ * hacer: elige una de las veinte fichas del menú, o dice que ninguna. Esa es
  * toda su capacidad, y es una decisión de arquitectura, no una versión
  * provisional ([ADR-0003](../../../../docs/ADR/0003-orquestacion-determinista.md)):
  * un asistente que traduce una frase a una acción arbitraria es una inyección de
@@ -78,6 +78,7 @@ const MATIZ: Record<Habilidad, string> = {
   rotular: 'escribir un texto ENCIMA de una imagen que ya existe',
   investigar: 'SALIR a buscar en las fuentes ahora mismo',
   escribir: 'PROPONER ideas o redactar guiones nuevos',
+  montar: 'MONTAR en vídeo un guion que YA está escrito; no escribe nada nuevo',
   planificar: 'trazar o repasar el plan de los próximos treinta días',
   pausar: 'parar el proyecto',
   reanudar: 'volver a arrancar el proyecto',
@@ -89,7 +90,7 @@ const CATALOGO = MENU.map(
 ).join('\n')
 
 const INSTRUCCIONES =
-  'Eres el traductor de GINO, un asistente que solo sabe hacer las diecinueve cosas de esta ' +
+  'Eres el traductor de GINO, un asistente que solo sabe hacer las veinte cosas de esta ' +
   'lista. Tu ÚNICO trabajo es decir a cuál se parece más la frase de la persona. No respondes ' +
   'preguntas, no ejecutas nada y no propones nada que no esté en la lista.\n\n' +
   `${CATALOGO}\n\n` +

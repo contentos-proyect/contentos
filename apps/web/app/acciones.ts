@@ -32,6 +32,7 @@ import {
   suficiente,
   traducir,
   VIDEO_DIGEST_WORKFLOW,
+  VIDEO_WORKFLOW,
   type Accion,
   type Intencion,
 } from '@contentos/agents'
@@ -41,7 +42,7 @@ import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { hace } from '../lib/formato'
-import { findProjectBySlug, ultimaImagenOriginal } from '../lib/queries'
+import { findProjectBySlug, ultimaImagenOriginal, ultimoGuionMontable } from '../lib/queries'
 import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
 
 /**
@@ -1181,6 +1182,25 @@ async function ejecutarGino(
         ? `No dijiste el formato, así que la dejo en ${nombreDeLienzo(POR_DEFECTO)}. Si querías otro: «adapta la imagen a cuadrado».`
         : `La dejo en ${lienzos.map(nombreDeLienzo).join(' y ')}. El original no se toca.`,
     )
+  } else if (intencion.habilidad === 'montar') {
+    // Qué guion tampoco está en la frase. Aquí no hace falta pasarle el id al
+    // paso —solo no encontrarlo se comprueba antes—, porque el paso busca el
+    // mismo. Lo que se gana preguntando primero es poder contestar «no hay
+    // guion» en el momento, en vez de encolar un ciclo que no hará nada y
+    // mandar a Alberto a leer la línea de tiempo para enterarse.
+    const guion = await ultimoGuionMontable(projectId)
+    if (!guion) {
+      return [
+        'No hay ningún guion escrito que pueda montar.',
+        'Dime «escribe un guion» y, cuando esté, lo monto —montarlo no gasta cuota—.',
+      ]
+    }
+    antes.push(
+      `Monto el último: «${guion.hook ?? 'sin gancho'}», de ${hace(guion.created_at)}.`,
+      guion.yaMontado
+        ? 'Ese guion ya tenía vídeo, así que no monto otro: se renderiza el que hay si le faltaba algún formato.'
+        : 'No escribo nada nuevo, así que esto no gasta cuota de ningún modelo.',
+    )
   } else if (intencion.habilidad === 'rotular') {
     // La foto de fondo se busca igual que en `adaptar`, pero aquí NO es
     // imprescindible: una tarjeta de solo texto es un resultado válido, así que
@@ -1245,6 +1265,7 @@ const ESPECIFICACIONES: Record<Accion, WorkflowSpec | null> = {
   rotular: IMAGE_CARD_WORKFLOW,
   investigar: RESEARCH_WORKFLOW,
   escribir: CONTENT_WORKFLOW,
+  montar: VIDEO_WORKFLOW,
   planificar: PLAN_WORKFLOW,
   pausar: null,
   reanudar: null,

@@ -14,7 +14,7 @@ La tentación evidente —dejar que un modelo interprete la frase y decida qué 
 
 ## Decisión
 
-El modelo entra, y entra con una correa muy corta: **elige una de las diecinueve fichas del menú, o dice «ninguna».** No propone acciones, no encadena pasos, no redacta la respuesta. Cuatro cierres, por orden de importancia:
+El modelo entra, y entra con una correa muy corta: **elige una de las fichas del menú, o dice «ninguna».** No propone acciones, no encadena pasos, no redacta la respuesta. Cuatro cierres, por orden de importancia:
 
 **1 · La clave se valida contra el catálogo.** Lo que el modelo devuelve se normaliza y se busca en `MATIZ`, que es un `Record<Habilidad, string>`. Lo que no esté ahí no existe, diga el modelo lo que diga —y añadir una habilidad sin describirla para el modelo no compila.
 
@@ -44,7 +44,7 @@ Y lo que no cambia: **GINO sigue sin publicar.** Esa habilidad no está en el ca
 
 - Se le puede hablar a GINO como a una persona y sigue habiendo un catálogo cerrado detrás. Las dos cosas a la vez, que era el objetivo.
 - Sin ninguna clave configurada, el comportamiento es exactamente el de antes: enseñar el menú. El traductor no es un requisito, es una mejora que aparece cuando hay con qué.
-- La superficie que un texto pegado en la caja puede alcanzar está acotada por construcción y se puede auditar leyendo una lista de diecinueve palabras.
+- La superficie que un texto pegado en la caja puede alcanzar está acotada por construcción y se puede auditar leyendo el menú entero, que cabe de un vistazo y crece de una en una.
 
 **En contra**
 

@@ -133,6 +133,11 @@ describe('hacer', () => {
     // «adapta» señala el recorte y «el plan» la planificación: gana la frase
     // larga, que es la que dice de qué se está hablando.
     ['adapta el plan a lo que funciona', 'planificar'],
+    ['monta el video del guion', 'montar'],
+    ['haz el video', 'montar'],
+    ['pasa el guion a video', 'montar'],
+    ['renderiza el video', 'montar'],
+    ['montalo en video', 'montar'],
     ['pausa el proyecto', 'pausar'],
     ['pausa', 'pausar'],
     ['reanuda', 'reanudar'],
@@ -152,6 +157,43 @@ describe('hacer', () => {
    */
   it('una orden corta tiene confianza de sobra para ejecutarse', () => {
     expect(entender('dibuja un gato').confianza).toBeGreaterThanOrEqual(CONFIANZA_MINIMA_ACCION)
+  })
+})
+
+/**
+ * Montar no es escribir, y montar un vídeo no es montar un collage.
+ *
+ * Las dos confusiones cuestan dinero en direcciones opuestas. Confundir «monta
+ * el vídeo» con «escribe un guion» escribe un guion NUEVO —tres llamadas a un
+ * modelo— para poder montarlo, que es pagar por deshacer trabajo hecho. Y
+ * «monta un collage» ya significaba otra cosa antes de que existiera esta
+ * habilidad: si la palabra «monta» se la llevara el vídeo, se rompería algo que
+ * funcionaba.
+ */
+describe('montar el vídeo no se confunde con lo que se le parece', () => {
+  /**
+   * Se mira la habilidad y no `resuelve`: un collage sin titular acaba en
+   * «pregunta» a propósito —falta el texto que va encima— y eso no tiene nada
+   * que ver con lo que se comprueba aquí, que es de quién es la palabra.
+   */
+  const casos: [string, Habilidad][] = [
+    ['monta un collage', 'rotular'],
+    ['hazme un collage con las ultimas fotos', 'rotular'],
+    ['escribe un guion', 'escribir'],
+    ['dame ideas para un video', 'escribir'],
+    ['que videos hay', 'biblioteca'],
+    ['que hay en la biblioteca', 'biblioteca'],
+  ]
+
+  for (const [frase, esperada] of casos) {
+    it(`«${frase}» sigue siendo ${esperada}`, () => {
+      expect(h(frase)).toBe(esperada)
+    })
+  }
+
+  /** Y al revés: la frase que sí pide el vídeo no puede acabar escribiendo. */
+  it('«monta el video del guion» no escribe un guion nuevo', () => {
+    expect(resuelve('monta el video del guion')).not.toBe('escribir')
   })
 })
 

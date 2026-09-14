@@ -287,6 +287,11 @@ export function describirAccion(intencion: Intencion): string {
       return 'Saliendo a mirar las fuentes.'
     case 'escribir':
       return 'Poniéndome a proponer ideas y escribir.'
+    case 'montar':
+      // Se dice que NO escribe nada: es la diferencia con «escribe un guion», y
+      // es la que le importa a quien mira la cuota. Montar no llama a ningún
+      // modelo.
+      return 'Montando el vídeo del último guion. No escribo nada nuevo, así que no gasta cuota.'
     case 'planificar':
       return 'Trazando el plan y adelantando el hueco que toca.'
     case 'pausar':

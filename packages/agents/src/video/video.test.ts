@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { parseWorkflowSpec, type ProjectId, type WorkflowSpec } from '@contentos/core'
+import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
 import type {
@@ -11,7 +11,7 @@ import type {
   VideoRenderer,
 } from '@contentos/video'
 import { parseEdl } from '@contentos/video'
-import { VIDEO_DIGEST_WORKFLOW, createRegistry } from '../builtin'
+import { VIDEO_DIGEST_WORKFLOW, VIDEO_WORKFLOW, createRegistry } from '../builtin'
 
 /**
  * Motor de mentira: escribe un fichero minúsculo en vez de codificar.
@@ -350,40 +350,20 @@ describe('elección de motor', () => {
 /**
  * El guion escrito, montado en vídeo.
  *
- * Se prueba con un workflow propio y no con `CONTENT_WORKFLOW` a propósito: ahí
- * el guion lo escribe un modelo, y lo que se comprueba aquí es el tramo que va
+ * Se prueba con `VIDEO_WORKFLOW` y no con `CONTENT_WORKFLOW` a propósito: ahí el
+ * guion lo escribe un modelo, y lo que se comprueba aquí es el tramo que va
  * DESPUÉS de escribirlo. Meter un proveedor de modelos de mentira en medio
  * cambiaría el sujeto de la prueba y añadiría una forma más de fallar que no
  * tiene nada que ver con montar un vídeo.
+ *
+ * Y es el ciclo de verdad, el que lanza GINO cuando le dicen «monta el vídeo»,
+ * no una copia escrita para la prueba: una copia se queda igual cuando el
+ * original cambia, y entonces lo verde deja de significar nada.
  */
-const GUION_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
-  key: 'test.video.guion',
-  version: 1,
-  description: 'Monta el vídeo de un guion ya escrito',
-  concurrency: { key: 'project', limit: 1 },
-  steps: [
-    {
-      key: 'video',
-      uses: 'video.plan_script',
-      priority: 5,
-      timeoutS: 60,
-      with: { formats: ['9:16'] },
-    },
-    {
-      key: 'render',
-      uses: 'video.render',
-      needs: ['video'],
-      lane: 'heavy',
-      priority: 6,
-      timeoutS: 900,
-    },
-  ],
-})
-
 async function ejecutarGuion(projectId: ProjectId): Promise<void> {
   await createRun(h.db, {
     projectId,
-    spec: GUION_WORKFLOW,
+    spec: VIDEO_WORKFLOW,
     trigger: { type: 'manual', detail: { origin: 'user' } },
   })
   for (let i = 0; i < 10; i++) {

@@ -731,6 +731,42 @@ export async function ultimaImagenOriginal(projectId: ProjectId): Promise<Imagen
   )
 }
 
+/** El guion que se montaría si alguien dijera «monta el vídeo» ahora mismo. */
+export interface GuionMontable {
+  id: string
+  hook: string | null
+  created_at: string
+  /** `true` si ese guion ya tiene timeline: volver a pedirlo no monta otro. */
+  yaMontado: boolean
+}
+
+/**
+ * El último guion que se puede montar, y si ya está montado.
+ *
+ * La condición es **la misma** que usa `video.plan_script` cuando no le dan un
+ * `scriptId`: borrador o aprobado, el más reciente. Copiarla duele, pero lo que
+ * dolería de verdad es que GINO anunciara un guion y el paso montara otro; si un
+ * día cambia allí, esta consulta tiene que cambiar aquí, y el comentario está
+ * para que se encuentre.
+ *
+ * `yaMontado` no sirve para impedir nada —el paso ya es idempotente— sino para
+ * poder decirlo: «ese guion ya tenía vídeo» explica en una línea por qué la
+ * biblioteca no ha crecido.
+ */
+export async function ultimoGuionMontable(projectId: ProjectId): Promise<GuionMontable | null> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.maybeOne<GuionMontable>(
+      `select s.id, s.hook, s.created_at,
+              exists (select 1 from video_edls e where e.script_id = s.id) as "yaMontado"
+         from scripts s
+        where s.status in ('draft', 'approved')
+        order by s.created_at desc
+        limit 1`,
+    ),
+  )
+}
+
 /**
  * Los bytes de un objeto, para servirlos.
  *

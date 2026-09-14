@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 982 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 995 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -39,21 +39,22 @@ powershell -c "Get-NetTCPConnection -LocalPort 3100 -State Listen | Select-Objec
 `/projects/<proyecto>/gino`, la primera entrada de la barra lateral. Se le
 pregunta y se le manda, en una frase:
 
-| Escribe esto                                       | Hace esto                                     |
-| -------------------------------------------------- | --------------------------------------------- |
-| `dame un resumen de las últimas publicaciones`     | Lee las publicadas y las agrupa por cuenta    |
-| `qué se ha publicado en la última hora`            | Lo mismo con la ventana que digas             |
-| `qué toca hoy`                                     | El hueco del plan de hoy y el siguiente       |
-| `cuánto he gastado esta semana`                    | El gasto por categoría, gratis contra de pago |
-| `genera una imagen de un plato de pasta servido`   | Encola el ciclo de imagen con ese prompt      |
-| `adapta la última imagen a historia`               | Recorta la última imagen al lienzo que digas  |
-| `ponle un titular que diga «Abrimos los domingos»` | Compone ese texto encima de la última imagen  |
-| `investiga` · `dame ideas` · `haz el plan`         | Lanza el ciclo correspondiente                |
-| `pausa el proyecto` · `reanuda`                    | Para y arranca el motor de ese proyecto       |
+| Escribe esto                                       | Hace esto                                        |
+| -------------------------------------------------- | ------------------------------------------------ |
+| `dame un resumen de las últimas publicaciones`     | Lee las publicadas y las agrupa por cuenta       |
+| `qué se ha publicado en la última hora`            | Lo mismo con la ventana que digas                |
+| `qué toca hoy`                                     | El hueco del plan de hoy y el siguiente          |
+| `cuánto he gastado esta semana`                    | El gasto por categoría, gratis contra de pago    |
+| `genera una imagen de un plato de pasta servido`   | Encola el ciclo de imagen con ese prompt         |
+| `adapta la última imagen a historia`               | Recorta la última imagen al lienzo que digas     |
+| `ponle un titular que diga «Abrimos los domingos»` | Compone ese texto encima de la última imagen     |
+| `investiga` · `dame ideas` · `haz el plan`         | Lanza el ciclo correspondiente                   |
+| `monta el vídeo del guion`                         | Monta en vídeo el último guion, sin gastar cuota |
+| `pausa el proyecto` · `reanuda`                    | Para y arranca el motor de ese proyecto          |
 
 Tres cosas que conviene saber de él antes de juzgarlo:
 
-- **Entiende una lista cerrada** (diecinueve cosas: once de leer, ocho de hacer)
+- **Entiende una lista cerrada** (veinte cosas: once de leer, nueve de hacer)
   y cuando no se aclara lo dice y pone ejemplos. Es deliberado, no una versión
   provisional: una frase que se traduce a una acción arbitraria es una inyección
   de prompt con interfaz de chat ([ADR-0003](docs/ADR/0003-orquestacion-determinista.md),
@@ -91,7 +92,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**982 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**995 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -187,7 +188,7 @@ vacío, que sirve de testigo del aislamiento.
 9. **GINO entiende frases que no están en su tabla.** Era lo último que le
    faltaba. Las reglas siguen mandando y siguen siendo gratis: solo lo que no
    reconocen llega a un modelo, y ese modelo hace UNA cosa —elegir una de las
-   diecinueve fichas del menú, o decir que ninguna
+   veinte fichas del menú, o decir que ninguna
    ([ADR-0026](docs/ADR/0026-el-modelo-elige-ficha.md))—. Tres cierres que es lo
    que permitió abrir esa puerta: la clave se valida contra un
    `Record<Habilidad, …>` (una habilidad nueva sin describir no compila), el
@@ -251,6 +252,18 @@ vacío, que sirve de testigo del aislamiento.
     tarjeta lista ahora cada envío —plataforma, cuenta, título— y marca en rojo
     los que no tienen vídeo. Aprobar a ciegas es lo único que esa pantalla existe
     para evitar.
+
+13. **Y a GINO se le puede pedir el vídeo sin pagarlo dos veces.** Con el guion
+    ya montable, faltaba poder decirlo: «monta el vídeo del guion». Antes, la
+    única forma de llegar a un MP4 hablando era «escribe un guion», que lanza
+    `content.cycle` entero y escribe uno NUEVO —tres llamadas a un modelo— para
+    poder montarlo. El ciclo `video.cycle` son los dos últimos pasos de ese
+    mismo ciclo sin los tres primeros, y esa resta es todo lo que aporta:
+    montar no llama a ningún modelo. GINO lo dice en la respuesta («no gasta
+    cuota»), mira antes si hay guion para poder contestar «no hay ninguno» en el
+    momento en vez de encolar un ciclo que no haría nada, y avisa si ese guion
+    ya tenía vídeo. No es programable a propósito: `content.cycle` ya termina en
+    un MP4, así que un reloj que montara por su cuenta solo repetiría trabajo.
 
 ## Lo siguiente, en orden
 

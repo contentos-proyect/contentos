@@ -778,6 +778,45 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
+ * Montar el vídeo de un guion que ya está escrito.
+ *
+ * Son los dos últimos pasos de `content.cycle` sin los tres primeros, y esa
+ * resta es justo lo que aporta: escribir cuesta tres llamadas a un modelo y
+ * montar no cuesta ninguna. Sin este ciclo, pedir «monta el vídeo» de un guion
+ * que ya existe obligaba a lanzar `content.cycle` entero —y a escribir un guion
+ * NUEVO para poder montarlo—, que es pagar cuota por deshacer trabajo hecho.
+ *
+ * No lleva parámetros: `video.plan_script` sin `scriptId` coge el último guion
+ * en borrador o aprobado, que es lo que quiere decir quien pide esto. Y si ese
+ * guion ya tenía timeline, el paso devuelve el que había en vez de duplicarlo,
+ * así que repetir la orden no repite el MP4 (ADR-0028).
+ */
+export const VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'video.cycle',
+  version: 1,
+  description: 'Monta el vídeo del último guion escrito, sin gastar tokens',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'video',
+      uses: 'video.plan_script',
+      priority: 6,
+      timeoutS: 60,
+      with: { formats: ['9:16'] },
+    },
+    {
+      key: 'render',
+      uses: 'video.render',
+      needs: ['video'],
+      lane: 'heavy',
+      priority: 6,
+      timeoutS: 900,
+      retries: 1,
+    },
+  ],
+})
+
+/**
  * Ir a buscar lo que apareció en Drive.
  *
  * Un solo paso, en el carril pesado y con quince minutos de plazo, y las tres
@@ -821,6 +860,7 @@ export const BUILTIN_WORKFLOWS = [
   IMAGE_FORMAT_WORKFLOW,
   IMAGE_CARD_WORKFLOW,
   CONTENT_WORKFLOW,
+  VIDEO_WORKFLOW,
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,
   PLAN_WORKFLOW,
