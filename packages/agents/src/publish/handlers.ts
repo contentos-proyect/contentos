@@ -7,6 +7,7 @@ import {
 } from '@contentos/publish'
 import { aspectoParaPlataforma } from '@contentos/video'
 import { marcarHuecoProgramado, marcarHuecoPublicado } from '../plan/huecos'
+import { cancelarEnviosHuerfanos } from './cancelar'
 import { leerId } from '../salidas'
 import { resolverPublisher, type FabricaEnVivo } from './vivo'
 
@@ -277,14 +278,27 @@ function elegirArchivo(renders: ArchivoRenderizado[], platform: string): Archivo
 
 export function createPublishSend(deps: PublishDeps): StepHandler {
   return async (ctx) => {
+    // Se coge lo pendiente del proyecto entero y no solo lo de esta ejecución:
+    // el envío se deja escrito y en cola, y drenar la cola es justamente lo que
+    // este paso viene a hacer.
+    //
+    // Con una excepción, y es la que faltaba: lo que salió de una ejecución
+    // CANCELADA no se toca. Ahí caen el rechazo, la aprobación caducada y el
+    // paro global — las tres formas que tiene Alberto de decir que no. Sin este
+    // filtro, decir que no a una pieza solo la aplazaba: como la lista va de más
+    // antigua a más nueva, era la primera que salía con el siguiente sí.
     const pendientes = await ctx.db.run((sql) =>
       sql.query<FilaPublicacion>(
-        `select id, channel_id, platform, title, description, hashtags, media_path,
-                visibility, state, idempotency_key, attempts, scheduled_for
-           from publications
-          where state in ('planned', 'approved', 'publishing')
-            and (scheduled_for is null or scheduled_for <= now())
-          order by created_at
+        `select p.id, p.channel_id, p.platform, p.title, p.description, p.hashtags,
+                p.media_path, p.visibility, p.state, p.idempotency_key, p.attempts,
+                p.scheduled_for
+           from publications p
+          where p.state in ('planned', 'approved', 'publishing')
+            and (p.scheduled_for is null or p.scheduled_for <= now())
+            and not exists (
+              select 1 from runs r where r.id = p.run_id and r.status = 'cancelled'
+            )
+          order by p.created_at
           limit $1`,
         [Number(ctx.params['batch'] ?? 5)],
       ),
@@ -468,6 +482,20 @@ async function marcarFallo(
  */
 export function createPublishReconcile(deps: PublishDeps): StepHandler {
   return async (ctx) => {
+    // Antes de mirar lo que quedó en el aire, se recoge lo que quedó en tierra:
+    // envíos escritos por una ejecución que después se canceló. `publish.send`
+    // ya no los mira, así que no van a salir; lo que falta es que la fila y el
+    // calendario lo digan, en vez de enseñar «en cola para salir» para siempre.
+    const descartados = await ctx.db.run((sql) => cancelarEnviosHuerfanos(sql))
+    if (descartados > 0) {
+      await ctx.emit({
+        kind: 'publish.cancelled',
+        severity: 'info',
+        summary: `${descartados} envío(s) descartados: su ejecución se canceló`,
+        data: { descartados },
+      })
+    }
+
     const minutos = Number(ctx.params['staleMinutes'] ?? 10)
     const colgadas = await ctx.db.run((sql) =>
       sql.query<{ id: string; platform: string; idempotency_key: string }>(
@@ -478,7 +506,7 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
         [minutos],
       ),
     )
-    if (colgadas.length === 0) return { revisadas: 0, cerradas: 0, aRevisar: 0 }
+    if (colgadas.length === 0) return { revisadas: 0, cerradas: 0, aRevisar: 0, descartados }
 
     let cerradas = 0
     let aRevisar = 0
@@ -527,6 +555,6 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
         data: { aRevisar },
       })
     }
-    return { revisadas: colgadas.length, cerradas, aRevisar }
+    return { revisadas: colgadas.length, cerradas, aRevisar, descartados }
   }
 }

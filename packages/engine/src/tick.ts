@@ -2,6 +2,7 @@ import { dispatchHeavy, HEAVY_LANE, type DispatchReport, type HeavyDispatcher } 
 import { acquireLock, heartbeat, releaseLock } from './locks'
 import { claim, reapExpiredJobs, type LeasedJob } from './queue'
 import {
+  cancelRejectedApprovals,
   expireApprovals,
   processCancellations,
   reapExpiredSteps,
@@ -43,6 +44,7 @@ export interface TickReport {
   approvalsExpired: number
   cancellations: number
   approvalsResumed: number
+  approvalsRejected: number
   runsRepaired: number
   processed: number
   succeeded: number
@@ -77,6 +79,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
     approvalsExpired: 0,
     cancellations: 0,
     approvalsResumed: 0,
+    approvalsRejected: 0,
     runsRepaired: 0,
     processed: 0,
     succeeded: 0,
@@ -97,6 +100,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       report.approvalsExpired = await expireApprovals(deps.db)
       report.cancellations = await processCancellations(deps.db)
       report.approvalsResumed = await resumeDecidedApprovals(deps.db)
+      report.approvalsRejected = await cancelRejectedApprovals(deps.db)
 
       const scheduled = await runDueSchedules(deps)
       report.runsCreated = scheduled.runsCreated

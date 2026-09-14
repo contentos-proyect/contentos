@@ -84,7 +84,10 @@ const ESTADO_HUECO: Record<string, { texto: string; clase: string }> = {
   // mirando el calendario— es que la pieza ya no depende de que nadie la escriba.
   scheduled: { texto: 'en cola para salir', clase: 'ok' },
   published: { texto: 'publicado', clase: 'ok' },
-  skipped: { texto: 'saltado', clase: 'warn' },
+  // «Descartado» y no «saltado»: este estado solo lo escribe una cosa —que la
+  // pieza que ocupaba el hueco se canceló, casi siempre porque Alberto rechazó
+  // su aprobación—. «Saltado» sonaba a que le tocó el turno y no pasó nada.
+  skipped: { texto: 'descartado', clase: 'warn' },
   failed: { texto: 'falló', clase: 'err' },
 }
 

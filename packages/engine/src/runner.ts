@@ -508,3 +508,51 @@ export async function resumeApprovedStep(
   if (resumed) await advanceRun(db, projectId, asRunId(resumed))
   return resumed !== null
 }
+
+/**
+ * Cierra un paso cuya aprobación se rechazó.
+ *
+ * Decir que sí y decir que no no eran simétricos. El sí reanudaba el paso; el
+ * no solo escribía la fila de `approvals` y ahí se acababa: el paso seguía en
+ * `awaiting_approval` y el run seguía "esperándote", para siempre, porque nadie
+ * vuelve a preguntar por una aprobación ya decidida. En la bandeja
+ * desaparecía —solo lista las pendientes—, así que desde fuera parecía
+ * resuelto. No lo estaba.
+ *
+ * Se cancela, no se falla. No se rompió nada: se decidió que no. Y se cancela
+ * el paso y no solo la aprobación porque es el paso el que tiene el trabajo
+ * reservado; dejarlo vivo es dejar abierta la puerta por la que ese trabajo
+ * puede volver a intentarse.
+ *
+ * Devuelve la ejecución afectada para que quien llame pueda recoger lo suyo:
+ * el motor sabe cancelar un run, pero no sabe que ese run tenía envíos escritos
+ * esperando. Eso es asunto del dominio y se limpia fuera (`cancelarEnviosDeEjecucion`).
+ */
+export async function cancelRejectedStep(
+  db: Db,
+  projectId: ProjectId,
+  approvalId: string,
+): Promise<RunId | null> {
+  const cancelado = await db.withProject(projectId, async (sql: Sql) => {
+    const approval = await sql.maybeOne<{
+      run_id: string | null
+      step_id: string | null
+      status: string
+    }>(`select run_id, step_id, status from approvals where id = $1`, [approvalId])
+    if (!approval || approval.status !== 'rejected') return null
+
+    if (approval.step_id) {
+      await sql.query(
+        `update run_steps set status = 'cancelled', finished_at = now()
+          where id = $1 and status = 'awaiting_approval'`,
+        [approval.step_id],
+      )
+    }
+    return approval.run_id
+  })
+
+  if (!cancelado) return null
+  const runId = asRunId(cancelado)
+  await advanceRun(db, projectId, runId)
+  return runId
+}

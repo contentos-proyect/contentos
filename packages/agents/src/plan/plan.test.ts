@@ -10,10 +10,11 @@ import {
 } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { ModelRouter } from '@contentos/adapters'
-import { createRun, tick, type EngineDeps } from '@contentos/engine'
+import { cancelRejectedStep, createRun, tick, type EngineDeps } from '@contentos/engine'
 import { DryRunPublisher } from '@contentos/publish'
 import type { VideoRenderer } from '@contentos/video'
 import { PLAN_WORKFLOW, PUBLISH_WORKFLOW, createRegistry } from '../builtin'
+import { cancelarEnviosDeEjecucion } from '../publish/cancelar'
 
 /**
  * El plan de contenido, contra una base de datos de verdad.
@@ -1065,6 +1066,41 @@ describe('el hueco cuenta en qué punto está', () => {
     )
     expect(envio.state).toBe('published')
     expect((await hueco(VACAS)).status).toBe('published')
+  }, 120_000)
+
+  /**
+   * Y si Alberto dice que no, el hueco tampoco puede seguir anunciándola.
+   *
+   * Es el mismo fallo por el otro lado: el hueco solo sabía avanzar. Una pieza
+   * rechazada se quedaba «en cola para salir» el resto del mes —`plan.advance`
+   * no vuelve a mirar un hueco que no esté en `planned`—, así que el calendario
+   * enseñaba una cola que ya no existía justo el día en que había que decidir
+   * qué poner en su lugar.
+   *
+   * Son las dos llamadas que hace la bandeja al rechazar: cerrar el paso y
+   * recoger lo que se había dejado preparado mientras esperaba respuesta.
+   */
+  it('y si Alberto dice que no, el hueco deja de anunciarla', async () => {
+    await conectarCanal(VACAS)
+    guionar(await sembrar(VACAS, 'Una vaca produce 1400 litros de leche al año'))
+
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+    expect((await hueco(VACAS)).status).toBe('scheduled')
+
+    const aprobacion = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string }>(
+        `update approvals set status = 'rejected', decided_at = now(), decided_by = 'user:alberto'
+          where status = 'pending' returning id`,
+      ),
+    )
+    const runId = await cancelRejectedStep(h.db, VACAS, aprobacion.id)
+    await h.db.withProject(VACAS, (sql) => cancelarEnviosDeEjecucion(sql, String(runId)))
+
+    expect((await hueco(VACAS)).status).toBe('skipped')
+    const envio = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string }>(`select state from publications`),
+    )
+    expect(envio.state).toBe('cancelled')
   }, 120_000)
 
   /**

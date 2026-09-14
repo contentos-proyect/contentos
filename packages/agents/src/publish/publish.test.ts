@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
-import { createRun, tick, type EngineDeps } from '@contentos/engine'
+import { cancelRejectedStep, createRun, tick, type EngineDeps } from '@contentos/engine'
 import {
   DryRunPublisher,
   NoConectado,
@@ -15,7 +15,8 @@ import {
   type PublishResult,
   type Publisher,
 } from '@contentos/publish'
-import { PUBLISH_WORKFLOW, createRegistry } from '../builtin'
+import { MAINTENANCE_WORKFLOW, PUBLISH_WORKFLOW, createRegistry } from '../builtin'
+import { cancelarEnviosDeEjecucion } from './cancelar'
 import { resolverPublisher } from './vivo'
 
 /**
@@ -504,6 +505,149 @@ describe('aprobar y reanudar son dos escrituras', () => {
 
     await drenar()
     expect(espia.envios).toHaveLength(1)
+  }, 60_000)
+})
+
+describe('decir que no también es una decisión', () => {
+  /** Rechaza lo pendiente y deja que el latido haga lo que tenga que hacer. */
+  async function rechazarTodo(p: ProjectId): Promise<string[]> {
+    const filas = await h.db.withProject(p, (sql) =>
+      sql.query<{ id: string }>(
+        `update approvals set status = 'rejected', decided_at = now(), decided_by = 'user:alberto'
+          where status = 'pending' returning id`,
+      ),
+    )
+    if (filas.length > 0) await drenar()
+    return filas.map((f) => f.id)
+  }
+
+  async function estadoDelRun(p: ProjectId): Promise<string> {
+    const fila = await h.db.withProject(p, (sql) =>
+      sql.one<{ status: string }>(`select status from runs order by created_at desc limit 1`),
+    )
+    return fila.status
+  }
+
+  /**
+   * El sí y el no no eran simétricos: aprobar reanudaba el paso y rechazar solo
+   * escribía la fila de la aprobación. Como la bandeja lista únicamente lo
+   * pendiente, el rechazo desaparecía de la vista y parecía resuelto — pero el
+   * paso seguía en `awaiting_approval` y el run seguía «esperándote», para
+   * siempre, porque nadie vuelve a preguntar por algo ya decidido.
+   */
+  it('el latido cierra el paso y la ejecución de un permiso denegado', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS)
+    await ejecutar(VACAS)
+
+    await h.db.withProject(VACAS, (sql) =>
+      sql.query(
+        `update approvals set status = 'rejected', decided_at = now(), decided_by = 'db'
+          where status = 'pending'`,
+      ),
+    )
+
+    const informe = await tick(deps(), { lanes: ['inline', 'heavy'], batch: 5 })
+    expect(informe.approvalsRejected).toBe(1)
+
+    expect(await estadoDelRun(VACAS)).toBe('cancelled')
+    const pasos = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ status: string }>(`select status from run_steps where status = 'awaiting_approval'`),
+    )
+    expect(pasos).toEqual([])
+    expect(espia.envios).toHaveLength(0)
+  }, 60_000)
+
+  /**
+   * El agujero de verdad, y el motivo de que todo esto sea una corrección y no
+   * un adorno: `publish.send` drena lo pendiente del PROYECTO, no lo de su
+   * ejecución. La pieza rechazada seguía en `planned` y era la más antigua de la
+   * cola, así que el siguiente sí —a otra pieza, a otro día— la sacaba a ella
+   * primero. Decir que no no cancelaba nada: lo aplazaba hasta el próximo sí.
+   */
+  it('lo rechazado no sale con la siguiente aprobación', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS, 'El gancho que no quiero')
+    await ejecutar(VACAS)
+    await rechazarTodo(VACAS)
+
+    await crearGuion(VACAS, 'El gancho que sí')
+    await ejecutar(VACAS)
+    await aprobarTodo(VACAS)
+
+    expect(espia.envios).toHaveLength(1)
+    expect(espia.envios[0]?.title).toBe('El gancho que sí')
+
+    const rechazada = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string }>(
+        `select state from publications where title = 'El gancho que no quiero'`,
+      ),
+    )
+    expect(rechazada.state).not.toBe('published')
+  }, 90_000)
+
+  /**
+   * Que no salga no basta: la fila tiene que decirlo. Mientras siguiera en
+   * `planned` sería un envío «pendiente» que no va a ocurrir nunca, y el
+   * calendario anunciaría una pieza en cola para salir el mes entero.
+   *
+   * Lo recoge el mantenimiento porque un run se cancela por tres vías que no
+   * pasan por la bandeja —la aprobación que caduca, el paro global y una
+   * cancelación pedida a mano—, y ninguna de las tres sabe nada de envíos.
+   */
+  it('el mantenimiento descarta los envíos de una ejecución cancelada', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS)
+    await ejecutar(VACAS)
+    await rechazarTodo(VACAS)
+
+    await createRun(h.db, {
+      projectId: VACAS,
+      spec: MAINTENANCE_WORKFLOW,
+      trigger: { type: 'schedule', detail: { origin: 'schedule' } },
+      idempotencyKey: `mant:${Math.round(performance.now() * 1000)}`,
+    })
+    await drenar()
+
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string; last_error: { motivo: string } }>(
+        `select state, last_error from publications`,
+      ),
+    )
+    expect(pub.state).toBe('cancelled')
+    expect(pub.last_error.motivo).toContain('canceló')
+  }, 90_000)
+
+  /**
+   * El camino de la bandeja: cuando el rechazo llega desde la interfaz, no hay
+   * que esperar a ningún barrido. Son las dos llamadas que hace `decidirAction`.
+   */
+  it('rechazando desde la bandeja, el envío se descarta en el acto', async () => {
+    await crearCanal(VACAS)
+    await crearGuion(VACAS)
+    await ejecutar(VACAS)
+
+    const aprobacion = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ id: string }>(
+        `update approvals set status = 'rejected', decided_at = now(), decided_by = 'user:alberto'
+          where status = 'pending' returning id`,
+      ),
+    )
+
+    const runId = await cancelRejectedStep(h.db, VACAS, aprobacion.id)
+    expect(runId).not.toBeNull()
+    const descartados = await h.db.withProject(VACAS, (sql) =>
+      cancelarEnviosDeEjecucion(sql, String(runId), 'no me gusta el gancho'),
+    )
+
+    expect(descartados).toBe(1)
+    const pub = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ state: string; last_error: { motivo: string } }>(
+        `select state, last_error from publications`,
+      ),
+    )
+    expect(pub.state).toBe('cancelled')
+    expect(pub.last_error.motivo).toBe('no me gusta el gancho')
   }, 60_000)
 })
 

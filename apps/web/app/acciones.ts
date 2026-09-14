@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { asProjectId, type JsonObject, type ProjectId, type WorkflowSpec } from '@contentos/core'
 import {
+  cancelRejectedStep,
   createRun,
   enEspera,
   estaEnPausa,
@@ -14,6 +15,7 @@ import {
   upsertSchedule,
 } from '@contentos/engine'
 import {
+  cancelarEnviosDeEjecucion,
   CONTENT_WORKFLOW,
   DRIVE_WORKFLOW,
   entender,
@@ -744,11 +746,17 @@ export async function conectarEnsayoAction(formData: FormData): Promise<void> {
 }
 
 /**
- * Decide una aprobación y reanuda el paso en el mismo gesto.
+ * Decide una aprobación y cierra el paso en el mismo gesto, diga lo que diga.
  *
- * Se llama a `resumeApprovedStep` aquí aunque el latido también lo barra: así
- * el efecto es inmediato al pulsar, en vez de tardar hasta un minuto. El
- * barrido sigue existiendo como red por si esta llamada se cae a mitad.
+ * Se llama a `resumeApprovedStep` / `cancelRejectedStep` aquí aunque el latido
+ * también los barra: así el efecto es inmediato al pulsar, en vez de tardar
+ * hasta un minuto. El barrido sigue existiendo como red por si esta llamada se
+ * cae a mitad.
+ *
+ * El no cuesta más trabajo que el sí, y por eso antes no estaba hecho. Aprobar
+ * es continuar; rechazar es deshacer lo que ya se había dejado preparado
+ * mientras se esperaba la respuesta: el paso, la ejecución y —si era un envío—
+ * las publicaciones escritas y el hueco del calendario que las anunciaba.
  */
 export async function decidirAction(formData: FormData): Promise<void> {
   const projectId = idDe(formData)
@@ -771,6 +779,24 @@ export async function decidirAction(formData: FormData): Promise<void> {
     await resumeApprovedStep(database, projectId, id)
     const deps = await engineDeps()
     await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 20_000 }))
+  } else {
+    const runId = await cancelRejectedStep(database, projectId, id)
+    if (runId) {
+      await database.withProject(projectId, async (sql) => {
+        const descartados = await cancelarEnviosDeEjecucion(
+          sql,
+          runId,
+          nota || 'lo rechazaste desde la bandeja',
+        )
+        if (descartados > 0) {
+          await sql.query(
+            `insert into events (project_id, kind, severity, actor, summary)
+             values ($1, 'publish.cancelled', 'info', 'user:alberto', $2)`,
+            [projectId, `${descartados} envío(s) descartados al rechazar la aprobación`],
+          )
+        }
+      })
+    }
   }
 
   revalidatePath('/', 'layout')

@@ -1,6 +1,6 @@
 import { asProjectId, asRunId } from '@contentos/core'
 import type { Db } from '@contentos/db'
-import { advanceRun, resumeApprovedStep } from './runner'
+import { advanceRun, cancelRejectedStep, resumeApprovedStep } from './runner'
 
 /**
  * Recupera pasos cuyo lease venció: el worker murió a mitad de ejecución.
@@ -132,4 +132,36 @@ export async function resumeDecidedApprovals(db: Db, limite = 50): Promise<numbe
     if (await resumeApprovedStep(db, asProjectId(fila.project_id), fila.id)) reanudados++
   }
   return reanudados
+}
+
+/**
+ * Cierra los pasos cuya aprobación se rechazó y que nadie cerró.
+ *
+ * El gemelo del de arriba, por el mismo motivo y con el mismo agujero: rechazar
+ * y cerrar el paso son dos escrituras. La diferencia es que este caso pasaba
+ * SIEMPRE, no solo al caerse en medio — el rechazo no cerraba nada, ni siquiera
+ * en el camino feliz.
+ *
+ * Sigue haciendo falta aunque la interfaz ya lo haga en el mismo gesto: se
+ * puede rechazar desde fuera de la interfaz, y una caída entre las dos
+ * escrituras dejaría el paso esperando un permiso que ya se denegó.
+ */
+export async function cancelRejectedApprovals(db: Db, limite = 50): Promise<number> {
+  const pendientes = await db.withSystem((sql) =>
+    sql.query<{ id: string; project_id: string }>(
+      `select a.id, a.project_id
+         from approvals a
+         join run_steps s on s.id = a.step_id
+        where a.status = 'rejected' and s.status = 'awaiting_approval'
+        order by a.decided_at
+        limit $1`,
+      [limite],
+    ),
+  )
+
+  let cerrados = 0
+  for (const fila of pendientes) {
+    if (await cancelRejectedStep(db, asProjectId(fila.project_id), fila.id)) cerrados++
+  }
+  return cerrados
 }

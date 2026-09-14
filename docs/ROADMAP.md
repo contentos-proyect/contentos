@@ -16,7 +16,7 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 | 4 · Edición (adelantada) | **motor completo** | MP4 reales con Remotion y FFmpeg                         |
 | 3, 5–8                   | pendientes         |                                                          |
 
-**1010 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
+**1015 pruebas en verde, en 52 ficheros.** Lo verificado de punta a punta:
 
 - Crear un proyecto desde la interfaz sin tocar código.
 - El latido ejecuta workflows programados; otro proceso termina lo que este empezó.
@@ -28,6 +28,9 @@ Nueve fases. Cada una **termina en algo que funciona de verdad**, no en un trozo
 - Y con el Estratega encendido nadie tiene que lanzar nada: el ciclo del plan
   adelanta el hueco del día, lo escribe, lo monta y **deja la pieza en la bandeja
   esperando el visto bueno**. Publicar sigue pidiéndolo.
+- Y decir que **no** cancela de verdad: cierra la ejecución, descarta los envíos
+  que se habían dejado escritos y el calendario lo dice. Lo rechazado no puede
+  salir con la siguiente aprobación.
 - Un archivo que aparece en una carpeta de Drive se registra solo, con el hash de
   sus bytes, y arranca su comprensión sin que nadie toque nada.
 - Aislamiento entre proyectos en datos, investigación y vídeo.
@@ -228,6 +231,12 @@ Orden deliberado: de menos a más fricción.
       que pasó los guardarraíles—, una propuesta por guion. No se le pone horario
       al publicador a propósito: la puerta de aprobación se abre **antes** de que
       corra el paso, así que un reloj crearía una aprobación vacía cada vuelta
+- [x] **Rechazar cancela.** El no cierra el paso y la ejecución
+      (`cancelRejectedStep`, con barrido en el latido), deja los envíos en
+      `cancelled` diciendo por qué y el hueco del calendario en «descartado». Y
+      `publish.send` no mira los envíos de una ejecución cancelada: sin eso, como
+      drena lo pendiente del proyecto y no lo de su run, lo rechazado salía con
+      la siguiente aprobación por ser lo más antiguo de la cola
 
 ---
 

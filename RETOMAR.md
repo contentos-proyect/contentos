@@ -1,6 +1,6 @@
 # Retomar
 
-> Última sesión: **13 de septiembre de 2026**. 1010 pruebas en verde, todo
+> Última sesión: **13 de septiembre de 2026**. 1015 pruebas en verde, todo
 > commiteado y empujado a `main` en `contentos-proyect/contentos`.
 
 ## Arrancar otra vez
@@ -92,7 +92,7 @@ Tres cosas que conviene saber de él antes de juzgarlo:
 | 10 · GINO              | completa: entiende, traduce lo raro, responde y ejecuta     |
 | **Producto (web)**     | **14 pantallas conectadas al motor**                        |
 
-**1010 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
+**1015 pruebas en verde** en 52 ficheros (`npm test`). Lint, formato, tipos y
 build limpios (`npm run verify`).
 
 En la base local ya existen dos proyectos: _Vacas_, con investigación
@@ -338,6 +338,28 @@ vacío, que sirve de testigo del aislamiento.
     una. Si la red del hueco no está conectada, manda lo que haya —que es lo que
     hace el botón «Publicar» de la pantalla, y lo que mantiene utilizable el
     canal de ensayo. Siete pruebas nuevas.
+
+18. **Y decir que no pasó a valer lo mismo que decir que sí.** Siguiendo el
+    mismo hilo un paso más: aprobar reanudaba el paso, rechazar solo escribía la
+    fila de `approvals`. Como la bandeja lista únicamente lo pendiente, el
+    rechazo desaparecía de la vista y parecía resuelto; por debajo el paso seguía
+    en `awaiting_approval` y la ejecución seguía «esperándote» para siempre,
+    porque nadie vuelve a preguntar por algo ya decidido. Eso era lo visible.
+    Lo grave estaba una capa más abajo: el envío se escribe **antes** de pedir
+    permiso —esa es la idea de `publish.plan`, dejarlo todo listo y parar en la
+    puerta— y `publish.send` drena lo pendiente del **proyecto**, no lo de su
+    propia ejecución. La pieza rechazada se quedaba en `planned` siendo la más
+    antigua de la cola, así que el siguiente sí —a otra pieza, otro día— la
+    sacaba a ella primero. Rechazar no cancelaba nada: lo aplazaba hasta el
+    próximo sí. Ahora el no cierra el paso y cancela la ejecución
+    (`cancelRejectedStep`, con su barrido en el latido para los rechazos que no
+    pasan por la interfaz), `publish.send` no mira siquiera los envíos de una
+    ejecución cancelada —el guardarraíl que aguanta aunque no corra nada más—,
+    los envíos quedan en `cancelled` diciendo por qué, y el hueco del calendario
+    pasa a «descartado» en vez de anunciar una cola que ya no existe. El repaso
+    de huérfanos vive en `publish.reconcile` porque una ejecución se cancela por
+    tres vías más que no pasan por la bandeja: la aprobación que caduca, el paro
+    global y una cancelación pedida a mano. Cinco pruebas nuevas.
 
 ## Lo siguiente, en orden
 
