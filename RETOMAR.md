@@ -203,7 +203,7 @@ Clasificados por quién puede resolverlos.
 | B10 | FFmpeg no existe en la instalación pública | E · infra | yo |
 | B11 | ~~Postgres rechaza 111 de cada 113~~ · **CERRADO el 14/09** | E · infra | — |
 | B12 | ~~Sin acceso propio a Supabase~~ · **CERRADO**, y sin reinicio | D · credencial | — |
-| B13 | El registro de migraciones y el esquema real no coinciden | G · información | yo |
+| ~~B13~~ | ~~El registro de migraciones y el esquema real no coinciden~~ · **CERRADO el 16/09** · reconciliado hasta la `0020` | G · información | — |
 
 **B1 cerrado y comprobado.** Con `Actions: Read` puesto, el token contesta `200`
 en `/actions/workflows` y `/actions/runs`. Las siete ejecuciones rojas del 13 y
@@ -336,6 +336,20 @@ tareas; está parado porque **nadie le da cuerda**: el último latido es del
 2. El `cron.schedule` que llame a `app.reloj_latir()`. Un minuto de trabajo
    **después** de (1); antes no, porque programarlo sin secretos solo llena
    `cron.job_run_details` de «faltan contentos_tick_url o contentos_worker_secret».
+
+> **✅ B13 CERRADO el 16/09/2026 a las 05:58 UTC.** Reconciliado. Se comprobó
+> objeto por objeto qué existía de verdad: la `0013` y la `0014` estaban
+> aplicadas pero sin registrar, y la `0015`–`0020` no estaban en absoluto. Las
+> ocho son idempotentes —`if not exists`, `create or replace`, `drop constraint
+if exists`—, así que se aplicaron en orden y se anotaron con el mismo checksum
+> que calcula `packages/db/src/migrate.ts` (sha256 recortado a 16), para que el
+> migrador no las lea como cambiadas. `schema_migrations` tiene ahora **20
+> filas, hasta `0020_guion_del_video`**. Verificado después: existen
+> `content_plans`, `content_plan_slots` y `objects` con sus tres políticas de
+> aislamiento, las seis columnas nuevas de `assets`, `publications.upload_session`
+> y `video_edls.script_id`, y la restricción `assets_tiene_contenido` quedó en su
+> versión final, la de la `0018`, que admite `remote_uri`. **Ya se puede ejecutar
+> `npm run db:migrate`.**
 
 **B13, nuevo y de información: el registro de migraciones miente.**
 `schema_migrations` solo llega a **`0012_permiso_cambio_de_rol`** y el repositorio
