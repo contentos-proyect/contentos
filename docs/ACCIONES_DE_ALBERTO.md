@@ -55,7 +55,7 @@ izquierda a derecha: nada llega a `VERIFICADO` sin pasar por los anteriores.
 | OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO        | ✅ **CONECTADO**           | `OPENROUTER_API_KEY`                           | nada                                                    |
 | Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO        | ✅ **CONECTADO**           | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                    |
 | Mistral                | Respaldo para leer capturas      | NO CONFIGURADO        | ✅ **CONECTADO**           | `MISTRAL_API_KEY`                              | nada                                                    |
-| Vercel                 | Dónde vive la web                | —                     | ✅ **desplegado**          | (varias)                                       | **[la retención](#8-vercel-la-instalacion-publica)**    |
+| Vercel                 | Dónde vive la web                | —                     | ✅ **desplegado**          | (varias)                                       | nada                                                    |
 | GitHub (token del PAT) | Leer los fallos de la CI         | —                     | ✅ **VERIFICADO**          | —                                              | nada                                                    |
 | Base de datos          | Dónde vive todo                  | PGlite, en disco      | ✅ **Supabase**            | `DATABASE_URL`                                 | nada, ya está                                           |
 | ↳ y esa base           | Su API REST llevaba días caída   | —                     | ✅ **arreglada 14/09**     | —                                              | nada, resuelto                                          |
@@ -446,12 +446,22 @@ N tablas · pooler en modo transacción`.
 > **Hecho.** La instalación existe y funciona: **`contentos-web.vercel.app`**,
 > con la base en la nube y cinco proveedores conectados.
 >
-> **Lo que sigue pendiente es una sola cosa, y corre prisa por cómo se cobra:**
-> **Settings → Security → Deployment Retention Policy**, con los plazos más
-> cortos. El almacén de funciones se cobra en **GB-mes**, que es una integral:
-> borrar despliegues deja de sumar, **pero no resta lo ya acumulado**. Cada día
-> que pasa sin ponerlo es almacenamiento que ya no se puede recuperar
-> ([ADR-0023](ADR/0023-presupuesto-vercel.md)).
+> **Y ya no queda ninguno. Corregido el 15/09/2026, mirando el panel.** Este
+> apartado mandaba a **Settings → Security → Deployment Retention Policy** «con
+> prisa por cómo se cobra». Las dos mitades estaban mal:
+>
+> - **Esa sección no está en Security.** Security tiene Build Logs, Git Fork
+>   Protection, OIDC y «Recently Deleted Deployments» —y ahí dice, hoy, que no
+>   hay ningún despliegue borrado—.
+> - **Y esta cuenta es Hobby, que no factura.** El razonamiento de GB-mes del
+>   [ADR-0023](ADR/0023-presupuesto-vercel.md) vale para Pro. Hobby no tiene
+>   excedentes: cuando se pasa de los límites deja de servir, no cobra. Así que
+>   no hay nada que se acumule ni nada que corra prisa.
+>
+> La API lo confirma desde el otro lado: `PATCH /v9/projects` rechaza
+> `deploymentExpiration` («should NOT have additional property»). Se lee —hoy 30
+> días para todo, conservando los 10 últimos— pero no se escribe. **Es una
+> función de plan de pago, y por eso no aparece.**
 >
 > El resto del apartado se queda como referencia para cuando haya que repetirlo.
 
