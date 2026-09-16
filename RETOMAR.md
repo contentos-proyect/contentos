@@ -38,11 +38,10 @@ por la tarde y corrige lo que decía este mismo párrafo por la mañana:
   del proyecto caída**, reintentando contra sí misma cada 32 segundos. Arreglado
   y verificado con una lectura real y con el registro a cero. **No era** la causa
   de que el motor esté parado: la aplicación entra por conexión directa.
-- **La causa de que el motor no lata es [B5](#6-bloqueadores), y ya está medida**:
-  en producción no había ni `pg_cron`, ni `pg_net`, ni las funciones del reloj.
-  Hoy se instalaron las dos extensiones y se aplicó `0014_reloj.sql`. Falta **un
-  solo dato de Alberto** —el valor de `WORKER_SECRET`— y un `cron.schedule`.
-  Y sí hay trabajo esperando: el reloj ya responde «programaciones vencidas».
+- **El motor late solo desde el 15/09/2026 a la 01:34 UTC.** B5 cerrado. El
+  reloj vive en `cron.job` con `*/5 * * * *`, y la primera vuelta no fue de
+  adorno: `processed: 8`, `runsCreated: 2`, 38 s de trabajo real después de
+  cinco días parado. La sonda pública devuelve `healthy: true`.
 
 O sea que lo que separa «está hecho» de «funciona» ya **no** son las claves:
 están puestas. Es que **nadie empuja el motor**. Ver [§7](#7-credenciales-pendientes)
@@ -143,6 +142,12 @@ Por orden de lo que desbloquea:
 1. ~~Saber por qué Postgres rechaza 111 de cada 113 peticiones~~ **(B11, hecho el
    14/09)**: `db_schema` vacío en PostgREST. Y B12 se cerró de camino, sin
    reinicio: la Management API con el token personal llega más lejos que el MCP.
+
+> **✅ HECHO el 15/09/2026.** Ya no hay que ejecutar nada de esto: `WORKER_SECRET`
+> se generó y se puso en Vercel por la API, el mismo valor entró en el Vault y
+> las dos tareas de `cron` están creadas. Se conserva como referencia de qué
+> hace cada línea, y por si algún día hay que rehacerlo.
+
 2. **Encender el reloj.** Ya no falta el diseño ni la migración —las extensiones
    están instaladas y `0014` aplicada el 14/09—, falta **el valor de
    `WORKER_SECRET`**, que solo se puede sacar del panel de Vercel, y luego:
@@ -183,21 +188,22 @@ plan (E1) es función nueva, no estabilización: vive en
 
 Clasificados por quién puede resolverlos.
 
-| #   | Bloqueador                                                        | Tipo               | Quién      |
-| --- | ----------------------------------------------------------------- | ------------------ | ---------- |
-| B1  | ~~El token no lee Actions~~ · **CERRADO el 14/09**                | D · credencial     | —          |
-| B2  | No hay `.env.local` **en el portátil** (en Vercel sí hay)         | B · manual         | Alberto    |
-| B3  | ~~Supabase sin cuota~~ · **dejó de mandar**: producción no va ahí | E · infra          | Alberto    |
-| B4  | ~~No hay instalación en Vercel~~ · **CERRADO**                    | E · infra          | —          |
-| B5  | El reloj no late · **causa hallada el 14/09**, falta activarlo    | E · infra          | los dos    |
-| B6  | Meta exige revisión de app para publicar                          | C · aprobación     | Meta       |
-| B7  | TikTok publica en privado hasta pasar auditoría                   | C · aprobación     | TikTok     |
-| B8  | La API de vídeo de OpenRouter está sin verificar                  | F · disponibilidad | yo, con B2 |
-| B9  | ~~No se sabe qué Postgres sirve a producción~~ · **CERRADO**      | G · información    | —          |
-| B10 | FFmpeg no existe en la instalación pública                        | E · infra          | yo         |
-| B11 | ~~Postgres rechaza 111 de cada 113~~ · **CERRADO el 14/09**       | E · infra          | —          |
-| B12 | ~~Sin acceso propio a Supabase~~ · **CERRADO**, y sin reinicio    | D · credencial     | —          |
-| B13 | El registro de migraciones y el esquema real no coinciden         | G · información    | yo         |
+| #   | Bloqueador                                                        | Tipo           | Quién   |
+| --- | ----------------------------------------------------------------- | -------------- | ------- |
+| B1  | ~~El token no lee Actions~~ · **CERRADO el 14/09**                | D · credencial | —       |
+| B2  | No hay `.env.local` **en el portátil** (en Vercel sí hay)         | B · manual     | Alberto |
+| B3  | ~~Supabase sin cuota~~ · **dejó de mandar**: producción no va ahí | E · infra      | Alberto |
+| B4  | ~~No hay instalación en Vercel~~ · **CERRADO**                    | E · infra      | —       |
+
+| B5 | El reloj no late · **causa hallada el 14/09**, falta activarlo | E · infra | los dos |
+| B6 | Meta exige revisión de app para publicar | C · aprobación | Meta |
+| B7 | TikTok publica en privado hasta pasar auditoría | C · aprobación | TikTok |
+| B8 | La API de vídeo de OpenRouter está sin verificar | F · disponibilidad | yo, con B2 |
+| B9 | ~~No se sabe qué Postgres sirve a producción~~ · **CERRADO** | G · información | — |
+| B10 | FFmpeg no existe en la instalación pública | E · infra | yo |
+| B11 | ~~Postgres rechaza 111 de cada 113~~ · **CERRADO el 14/09** | E · infra | — |
+| B12 | ~~Sin acceso propio a Supabase~~ · **CERRADO**, y sin reinicio | D · credencial | — |
+| B13 | El registro de migraciones y el esquema real no coinciden | G · información | yo |
 
 **B1 cerrado y comprobado.** Con `Actions: Read` puesto, el token contesta `200`
 en `/actions/workflows` y `/actions/runs`. Las siete ejecuciones rojas del 13 y
@@ -289,6 +295,10 @@ desactiva además las herramientas de cuenta, así que desde ahí es imposible
 alcanzar los proyectos del vecino—. Falta que Alberto cree el token y lo ponga
 en `CONTENTOS_SUPABASE_TOKEN`; el paso a paso está en
 [la guía §16](docs/ACCIONES_DE_ALBERTO.md#16-darle-a-contentos-su-propia-conexion-con-supabase).
+
+> **✅ B5 CERRADO el 15/09/2026 a la 01:34 UTC.** El reloj late. Lo que sigue
+> es el diagnóstico de cómo se llegó hasta aquí, que se conserva porque
+> explica por qué este apartado estuvo mal escrito casi una semana.
 
 **B5: encontrada la causa, y este apartado la tenía mal.** Decía que «el reloj
 escrito en `0014_reloj.sql` sirve tal cual: B5 ya no necesita rediseño, solo
