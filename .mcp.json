@@ -2,7 +2,7 @@
   "mcpServers": {
     "supabase-contentos": {
       "type": "http",
-      "url": "https://mcp.supabase.com/mcp?project_ref=nmmwkxlgfotnrkvvkiqa&read_only=true",
+      "url": "https://mcp.supabase.com/mcp?project_ref=nmmwkxlgfotnrkvvkiqa",
       "headers": {
         "Authorization": "Bearer ${CONTENTOS_SUPABASE_TOKEN}"
       }
