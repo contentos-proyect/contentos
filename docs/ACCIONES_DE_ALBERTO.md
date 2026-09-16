@@ -48,26 +48,26 @@ Regla práctica, para no perder una tarde:
 Los estados son los del [§32 del encargo](#vocabulario-de-estados) y se leen de
 izquierda a derecha: nada llega a `VERIFICADO` sin pasar por los anteriores.
 
-| Proveedor / pieza      | Capacidad en ContentOS           | En tu portátil   | **En producción**      | Variable(s)                                    | Te toca a ti                                                         |
-| ---------------------- | -------------------------------- | ---------------- | ---------------------- | ---------------------------------------------- | -------------------------------------------------------------------- |
-| Google AI Studio       | Texto · visión · OCR             | NO CONFIGURADO   | ✅ **CONECTADO**       | `GOOGLE_AI_API_KEY`                            | nada                                                                 |
-| Groq                   | Texto · transcripción            | NO CONFIGURADO   | ✅ **CONECTADO**       | `GROQ_API_KEY`                                 | nada                                                                 |
-| OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO   | ✅ **CONECTADO**       | `OPENROUTER_API_KEY`                           | nada                                                                 |
-| Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO   | ✅ **CONECTADO**       | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                                 |
-| Mistral                | Respaldo para leer capturas      | NO CONFIGURADO   | ✅ **CONECTADO**       | `MISTRAL_API_KEY`                              | nada                                                                 |
-| Vercel                 | Dónde vive la web                | —                | ✅ **desplegado**      | (varias)                                       | [la retención](#8-vercel-la-instalacion-publica)                     |
-| GitHub (token del PAT) | Leer los fallos de la CI         | —                | ✅ **VERIFICADO**      | —                                              | nada                                                                 |
-| Base de datos          | Dónde vive todo                  | PGlite, en disco | ✅ **Supabase**        | `DATABASE_URL`                                 | nada, ya está                                                        |
-| ↳ y esa base           | Está rechazando casi todo        | —                | 🔴 **111/113 errores** | —                                              | **[una captura](#15-los-111-errores-por-hora-de-postgres)**          |
-| Supabase (mi acceso)   | Que pueda leerla yo solo         | —                | ❌ sin token           | `CONTENTOS_SUPABASE_TOKEN`                     | **[crearlo](#16-darle-a-contentos-su-propia-conexion-con-supabase)** |
-| **El reloj**           | Que el motor avance solo         | —                | ❌ **PARADO**          | `WORKER_SECRET`                                | **[encenderlo](#9-el-reloj-que-el-motor-avance-solo)**               |
-| CONTENTOS_KEK          | Cifrar credenciales de cuenta    | NO CONFIGURADO   | ❓ **no se ve**        | `CONTENTOS_KEK`                                | **[ponerla](#2-contentos_kek-la-clave-maestra)**                     |
-| Carril pesado          | Sondar y montar vídeo largo      | —                | ❌ sin timbre          | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | [dos variables](#13-el-carril-pesado-el-timbre-que-falta)            |
-| FFmpeg                 | Sondar, cortar y montar vídeo    | —                | ❌ no encontrado       | `FFMPEG_PATH`                                  | nada, es mío                                                         |
-| Google Cloud (OAuth)   | Subir a YouTube · leer Drive     | —                | NO CONFIGURADO         | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | [punto 10](#10-google-cloud-youtube-y-drive)                         |
-| Meta                   | Instagram y Facebook             | —                | NO CONFIGURADO         | `META_APP_ID` `META_APP_SECRET`                | [punto 11](#11-y-12-meta-instagram-y-facebook-y-tiktok)              |
-| TikTok                 | TikTok                           | —                | NO CONFIGURADO         | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | [punto 12](#11-y-12-meta-instagram-y-facebook-y-tiktok)              |
-| Sentry                 | Ver los errores de producción    | —                | NO CONFIGURADO         | `SENTRY_DSN`                                   | opcional                                                             |
+| Proveedor / pieza      | Capacidad en ContentOS           | En tu portátil   | **En producción**          | Variable(s)                                    | Te toca a ti                                              |
+| ---------------------- | -------------------------------- | ---------------- | -------------------------- | ---------------------------------------------- | --------------------------------------------------------- |
+| Google AI Studio       | Texto · visión · OCR             | NO CONFIGURADO   | ✅ **CONECTADO**           | `GOOGLE_AI_API_KEY`                            | nada                                                      |
+| Groq                   | Texto · transcripción            | NO CONFIGURADO   | ✅ **CONECTADO**           | `GROQ_API_KEY`                                 | nada                                                      |
+| OpenRouter             | Texto · visión (modelos `:free`) | NO CONFIGURADO   | ✅ **CONECTADO**           | `OPENROUTER_API_KEY`                           | nada                                                      |
+| Cloudflare Workers AI  | Generar imagen · respaldo de voz | NO CONFIGURADO   | ✅ **CONECTADO**           | `CLOUDFLARE_ACCOUNT_ID` `CLOUDFLARE_API_TOKEN` | nada                                                      |
+| Mistral                | Respaldo para leer capturas      | NO CONFIGURADO   | ✅ **CONECTADO**           | `MISTRAL_API_KEY`                              | nada                                                      |
+| Vercel                 | Dónde vive la web                | —                | ✅ **desplegado**          | (varias)                                       | [la retención](#8-vercel-la-instalacion-publica)          |
+| GitHub (token del PAT) | Leer los fallos de la CI         | —                | ✅ **VERIFICADO**          | —                                              | nada                                                      |
+| Base de datos          | Dónde vive todo                  | PGlite, en disco | ✅ **Supabase**            | `DATABASE_URL`                                 | nada, ya está                                             |
+| ↳ y esa base           | Su API REST llevaba días caída   | —                | ✅ **arreglada 14/09**     | —                                              | nada, resuelto                                            |
+| Supabase (mi acceso)   | Que pueda leerla yo solo         | —                | ✅ **con token**           | `CONTENTOS_SUPABASE_TOKEN`                     | nada, hecho el 14/09                                      |
+| **El reloj**           | Que el motor avance solo         | —                | ⚠️ **listo, sin encender** | `WORKER_SECRET`                                | **[el secreto](#9-el-reloj-que-el-motor-avance-solo)**    |
+| CONTENTOS_KEK          | Cifrar credenciales de cuenta    | NO CONFIGURADO   | ❓ **no se ve**            | `CONTENTOS_KEK`                                | **[ponerla](#2-contentos_kek-la-clave-maestra)**          |
+| Carril pesado          | Sondar y montar vídeo largo      | —                | ❌ sin timbre              | `GITHUB_REPOSITORY` `GITHUB_DISPATCH_TOKEN`    | [dos variables](#13-el-carril-pesado-el-timbre-que-falta) |
+| FFmpeg                 | Sondar, cortar y montar vídeo    | —                | ❌ no encontrado           | `FFMPEG_PATH`                                  | nada, es mío                                              |
+| Google Cloud (OAuth)   | Subir a YouTube · leer Drive     | —                | NO CONFIGURADO             | `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET`      | [punto 10](#10-google-cloud-youtube-y-drive)              |
+| Meta                   | Instagram y Facebook             | —                | NO CONFIGURADO             | `META_APP_ID` `META_APP_SECRET`                | [punto 11](#11-y-12-meta-instagram-y-facebook-y-tiktok)   |
+| TikTok                 | TikTok                           | —                | NO CONFIGURADO             | `TIKTOK_CLIENT_KEY` `TIKTOK_CLIENT_SECRET`     | [punto 12](#11-y-12-meta-instagram-y-facebook-y-tiktok)   |
+| Sentry                 | Ver los errores de producción    | —                | NO CONFIGURADO             | `SENTRY_DSN`                                   | opcional                                                  |
 
 **De dónde sale la columna de producción:** de la pantalla `/ajustes` de
 `contentos-web.vercel.app`, leída el 14/09/2026 a las 14:47. No es una
@@ -668,6 +668,18 @@ apunto aquí porque son tuyas de saber, no de hacer.
 
 ## 15. Los 111 errores por hora de Postgres
 
+> **✅ RESUELTO el 14/09/2026, y sin la captura.** No era la aplicación: era
+> PostgREST contra sí mismo. `db_schema` estaba vacío en la configuración del
+> proyecto, así que la API REST recargaba su caché contra un esquema centinela
+> inexistente (`pg_pgrst_no_exposed_schemas`, error `3F000`) cada ~32 s y
+> `/rest-admin/v1/ready` devolvía 503. Arreglado con `db_schema = "public,
+graphql_public"` por la Management API. Verificado: `GET /rest/v1/projects`
+> → 200 con fila real, y cero apariciones del error en los registros
+> posteriores. **Ojo al matiz:** esto NO era la causa del motor parado —la
+> aplicación entra por conexión directa a Postgres, no por REST—.
+>
+> El resto del apartado se queda como referencia de cómo se diagnosticó.
+
 **Esto es lo más urgente que hay ahora mismo, y necesito treinta segundos
 tuyos** para saber qué es. No es una petición de credenciales: es una captura.
 
@@ -718,6 +730,11 @@ un motor con el tubo de escape tapado. Primero saber qué falla.
 ---
 
 ## 16. Darle a ContentOS su propia conexión con Supabase
+
+> **✅ HECHO el 14/09/2026.** El token vive en la variable de usuario de
+> Windows `CONTENTOS_SUPABASE_TOKEN` y caduca hacia el **13/12/2026**. En la
+> práctica se usa por la **Management API** (`api.supabase.com/v1/projects/…`)
+> antes que por el MCP: es de escritura y no obliga a reiniciar la aplicación.
 
 **Esto arregla el problema de raíz**, en vez de que me mandes capturas cada vez.
 Y de paso contesta la duda de si las conexiones de MCP se pisan entre proyectos:
