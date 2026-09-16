@@ -84,12 +84,17 @@ export async function GET(
       ),
     )
 
-    // Sin refresh token el acceso caduca en una hora y el sistema deja de poder
-    // trabajar de noche. Se avisa aquí porque el síntoma —«dejó de publicar»—
-    // aparecería mucho después y sin pista de por qué.
+    // Si el acceso caduca pronto y no hay forma de renovarlo, el sistema dejará
+    // de trabajar de noche. Se avisa aquí porque el síntoma —«dejó de
+    // publicar»— aparecería mucho después y sin pista de por qué.
+    //
+    // No basta con mirar el refresh token: Meta no da ninguno nunca, y aun así
+    // el acceso dura sesenta días porque el canje se cambia por uno largo. Con
+    // la regla anterior toda conexión de Meta nacía con una alarma falsa.
+    const duradero = Boolean(token.refreshToken) || (token.expiresInS ?? 0) >= 24 * 3600
     return volver(origen, slug, {
       ok: provider,
-      ...(token.refreshToken ? {} : { aviso: 'sin-refresco' }),
+      ...(duradero ? {} : { aviso: 'sin-refresco' }),
     })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

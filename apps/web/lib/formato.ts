@@ -19,6 +19,10 @@ export function hace(fecha: string | Date | null | undefined): string {
   const t = typeof fecha === 'string' ? new Date(fecha) : fecha
   const seg = Math.round((Date.now() - t.getTime()) / 1000)
   if (!Number.isFinite(seg)) return '—'
+  // Una fecha futura daba segundos negativos y caía en «ahora mismo»: un token
+  // con sesenta días por delante se leía como recién caducado, y lo mismo una
+  // aprobación que aún tenía horas. Se dice «dentro de», que es lo que es.
+  if (seg < -45) return `dentro de ${cuanto(-seg)}`
   if (seg < 45) return 'ahora mismo'
   if (seg < 90) return 'hace 1 min'
   const min = Math.round(seg / 60)
@@ -29,6 +33,19 @@ export function hace(fecha: string | Date | null | undefined): string {
   if (d === 1) return 'ayer'
   if (d < 30) return `hace ${d} días`
   return t.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+}
+
+/** Una duración en segundos, en castellano y sin decidir si fue antes o después. */
+function cuanto(seg: number): string {
+  if (seg < 90) return '1 min'
+  const min = Math.round(seg / 60)
+  if (min < 60) return `${min} min`
+  const h = Math.round(min / 60)
+  if (h < 24) return `${h} h`
+  const d = Math.round(h / 24)
+  if (d === 1) return '1 día'
+  if (d < 60) return `${d} días`
+  return `${Math.round(d / 30)} meses`
 }
 
 export function euros(cents: number): string {
