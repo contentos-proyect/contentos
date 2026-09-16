@@ -70,15 +70,11 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     tokenUrl: 'https://graph.facebook.com/v21.0/oauth/access_token',
     // instagram_basic + pages_show_list son los que abren Business Discovery
     // (analizar cuentas); business_management hace falta si la página cuelga
-    // de un portfolio empresarial. Los de publicar quedan para cuando toque.
-    scopes: [
-      'instagram_basic',
-      'pages_show_list',
-      'pages_read_engagement',
-      'business_management',
-      'instagram_content_publish',
-      'pages_manage_posts',
-    ],
+    // de un portfolio empresarial. Los de publicar no se piden: hoy este módulo
+    // solo lee perfiles, y pedir un permiso que la app no tiene añadido hace que
+    // Facebook rechace el diálogo entero con «Invalid Scopes». Vuelven el día que
+    // exista de verdad el publicador.
+    scopes: ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management'],
     envId: 'META_APP_ID',
     envSecret: 'META_APP_SECRET',
     comoObtener: [
