@@ -36,6 +36,7 @@ import {
   publishPlan,
   type PublishDeps,
 } from './publish/handlers'
+import { createDescubrirCanales } from './publish/canales'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
 import {
   createPlanDraft,
@@ -272,6 +273,10 @@ export function createRegistry({
         handler: createPublishReconcile(publish),
         description: 'Cierra los envíos que quedaron en el aire',
       })
+      .register('channels.discover', {
+        handler: createDescubrirCanales(),
+        description: 'Pregunta a Google y a Meta qué canales hay detrás de cada cuenta conectada',
+      })
   }
 
   if (learning) {
@@ -324,7 +329,10 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   // workflow de publicación a propósito: el caso que resuelve es justamente
   // aquel en el que ese workflow murió sin llegar al final, y un mecanismo de
   // recuperación que vive dentro de lo que puede morir no recupera nada.
-  version: 2,
+  // v3: entran los canales. Una cuenta conectada antes de que existiera el
+  // descubrimiento —o una a la que se le añade una página— se arregla sola en
+  // la siguiente vuelta, sin que nadie tenga que reconectar nada.
+  version: 3,
   description: 'Latido, limpieza periódica y cierre de envíos en el aire',
   concurrency: { key: 'project', limit: 1 },
   steps: [
@@ -338,7 +346,29 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       timeoutS: 180,
       with: { staleMinutes: 10 },
     },
+    {
+      key: 'canales',
+      uses: 'channels.discover',
+      needs: ['heartbeat'],
+      priority: 4,
+      timeoutS: 60,
+    },
   ],
+})
+
+/**
+ * Qué canales hay detrás de las cuentas conectadas.
+ *
+ * Un solo paso, lanzado al volver de conectar una cuenta y cuando GINO recibe
+ * el encargo de la semana: son los dos momentos en que esperar seis horas al
+ * mantenimiento dejaría al plan creyendo que no hay a dónde publicar.
+ */
+export const CHANNELS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'channels.discover',
+  version: 1,
+  description: 'Da de alta los canales de YouTube e Instagram de las cuentas conectadas',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'canales', uses: 'channels.discover', priority: 1, timeoutS: 60 }],
 })
 
 /**
@@ -885,6 +915,7 @@ export const DRIVE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
+  CHANNELS_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,

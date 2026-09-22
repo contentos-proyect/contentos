@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { asProjectId, igualSeguro } from '@contentos/core'
+import { CHANNELS_WORKFLOW } from '@contentos/agents'
+import { createRun, tick } from '@contentos/engine'
 import {
   COOKIE_ESTADO,
   canjearCodigo,
@@ -8,7 +10,7 @@ import {
   leerEstado,
   PROVEEDORES,
 } from '../../../../../lib/oauth'
-import { db } from '../../../../../lib/engine'
+import { db, engineDeps, latido } from '../../../../../lib/engine'
 
 export const dynamic = 'force-dynamic'
 
@@ -83,6 +85,25 @@ export async function GET(
         ],
       ),
     )
+
+    // Conectar la cuenta no basta para poder publicar: hace falta saber QUÉ
+    // canal hay detrás. Se pregunta ahora y no en el próximo mantenimiento
+    // porque, hasta que exista el canal, el plan cree que no hay a dónde
+    // publicar y no propone nada. Si falla, la conexión sigue siendo buena: el
+    // mantenimiento lo reintenta solo cada seis horas.
+    if (provider === 'google' || provider === 'meta') {
+      try {
+        await createRun(database, {
+          projectId,
+          spec: CHANNELS_WORKFLOW,
+          trigger: { type: 'event', detail: { origin: 'system', source: 'oauth.connected' } },
+          idempotencyKey: `channels:${provider}:${Date.now()}`,
+        })
+        await tick(await engineDeps(), latido({ batch: 3, lanes: ['inline'], budgetMs: 15_000 }))
+      } catch {
+        // Ver arriba: no es motivo para decir que la conexión falló.
+      }
+    }
 
     // Si el acceso caduca pronto y no hay forma de renovarlo, el sistema dejará
     // de trabajar de noche. Se avisa aquí porque el síntoma —«dejó de
