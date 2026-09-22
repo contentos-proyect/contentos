@@ -17,6 +17,7 @@ import {
 import {
   cancelarEnviosDeEjecucion,
   CONTENT_WORKFLOW,
+  CHANNELS_WORKFLOW,
   DRIVE_WORKFLOW,
   entender,
   esAccion,
@@ -94,6 +95,25 @@ export async function trabajarProyectoAction(formData: FormData): Promise<void> 
 export async function encargateAction(formData: FormData): Promise<void> {
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
+  await encenderPiloto(projectId, 'user:alberto')
+  revalidatePath(`/projects/${slug}`, 'layout')
+}
+
+/**
+ * Enciende el piloto automático. Lo comparten el botón «encárgate» y GINO,
+ * para que pedirlo con una frase y pulsarlo sean exactamente lo mismo.
+ *
+ * El plan y el aprendizaje ya NO dependen de que haya fuentes activas. Antes sí,
+ * y con la única fuente del proyecto apagada, pulsar «encárgate» programaba el
+ * mantenimiento y nada más: el plan no arrancaba nunca y nadie se enteraba. El
+ * plan trabaja con la ficha de la marca y con lo ya investigado; las fuentes lo
+ * alimentan, no lo habilitan. Lo único que sigue esperando a las fuentes es la
+ * investigación, que sin ellas no tiene dónde mirar.
+ */
+async function encenderPiloto(
+  projectId: ProjectId,
+  actor: string,
+): Promise<{ hayFuentes: boolean }> {
   const database = await db()
   const config = await leerConfig(projectId)
 
@@ -122,6 +142,8 @@ export async function encargateAction(formData: FormData): Promise<void> {
       jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
       priority: 5,
     })
+  }
+  {
     // El ciclo del PLAN es quien dirige la generación en modo autónomo: traza
     // los treinta días, saca el hueco que toca, escribe su guion y sus textos, y
     // lo deja atado al calendario con su porqué. Dos veces al día basta: en
@@ -164,13 +186,14 @@ export async function encargateAction(formData: FormData): Promise<void> {
   await database.withProject(projectId, async (sql) => {
     await sql.query(
       `insert into events (project_id, kind, severity, actor, summary, data)
-       values ($1, 'project.autopilot', 'info', 'user:alberto', $2, $3)`,
+       values ($1, 'project.autopilot', 'info', $4, $2, $3)`,
       [
         projectId,
         hayFuentes
           ? 'Modo autónomo activado: investigación, plan de treinta días y análisis en marcha'
-          : 'Modo autónomo activado, pero faltan fuentes que consultar',
+          : 'Modo autónomo activado: plan de treinta días y análisis en marcha; la investigación espera a que haya fuentes',
         JSON.stringify({ hayFuentes, intervalo }),
+        actor,
       ],
     )
   })
@@ -180,8 +203,7 @@ export async function encargateAction(formData: FormData): Promise<void> {
     { ...config, research: { ...config.research, enabled: hayFuentes } },
     'modo autónomo activado',
   )
-
-  revalidatePath(`/projects/${slug}`, 'layout')
+  return { hayFuentes }
 }
 
 // ---------------------------------------------------------------------------
@@ -1169,6 +1191,8 @@ async function ejecutarGino(
   // ciclo de cada habilidad nueva en vez de dejarla muda.
   if (!esAccion(intencion.habilidad)) return ['Eso no es un encargo, es una pregunta.']
 
+  if (intencion.habilidad === 'encargarse') return await encargarseDeLaSemana(projectId)
+
   const spec = ESPECIFICACIONES[intencion.habilidad]
   if (!spec) return ['No sé hacer eso todavía.']
 
@@ -1303,4 +1327,105 @@ const ESPECIFICACIONES: Record<Accion, WorkflowSpec | null> = {
   planificar: PLAN_WORKFLOW,
   pausar: null,
   reanudar: null,
+  // Tiene su propia rama en `ejecutarGino`: enciende el piloto antes de
+  // lanzar el plan. Se declara igualmente para que la tabla siga completa.
+  encargarse: PLAN_WORKFLOW,
+}
+
+const NOMBRE_DE_RED: Record<string, string> = {
+  youtube: 'YouTube',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  facebook: 'Facebook',
+  x: 'X',
+}
+
+/** Las redes con publicador real. La misma lista que `CON_ADAPTADOR` en agents. */
+const CON_PUBLICADOR = new Set(['youtube'])
+
+/**
+ * «Haz el contenido de la semana y publícalo»: el encargo entero.
+ *
+ * Tres pasos, en este orden y cada uno esperando al anterior:
+ * 1 · el piloto automático, para que la semana siguiente ocurra sola;
+ * 2 · los canales, porque el plan decide para qué redes escribe mirando cuáles
+ *     hay, y una cuenta recién conectada puede no tenerlos todavía;
+ * 3 · el plan, ahora y no dentro de doce horas.
+ *
+ * Y luego se dice la verdad sobre lo que va a pasar, que es la parte que más
+ * importa: sin red de destino no se escribe nada, nada sale sin aprobación, y
+ * lo que no tiene publicador se queda preparado. Un «hecho» a secas le haría
+ * esperar a Alberto publicaciones que no van a llegar.
+ */
+async function encargarseDeLaSemana(projectId: ProjectId): Promise<string[]> {
+  const database = await db()
+  const { hayFuentes } = await encenderPiloto(projectId, 'gino')
+
+  await createRun(database, {
+    projectId,
+    spec: CHANNELS_WORKFLOW,
+    trigger: { type: 'manual', detail: { origin: 'gino' } },
+    idempotencyKey: `gino:canales:${Date.now()}`,
+  })
+  const deps = await engineDeps()
+  await tick(deps, latido({ batch: 3, lanes: ['inline'], budgetMs: 10_000 }))
+
+  const canales = await database.withProject(projectId, (sql) =>
+    sql.query<{ platform: string; handle: string | null }>(
+      `select platform, handle from channels
+        where status = 'connected' and platform <> 'dry-run' order by platform`,
+    ),
+  )
+
+  const lineas = [
+    hayFuentes
+      ? 'Piloto automático encendido: investigación, plan de treinta días y análisis de lo publicado, cada uno a su ritmo.'
+      : 'Piloto automático encendido: plan de treinta días y análisis de lo publicado. La investigación espera a que actives alguna fuente.',
+  ]
+
+  if (canales.length === 0) {
+    lineas.push(
+      'Pero no hay ninguna red conectada como destino, así que el plan no tiene para quién escribir.',
+      'Conecta Instagram o YouTube en «Conexiones» y vuelve a pedírmelo: el resto ya queda encendido.',
+    )
+    return lineas
+  }
+
+  await createRun(database, {
+    projectId,
+    spec: PLAN_WORKFLOW,
+    trigger: { type: 'manual', detail: { origin: 'gino' } },
+    idempotencyKey: `gino:encargarse:${Date.now()}`,
+  })
+  await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 15_000 }))
+
+  const redes = canales.map(
+    (c) => `${NOMBRE_DE_RED[c.platform] ?? c.platform}${c.handle ? ` ${c.handle}` : ''}`,
+  )
+  lineas.push(
+    `He arrancado el plan ya, para ${redes.join(' y ')}: traza el mes, saca la pieza que toca y le escribe guion, textos y etiquetas.`,
+    // Lo dice el nivel de PUBLISH que eligió en Ajustes, que desde ahora es el
+    // que aplica el motor: afirmar «nada sale sin tu visto bueno» con el nivel
+    // en 2 sería prometer una puerta que no está.
+    ((await leerConfig(projectId)).autonomy['PUBLISH'] ?? 1) >= 2
+      ? 'Tienes la publicación en automático: lo que esté listo sale sin pedirte permiso.'
+      : 'Nada sale sin tu visto bueno: cada pieza te espera en «Aprobaciones».',
+  )
+  const sinPublicador = [...new Set(canales.map((c) => c.platform))].filter(
+    (p) => !CON_PUBLICADOR.has(p),
+  )
+  if (sinPublicador.length > 0) {
+    lineas.push(
+      `${sinPublicador.map((p) => NOMBRE_DE_RED[p] ?? p).join(' y ')} todavía no tiene publicador: esas piezas se quedan preparadas para subirlas a mano.`,
+    )
+  }
+  if (process.env['PUBLISH_LIVE'] !== 'true') {
+    lineas.push('Y publicar está en modo ensayo: aunque apruebes, todavía no sale nada a internet.')
+  }
+  if (await estaEnPausa(database, projectId)) {
+    lineas.push(
+      'Ojo: el proyecto está en pausa, así que todo se queda encolado hasta que lo reanudes.',
+    )
+  }
+  return lineas
 }

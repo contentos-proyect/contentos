@@ -82,6 +82,8 @@ const MATIZ: Record<Habilidad, string> = {
   planificar: 'trazar o repasar el plan de los próximos treinta días',
   pausar: 'parar el proyecto',
   reanudar: 'volver a arrancar el proyecto',
+  encargarse:
+    'ENCARGARSE de todo: poner el proyecto en piloto automático y sacar el contenido de la semana para las redes',
 }
 
 /** El catálogo tal y como lo ve el modelo. Se arma una vez. */

@@ -76,6 +76,17 @@ describe('las frases que pidió Alberto', () => {
     expect(i.argumento).toBe('un plato de pasta recien servido')
     expect(suficiente(i)).toBe(true)
   })
+
+  it('«haz diseños de este proyecto… publícalo en las redes y haz el contenido de la semana»', () => {
+    // La frase con la que Alberto describió el sistema entero, tal cual la
+    // escribió. Hasta que existió `encargarse`, GINO contestaba «no te he
+    // pillado» con confianza cero.
+    const i = entender(
+      'haz diseños de este proyecto (el que este seleccionado) publicalo en las redes y haz el contenido de la semana.',
+    )
+    expect(i.habilidad).toBe('encargarse')
+    expect(suficiente(i)).toBe(true)
+  })
 })
 
 describe('leer', () => {
@@ -133,6 +144,10 @@ describe('hacer', () => {
     // «adapta» señala el recorte y «el plan» la planificación: gana la frase
     // larga, que es la que dice de qué se está hablando.
     ['adapta el plan a lo que funciona', 'planificar'],
+    ['encargate de todo', 'encargarse'],
+    ['haz el contenido de la semana', 'encargarse'],
+    ['publica en las redes', 'encargarse'],
+    ['ponlo en piloto automatico', 'encargarse'],
     ['monta el video del guion', 'montar'],
     ['haz el video', 'montar'],
     ['pasa el guion a video', 'montar'],

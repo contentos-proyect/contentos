@@ -298,6 +298,8 @@ export function describirAccion(intencion: Intencion): string {
       return 'Proyecto en pausa. Lo que estuviera a medias se queda esperando.'
     case 'reanudar':
       return 'Proyecto en marcha otra vez.'
+    case 'encargarse':
+      return 'Me encargo de la semana.'
     default:
       return 'Hecho.'
   }

@@ -66,6 +66,14 @@ export type Habilidad =
   | 'pausar'
   /** Volver a arrancarlo. */
   | 'reanudar'
+  /**
+   * El encargo entero: «haz el contenido de la semana y publícalo». Enciende el
+   * piloto automático y arranca el plan ya, sin esperar al reloj. NO publica:
+   * cada pieza sigue pasando por la aprobación que marque el nivel de PUBLISH
+   * (ADR-0013). Una frase mal entendida puede, como mucho, dejar piezas
+   * esperando un visto bueno.
+   */
+  | 'encargarse'
 
 /**
  * Las que hacen algo.
@@ -85,6 +93,7 @@ const LISTA_ACCIONES = [
   'planificar',
   'pausar',
   'reanudar',
+  'encargarse',
 ] as const
 
 /** Una habilidad de las que cambian algo. */
@@ -611,6 +620,32 @@ const REGLAS: Regla[] = [
     ],
   },
   {
+    habilidad: 'encargarse',
+    // Frases largas a propósito: «contenido de la semana» tiene que ganar a
+    // «haz el plan» y a «publicado», que son las dos con las que se cruza. La
+    // frase con la que Alberto describió lo que quiere está entera en la prueba.
+    frases: [
+      'contenido de la semana',
+      'contenido de esta semana',
+      'contenido de la proxima semana',
+      'contenido semanal',
+      'contenido para la semana',
+      'publicalo en las redes',
+      'publica en las redes',
+      'subelo a las redes',
+      'sube a las redes',
+      'gestiona las redes',
+      'lleva las redes',
+      'llevame las redes',
+      'disenos de este proyecto',
+      'encargate de todo',
+      'encargate de las redes',
+      'encargate',
+      'piloto automatico',
+      'modo autonomo',
+    ],
+  },
+  {
     habilidad: 'pausar',
     frases: [
       'para el proyecto',
@@ -653,7 +688,7 @@ const PREGUNTA =
  * empiezan así —«quiero una imagen de…»— ya puntúan alto por sí solas.
  */
 const ORDEN_AL_PRINCIPIO =
-  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta|adapta|adaptame|adaptala|recorta|recortame|recortala|ajusta|redimensiona|convierte|pasa|pon|ponle|ponla|anade|anadele|rotula|rotulame|rotulala|monta|junta|titula)\b/
+  /^(genera|generame|generarme|crea|creame|haz|hazme|dibuja|dibujame|investiga|busca|escribe|redacta|planifica|organiza|pausa|para|reanuda|continua|sigue|ilustra|rastrea|mira|actualiza|traza|replantea|ponte|detente|despierta|adapta|adaptame|adaptala|recorta|recortame|recortala|ajusta|redimensiona|convierte|pasa|pon|ponle|ponla|anade|anadele|rotula|rotulame|rotulala|monta|junta|titula|encargate|encargarte|publica|publicalo|gestiona|lleva|llevame|sube|subelo)\b/
 
 const PREFIJOS_IMAGEN = [
   'generarme una imagen de',
@@ -1055,4 +1090,9 @@ export const MENU: FichaHabilidad[] = [
   { habilidad: 'planificar', titulo: 'Planificar', ejemplo: 'haz el plan del mes' },
   { habilidad: 'pausar', titulo: 'Pausar', ejemplo: 'pausa el proyecto' },
   { habilidad: 'reanudar', titulo: 'Reanudar', ejemplo: 'reanuda' },
+  {
+    habilidad: 'encargarse',
+    titulo: 'Encargarse de la semana',
+    ejemplo: 'haz el contenido de la semana y publícalo en las redes',
+  },
 ]
