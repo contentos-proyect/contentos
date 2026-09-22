@@ -1,7 +1,7 @@
 import type { JsonObject, ProjectId } from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
-import { envolver, pareceUuid } from '../content/guardrails'
+import { envolver, pareceUuid, temasVetados } from '../content/guardrails'
 import {
   FORMATOS,
   PLATAFORMAS,
@@ -1135,6 +1135,8 @@ async function leerConfig(ctx: Parameters<StepHandler>[0]): Promise<ConfigDelPro
   if (descripcion) partes.push(`El proyecto trata sobre: ${descripcion}.`)
   if (audiencia) partes.push(`Su audiencia: ${audiencia}.`)
   if (idioma) partes.push(`Escribe en ${idioma}.`)
+  const vetados = temasVetados(fila?.config)
+  if (vetados.length) partes.push(`No propongas nunca estos temas: ${vetados.join(', ')}.`)
 
   return {
     nombre,

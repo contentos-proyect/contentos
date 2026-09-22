@@ -762,6 +762,39 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **Actualizado el 22/09/2026 tras la auditoría contra la visión** («haz diseños,
+> publícalo en las redes y haz el contenido de la semana» con una sola frase).
+> Lo de abajo de este bloque es del 14/09 y está superado: el reloj late desde el
+> 16/09 (1.087 vueltas sin error) y B13 está cerrado.
+>
+> **Cerrado el 22/09:** RLS en las 7 tablas globales (0021) · la vista
+> `project_config` mezclaba la configuración de todos los proyectos y era
+> legible con la clave pública (0022) · conectar Google/Meta no creaba canales,
+> y sin canales el plan no proponía nada (`channels.discover`, también en el
+> mantenimiento) · GINO no entendía la frase de la visión (habilidad
+> `encargarse`) · «encárgate» no encendía el plan si no había fuentes · el
+> nivel de PUBLISH de Ajustes no lo leía el motor · `content.bannedTopics` no
+> llegaba a ningún prompt.
+>
+> **Siguiente, por orden:**
+>
+> 1. **Alberto:** reconectar Google (el permiso de modo prueba caduca a los 7
+>    días: el actual vence el 23/09 ~03:30 UTC) y, de fondo, pasar la app de
+>    Google Cloud a «En producción» para que deje de caducar.
+> 2. **Alberto:** añadir `instagram_content_publish` al caso de uso de
+>    Instagram de la app de Meta. Sin eso no se puede construir ni probar el
+>    publicador de Instagram, que es la red que importa para este proyecto.
+> 3. **Construir el publicador de Instagram** (imagen y carrusel primero):
+>    contenedor → `media_publish`, con una ruta firmada y con caducidad que
+>    sirva el objeto desde `objects` para que Meta lo descargue. Los reels
+>    necesitan otra vía: una función de Vercel no devuelve vídeos grandes.
+> 4. **Alberto:** secretos `DATABASE_URL` y `CONTENTOS_KEK` en GitHub Actions.
+>    Sin ellos el carril pesado (vídeo) no hace nada.
+> 5. **Avisos a Alberto** (hoy no existe ningún canal): resumen diario o alerta
+>    inmediata de fallos y caducidades.
+> 6. **Estilo visual aprendido de los diseños subidos**, no solo escrito a mano.
+> 7. **Vigilancia periódica de la competencia** con Business Discovery.
+
 **El titular de la fase cambió el 14/09 por la tarde:** ya no es «falta montar
 la instalación». Es **«está todo montado y no se mueve»**.
 

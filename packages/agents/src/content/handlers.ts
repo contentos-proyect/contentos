@@ -14,6 +14,7 @@ import {
   type Problema,
   type Seccion,
   type VozDeMarca,
+  temasVetados,
 } from './guardrails'
 
 /**
@@ -38,6 +39,8 @@ interface Identidad {
   nombre: string
   voz: VozDeMarca
   descripcion: string
+  /** Temas que el proyecto no toca. Ver `temasVetados`. */
+  temasVetados: string[]
 }
 
 async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad> {
@@ -49,6 +52,7 @@ async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad
   return {
     nombre: typeof identity['name'] === 'string' ? identity['name'] : 'este proyecto',
     descripcion: typeof identity['description'] === 'string' ? identity['description'] : '',
+    temasVetados: temasVetados(fila?.config),
     voz: {
       ...(Array.isArray(voice['forbidden'])
         ? { forbidden: voice['forbidden'].filter((v): v is string => typeof v === 'string') }
@@ -65,6 +69,9 @@ function vozEnPalabras(id: Identidad): string {
   if (id.voz.lang) partes.push(`Escribe en ${id.voz.lang}.`)
   if (id.voz.forbidden?.length) {
     partes.push(`No uses nunca estas palabras: ${id.voz.forbidden.join(', ')}.`)
+  }
+  if (id.temasVetados.length) {
+    partes.push(`No trates nunca estos temas, ni de pasada: ${id.temasVetados.join(', ')}.`)
   }
   if (id.voz.maxHookChars) {
     partes.push(`El gancho no puede pasar de ${id.voz.maxHookChars} caracteres.`)

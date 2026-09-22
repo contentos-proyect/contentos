@@ -465,6 +465,43 @@ describe('política', () => {
     expect((await statusOf(runId!)).status).toBe('succeeded')
   })
 
+  it('el nivel de PUBLISH elegido en Ajustes manda: en 2 pasa sin preguntar', async () => {
+    // Sin política inyectada: la única fuente es la configuración del proyecto,
+    // que es donde la escribe la pantalla de Ajustes.
+    const B = await h.createProject('runner-config')
+    await h.db.withProject(B, (sql) =>
+      sql.query(
+        `insert into project_config_revisions (project_id, revision, config, changed_by)
+         values ($1, 1, $2, 'test')`,
+        [B, JSON.stringify({ autonomy: { READ: 3, WRITE: 3, PUBLISH: 2 } })],
+      ),
+    )
+    const spec = parseWorkflowSpec({
+      key: 'publica-config',
+      version: 1,
+      steps: [{ key: 'publicar', uses: 'demo.publish' }],
+    })
+    const runId = await createRun(h.db, {
+      projectId: B,
+      spec,
+      trigger: { type: 'manual', detail: {} },
+    })
+    await drain(deps())
+    const run = await h.db.withProject(B, (sql) =>
+      sql.one<{ status: string }>('select status from runs where id = $1', [runId]),
+    )
+    expect(run.status).toBe('succeeded')
+
+    // Y el proyecto de al lado, sin configuración, sigue pidiendo aprobación.
+    const otro = await createRun(h.db, {
+      projectId: A,
+      spec: { ...spec, key: 'publica-config-a' },
+      trigger: { type: 'manual', detail: {} },
+    })
+    await drain(deps())
+    expect((await statusOf(otro!)).status).toBe('awaiting_approval')
+  })
+
   it('si el run nace de contenido no confiable, PUBLISH para aunque el nivel sea 3', async () => {
     const policy: AutonomyPolicy = {
       ...DEFAULT_POLICY,

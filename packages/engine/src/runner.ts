@@ -9,6 +9,7 @@ import {
   isJsonObject,
   parseWorkflowSpec,
   toStepError,
+  type AutonomyLevel,
   type AutonomyPolicy,
   type JsonObject,
   type JsonValue,
@@ -223,6 +224,42 @@ export type ExecuteOutcome =
  * Mantener una transacción abierta durante B bloquearía filas y agotaría el
  * pool en cuanto un render se alargue.
  */
+/**
+ * La política con los niveles que el proyecto eligió en Ajustes.
+ *
+ * Ajustes guardaba `autonomy` en la configuración y nadie la leía: el motor
+ * decidía siempre con los niveles por defecto, así que subir PUBLISH a 2 en la
+ * pantalla no cambiaba nada. Un control que no controla es peor que no tenerlo,
+ * porque quien lo toca cree que ha decidido algo.
+ *
+ * Solo entran READ, WRITE y PUBLISH, que son los que la pantalla deja tocar, y
+ * solo valores enteros de 0 a 3. Lo demás sigue igual de cerrado aunque alguien
+ * escriba otra cosa en la base: `authorize` mantiene el techo de cada capacidad,
+ * las tres irreversibles siempre paran, y un origen no confiable vuelve a nivel
+ * 0 diga lo que diga esto.
+ */
+async function politicaDelProyecto(
+  db: Db,
+  projectId: ProjectId,
+  base: AutonomyPolicy,
+): Promise<AutonomyPolicy> {
+  const fila = await db.withProject(projectId, (sql) =>
+    sql.maybeOne<{ autonomy: unknown }>(
+      `select config->'autonomy' as autonomy from project_config limit 1`,
+    ),
+  )
+  const elegido = fila?.autonomy
+  if (!elegido || typeof elegido !== 'object') return base
+  const levels = { ...base.levels }
+  for (const cap of ['READ', 'WRITE', 'PUBLISH'] as const) {
+    const v = (elegido as Record<string, unknown>)[cap]
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3) {
+      levels[cap] = { level: v as AutonomyLevel, streak: base.levels[cap]?.streak ?? 0 }
+    }
+  }
+  return { ...base, levels }
+}
+
 export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<ExecuteOutcome> {
   const { db, registry } = deps
   const logger = deps.logger ?? nullLogger
@@ -345,7 +382,7 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
         originChain: [originOf(trigger)],
         payload: (specStep.with ?? {}) as JsonObject,
       },
-      deps.policy ?? DEFAULT_POLICY,
+      await politicaDelProyecto(db, job.projectId, deps.policy ?? DEFAULT_POLICY),
     )
     if (decision.kind !== 'allow') {
       await db.withProject(job.projectId, async (sql) => {

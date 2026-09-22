@@ -1,3 +1,4 @@
+import type { JsonObject } from '@contentos/core'
 import { extractNumericClaims } from '../research/claims'
 
 /**
@@ -250,4 +251,22 @@ export function recortar(texto: string, max: number): string {
   const corte = texto.slice(0, max - 1)
   const ultimo = corte.lastIndexOf(' ')
   return `${(ultimo > max * 0.6 ? corte.slice(0, ultimo) : corte).trimEnd()}…`
+}
+
+/**
+ * Los temas vetados de Ajustes (`content.bannedTopics`).
+ *
+ * Se guardaban y se enseñaban en pantalla, pero ningún generador los leía: un
+ * proyecto podía vetar «política» y recibir un guion sobre elecciones. Van al
+ * prompt, que es donde se decide de qué se escribe. No hay además un filtro
+ * posterior por coincidencia de palabras a propósito: un tema no es una
+ * palabra, y un filtro que tachara «política de devoluciones» por contener
+ * «política» haría más daño del que evita.
+ */
+export function temasVetados(config: JsonObject | undefined): string[] {
+  const content = (config?.['content'] ?? {}) as JsonObject
+  const lista = content['bannedTopics']
+  return Array.isArray(lista)
+    ? lista.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+    : []
 }
