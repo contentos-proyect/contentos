@@ -203,6 +203,36 @@ describe('la tabla de proyectos', () => {
   })
 })
 
+describe('la vista de configuración', () => {
+  /**
+   * Los agentes leen `select config from project_config limit 1` y dan por hecho
+   * que la vista ya viene filtrada por su proyecto. Una vista corre por defecto
+   * con los permisos de su dueño, y el dueño se salta RLS: la vista devolvía la
+   * configuración de TODOS y `limit 1` cogía una cualquiera. Con dos marcas,
+   * los guiones de una salían con el tono de la otra. Hasta la 0022.
+   */
+  it('cada proyecto lee su configuración y solo la suya', async () => {
+    const guardar = (p: ProjectId, tono: string) =>
+      h.db.withProject(p, (sql) =>
+        sql.query(
+          'insert into project_config_revisions (project_id, revision, config, changed_by) values ($1, 1, $2, $3)',
+          [p, JSON.stringify({ tono }), 'test'],
+        ),
+      )
+    await guardar(A, 'tono-de-a')
+    await guardar(B, 'tono-de-b')
+    for (const [p, tono] of [
+      [A, 'tono-de-a'],
+      [B, 'tono-de-b'],
+    ] as const) {
+      const filas = await h.db.withProject(p, (sql) =>
+        sql.query<{ config: { tono: string } }>('select config from project_config'),
+      )
+      expect(filas.map((f) => f.config.tono)).toEqual([tono])
+    }
+  })
+})
+
 describe('fallo cerrado', () => {
   /**
    * El invariante que hace todo lo demás sostenible: olvidarse del scope
