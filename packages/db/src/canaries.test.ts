@@ -81,6 +81,29 @@ describe('canario estructural', () => {
     )
     expect(row.rolbypassrls).toBe(false)
   })
+
+  /**
+   * El hermano del primero, para las tablas SIN project_id. Supabase publica
+   * `public` por su API REST y una tabla sin RLS queda abierta a la clave
+   * anónima: así estuvieron `users`, `sessions` y `projects` hasta la 0021.
+   * Aquí no se exige política —sin ella nadie más que el sistema entra, que es
+   * lo que se quiere—, solo que la puerta exista.
+   */
+  it('toda tabla de public tiene RLS activado, tenga project_id o no', async () => {
+    const rows = await h.db.withSystem((sql) =>
+      sql.query<{ table_name: string }>(`
+        select c.relname as table_name
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity
+        order by c.relname
+      `),
+    )
+    expect(
+      rows.map((r) => r.table_name),
+      'tablas de public sin RLS: la API REST de Supabase las deja abiertas',
+    ).toEqual([])
+  })
 })
 
 describe('canario de comportamiento', () => {
@@ -152,6 +175,31 @@ describe('canario de comportamiento', () => {
     await h.db.withProject(A, (sql) => sql.query('delete from events'))
     const b = await h.db.withProject(B, (sql) => sql.query('select 1 from events'))
     expect(b.length).toBe(1)
+  })
+})
+
+describe('la tabla de proyectos', () => {
+  it('con scope de A, el rol de aplicación solo ve el proyecto A', async () => {
+    const ids = await h.db.withProject(A, (sql) =>
+      sql.query<{ id: string }>('select id from projects'),
+    )
+    expect(ids.map((r) => r.id)).toEqual([A])
+  })
+
+  it('pedir el proyecto B con scope de A no devuelve nada', async () => {
+    const fila = await h.db.withProject(A, (sql) =>
+      sql.maybeOne<{ id: string }>('select id from projects where id = $1', [B]),
+    )
+    expect(fila).toBeNull()
+  })
+
+  it('el rol de aplicación no puede renombrar ni borrar proyectos', async () => {
+    await expect(
+      h.db.withProject(A, (sql) => sql.query('update projects set name = $1', ['x'])),
+    ).rejects.toThrow()
+    await expect(
+      h.db.withProject(A, (sql) => sql.query('delete from projects where id = $1', [A])),
+    ).rejects.toThrow()
   })
 })
 
