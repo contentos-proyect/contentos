@@ -219,6 +219,7 @@ beforeEach(async () => {
     'objects',
     'project_config_revisions',
     'events',
+    'brand_style',
   ]) {
     await h.db.withSystem((sql) => sql.query(`delete from ${t}`))
   }
@@ -347,6 +348,38 @@ describe('el estilo de la marca', () => {
     await generar(VACAS, { prompt: 'un plato de pasta', plain: true })
 
     expect(gen.prompts[0]).toBe('un plato de pasta')
+  })
+
+  const aprendido = async (): Promise<void> => {
+    await h.db.withProject(VACAS, (sql) =>
+      sql.query(`insert into brand_style (project_id, estilo, muestras) values ($1, $2, 3)`, [
+        VACAS,
+        JSON.stringify({
+          paleta: ['#AA3355'],
+          elementos: ['madera'],
+          resumen: 'luz suave de tarde; composición centrada; tono cálido; paleta #AA3355',
+        }),
+      ]),
+    )
+  }
+
+  it('lo aprendido de sus imágenes va detrás de lo escrito, sin pedir una segunda paleta', async () => {
+    await conMarca()
+    await aprendido()
+    await generar(VACAS, { prompt: 'un plato de pasta' })
+
+    const enviado = gen.prompts[0] ?? ''
+    expect(enviado.indexOf('fotografía natural')).toBeLessThan(enviado.indexOf('luz suave'))
+    expect(enviado).toContain('tono cálido')
+    expect(enviado).not.toContain('#AA3355')
+  })
+
+  it('sin nada escrito, lo aprendido va entero, paleta incluida', async () => {
+    await aprendido()
+    await generar(VACAS, { prompt: 'un plato de pasta' })
+    expect(gen.prompts[0]).toBe(
+      'un plato de pasta. luz suave de tarde; composición centrada; tono cálido; paleta #AA3355',
+    )
   })
 
   it('sin marca configurada el prompt va tal cual', async () => {

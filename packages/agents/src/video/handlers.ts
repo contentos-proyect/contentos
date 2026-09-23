@@ -181,7 +181,11 @@ const VACIO_GUION = (motivo: string) => ({
  */
 export function createVideoPlanFromScript(): StepHandler {
   return async (ctx) => {
-    const scriptId = leerId(ctx.params['scriptId'], ctx.outputs, 'scriptId')
+    const scriptId = leerId(
+      ctx.params['scriptId'] ?? ctx.input['scriptId'],
+      ctx.outputs,
+      'scriptId',
+    )
     const guion = await ctx.db.run((sql) =>
       scriptId
         ? sql.maybeOne<FilaGuion>(SELECT_GUION + ` where id = $1`, [scriptId])

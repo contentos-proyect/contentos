@@ -190,11 +190,13 @@ describe('varias conclusiones a la vez', () => {
   it('la segunda ve los cambios de la primera', () => {
     const { cambios } = adaptar(
       [hueco('a', '2026-09-16')],
-      [conclusion('plataforma', 'instagram'), conclusion('formato', 'carousel')],
+      [conclusion('plataforma', 'instagram'), conclusion('formato', 'post')],
       RANGO,
     )
     const formatos = cambios.filter((c) => c.campo === 'format')
-    expect(formatos.map((c) => `${c.de}→${c.a}`)).toEqual(['long→short', 'short→carousel'])
+    // Instagram arranca en carrusel (calendario.ts); la segunda conclusión parte
+    // de ese carrusel, no del formato largo que tenía el hueco.
+    expect(formatos.map((c) => `${c.de}→${c.a}`)).toEqual(['long→carousel', 'carousel→post'])
   })
 
   it('cada cambio dice de qué conclusión viene', () => {

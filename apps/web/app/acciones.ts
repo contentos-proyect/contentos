@@ -16,6 +16,8 @@ import {
 } from '@contentos/engine'
 import {
   cancelarEnviosDeEjecucion,
+  ALERTS_WORKFLOW,
+  COMPETITORS_WORKFLOW,
   CONTENT_WORKFLOW,
   CHANNELS_WORKFLOW,
   DRIVE_WORKFLOW,
@@ -28,6 +30,7 @@ import {
   RESEARCH_WORKFLOW,
   LEARNING_WORKFLOW,
   lienzosDelRotulo,
+  MEDIA_STYLE_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   nombreDeLienzo,
   PLAN_WORKFLOW,
@@ -131,6 +134,25 @@ async function encenderPiloto(
     intervalSeconds: 6 * 3600,
     jitterSeconds: 60,
     priority: 8,
+  })
+  // Los avisos al móvil: lo que se rompe o caduca, en la hora y no en seis.
+  await upsertSchedule(database, {
+    projectId,
+    key: 'avisos',
+    workflowKey: ALERTS_WORKFLOW.key,
+    intervalSeconds: 3600,
+    jitterSeconds: 120,
+    priority: 2,
+  })
+  // La competencia, una vez al día. Sin cuentas en Ajustes o sin Meta, la
+  // vuelta sale gratis y dice por qué no miró.
+  await upsertSchedule(database, {
+    projectId,
+    key: 'competencia',
+    workflowKey: COMPETITORS_WORKFLOW.key,
+    intervalSeconds: 24 * 3600,
+    jitterSeconds: 1800,
+    priority: 7,
   })
 
   if (hayFuentes) {
@@ -560,6 +582,18 @@ export async function subirArchivoAction(
     })
     const deps = await engineDeps()
     await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
+  }
+  // Una imagen propia enseña cómo se ve la marca. Se mira en su propia
+  // ejecución, que el reloj recoge en unos minutos: la subida no espera al
+  // modelo de visión.
+  if (tipo.kind === 'image' && guardado.objeto.nuevo) {
+    await createRun(database, {
+      projectId,
+      spec: MEDIA_STYLE_WORKFLOW,
+      trigger: { type: 'manual', detail: { origin: 'user' } },
+      input: { assetId: guardado.assetId },
+      idempotencyKey: `media.style:${guardado.assetId}`,
+    })
   }
 
   revalidatePath(`/projects/${slug}`, 'layout')
@@ -1341,7 +1375,7 @@ const NOMBRE_DE_RED: Record<string, string> = {
 }
 
 /** Las redes con publicador real. La misma lista que `CON_ADAPTADOR` en agents. */
-const CON_PUBLICADOR = new Set(['youtube'])
+const CON_PUBLICADOR = new Set(['youtube', 'instagram'])
 
 /**
  * «Haz el contenido de la semana y publícalo»: el encargo entero.

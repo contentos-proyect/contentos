@@ -31,11 +31,13 @@ export const config = {
      *  - /login          la propia puerta, o no habría forma de llamar
      *  - /api/worker     el latido: lo llama el reloj de la base, que no
      *                    tiene cookie, y se protege con su propio secreto
+     *  - /api/media      los archivos que se mandan a publicar: los descarga la
+     *                    plataforma, sin cookie; cada URL lleva su firma y caduca
      *  - /_next/*        el código y los recursos que pinta el navegador
      *  - favicon, robots archivos sueltos de la raíz
      *
      * Lo demás no revela datos: son ficheros estáticos del propio programa.
      */
-    '/((?!login|api/worker|_next/static|_next/image|favicon.ico|robots.txt).*)',
+    '/((?!login|api/worker|api/media|_next/static|_next/image|favicon.ico|robots.txt).*)',
   ],
 }

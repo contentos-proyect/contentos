@@ -33,6 +33,7 @@ import {
   type Theme,
 } from '@contentos/video'
 import { traerRemoto } from '../drive/handlers'
+import { acentoDePaleta, leerEstiloDeMarca } from './estilo'
 
 /**
  * Pipeline de comprensión de vídeo.
@@ -888,6 +889,14 @@ async function estiloDeMarca(ctx: Parameters<StepHandler>[0]): Promise<string> {
     ? brand['colors'].filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
     : []
   if (colores.length > 0) partes.push(`paleta: ${colores.slice(0, 5).join(', ')}`)
+  // Lo aprendido de sus propias imágenes va detrás: lo escrito manda. Con una
+  // paleta escrita, la aprendida no entra, para no pedir dos paletas a la vez.
+  const aprendido = await ctx.db.run((sql) => leerEstiloDeMarca(sql))
+  if (aprendido?.resumen) {
+    const resumen =
+      colores.length > 0 ? aprendido.resumen.replace(/;?\s*paleta .*$/, '') : aprendido.resumen
+    if (resumen.trim()) partes.push(resumen.trim())
+  }
   return partes.join('. ')
 }
 
@@ -1065,7 +1074,10 @@ async function colorDeMarca(ctx: StepContext): Promise<string | undefined> {
   const brand = (fila?.config?.['brand'] ?? {}) as JsonObject
   const colores = Array.isArray(brand['colors']) ? brand['colors'] : []
   const primero = colores.find((c): c is string => typeof c === 'string' && c.trim().length > 0)
-  return primero?.trim()
+  if (primero) return primero.trim()
+  // Sin paleta escrita, el acento de la aprendida de sus imágenes.
+  const aprendido = await ctx.db.run((sql) => leerEstiloDeMarca(sql))
+  return aprendido ? acentoDePaleta(aprendido.paleta) : undefined
 }
 
 const AJUSTES_VALIDOS = ['auto', 'recortar', 'difuminar', 'color'] as const

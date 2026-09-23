@@ -166,6 +166,33 @@ describe('channels.discover', () => {
     expect(emitidos).toContain('channel.discovery_failed')
   })
 
+  it('un bloqueo de Meta se diagnostica: si el token vale, qué permisos tiene y si hasta /me falla', async () => {
+    await conectar('meta', 'token-meta')
+    respuestas[META] = {
+      status: 403,
+      body: { error: { message: 'API access blocked.', code: 200 } },
+    }
+    respuestas['https://graph.facebook.com/v21.0/debug_token'] = {
+      status: 200,
+      body: { data: { is_valid: true, scopes: ['instagram_basic', 'pages_show_list'] } },
+    }
+    respuestas['https://graph.facebook.com/v21.0/me?'] = {
+      status: 403,
+      body: { error: { message: 'API access blocked.', code: 200 } },
+    }
+    const r = (await createDescubrirCanales({
+      fetch: buscar,
+      env: { META_APP_ID: '17', META_APP_SECRET: 'secreto' },
+    })(ctx())) as { fallos: string[] }
+
+    expect(r.fallos[0]).toMatch(/^instagram: respondió 403.*API access blocked/)
+    expect(r.fallos[0]).toMatch(
+      /el token es válido; permisos concedidos: instagram_basic, pages_show_list/,
+    )
+    expect(r.fallos[0]).toMatch(/\/me también falla .*el bloqueo es de la app o de la cuenta/)
+    expect(r.fallos[0]).not.toMatch(/secreto/)
+  })
+
   it('una cuenta de Meta sin Instagram profesional se explica, no se inventa un canal', async () => {
     await conectar('meta', 'token-meta')
     respuestas[META] = { status: 200, body: { data: [{ name: 'Solo página' }] } }

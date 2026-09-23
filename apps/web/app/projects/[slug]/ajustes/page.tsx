@@ -5,9 +5,9 @@ import {
   pausarProyectoAction,
   reanudarProyectoAction,
 } from '../../../acciones'
-import { Cabecera } from '../../../ui/piezas'
+import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { trabajosEnEspera } from '../../../../lib/queries'
+import { estiloAprendido, trabajosEnEspera } from '../../../../lib/queries'
 import { ACCIONES_AUTONOMIA, NIVELES_AUTONOMIA } from '../../../../lib/config'
 
 export const dynamic = 'force-dynamic'
@@ -29,6 +29,7 @@ export default async function Ajustes({ params }: ParamsProyecto) {
   const { proyecto, config } = await cargarProyecto(slug)
   const enPausa = proyecto.status === 'paused'
   const esperando = enPausa ? await trabajosEnEspera(proyecto.id) : 0
+  const aprendido = await estiloAprendido(proyecto.id).catch(() => null)
 
   return (
     <main>
@@ -115,6 +116,39 @@ export default async function Ajustes({ params }: ParamsProyecto) {
         <div className="campo">
           <label htmlFor="visualStyle">Estilo visual</label>
           <textarea id="visualStyle" name="visualStyle" defaultValue={config.brand.visualStyle} />
+          {/* Solo lectura: sale de mirar las imágenes que subes. Lo que escribas
+              arriba manda sobre esto. */}
+          <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
+            {aprendido ? (
+              <>
+                <b>
+                  Aprendido de tus {aprendido.muestras}{' '}
+                  {aprendido.muestras === 1 ? 'imagen' : 'imágenes'}
+                </b>{' '}
+                ({hace(aprendido.updated_at)}):{' '}
+                {aprendido.paleta.map((c) => (
+                  <span
+                    key={c}
+                    title={c}
+                    style={{
+                      display: 'inline-block',
+                      width: 12,
+                      height: 12,
+                      borderRadius: 3,
+                      background: c,
+                      border: '1px solid var(--line, #ccc)',
+                      marginRight: 3,
+                      verticalAlign: 'middle',
+                    }}
+                  />
+                ))}{' '}
+                {aprendido.resumen}
+                {aprendido.elementos.length > 0 ? ` · ${aprendido.elementos.join(', ')}` : ''}
+              </>
+            ) : (
+              'Cuando subas fotos o diseños propios a la Biblioteca, el sistema aprende de ellos tu estilo y lo usa en las imágenes que genera. Lo que escribas aquí manda sobre lo aprendido.'
+            )}
+          </p>
         </div>
 
         <div className="campo-doble">

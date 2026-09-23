@@ -628,6 +628,56 @@ export interface CanalRow {
   created_at: string
 }
 
+export interface AvisoRow {
+  clave: string
+  gravedad: 'info' | 'warn' | 'error'
+  titulo: string
+  enviado: boolean
+  error: string | null
+  created_at: string
+}
+
+export interface EstiloAprendido {
+  paleta: string[]
+  elementos: string[]
+  resumen: string
+  muestras: number
+  updated_at: string
+}
+
+/** Lo que el sistema ha aprendido de las imágenes propias, si ha mirado alguna. */
+export async function estiloAprendido(projectId: ProjectId): Promise<EstiloAprendido | null> {
+  const database = await db()
+  const [fila] = await database.withProject(projectId, (sql) =>
+    sql.query<{
+      estilo: { paleta?: string[]; elementos?: string[]; resumen?: string }
+      muestras: number
+      updated_at: string
+    }>(`select estilo, muestras, updated_at from brand_style limit 1`),
+  )
+  return fila
+    ? {
+        paleta: fila.estilo.paleta ?? [],
+        elementos: fila.estilo.elementos ?? [],
+        resumen: fila.estilo.resumen ?? '',
+        muestras: fila.muestras,
+        updated_at: fila.updated_at,
+      }
+    : null
+}
+
+/** Los últimos avisos del proyecto, se mandaran o no. */
+export async function ultimosAvisos(projectId: ProjectId, limite = 5): Promise<AvisoRow[]> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.query<AvisoRow>(
+      `select clave, gravedad, titulo, enviado, error, created_at
+         from alert_log order by created_at desc limit $1`,
+      [limite],
+    ),
+  )
+}
+
 export async function canalesProyecto(projectId: ProjectId): Promise<CanalRow[]> {
   const database = await db()
   return database.withProject(projectId, (sql) =>

@@ -37,6 +37,10 @@ import {
   type PublishDeps,
 } from './publish/handlers'
 import { createDescubrirCanales } from './publish/canales'
+import { createPlanPieza } from './plan/pieza'
+import { createRevisarAvisos } from './avisos/revisar'
+import { createMediaEstilo } from './media/estilo'
+import { createVigilarCompetencia } from './competencia/vigilar'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
 import {
   createPlanDraft,
@@ -163,6 +167,20 @@ export function createRegistry({
     .register('system.prune', {
       handler: systemPrune,
       description: 'Poda trabajos, eventos y conocimiento caducado',
+    })
+    .register('alerts.check', {
+      handler: createRevisarAvisos(),
+      description: 'Avisa al móvil de lo que se ha roto o está a punto de caducar',
+    })
+    // Fuera del bloque de medios a propósito: el mantenimiento lo usa, y sin
+    // motor de medios contesta «no puedo» en vez de romper el mantenimiento.
+    .register('media.style', {
+      handler: createMediaEstilo(media),
+      description: 'Aprende el estilo de la marca de sus propias imágenes',
+    })
+    .register('competencia.vigilar', {
+      handler: createVigilarCompetencia(),
+      description: 'Pregunta a Meta cómo les va a los competidores y guarda lo que les funciona',
     })
 
   if (research) {
@@ -305,6 +323,20 @@ export function createRegistry({
         handler: planBind,
         description: 'Devuelve al hueco lo que salió de él: guion y publicación',
       })
+      .register('plan.pieza', {
+        handler: createPlanPieza({
+          ...(plan.router ? { router: plan.router } : {}),
+          ...(plan.proponer ? { proponer: plan.proponer } : {}),
+          ...(plan.montarVideo ? { montarVideo: plan.montarVideo } : {}),
+          ...(media
+            ? {
+                generarImagen: createMediaImage(media),
+                componerRotulo: createMediaImageCard(media),
+              }
+            : {}),
+        }),
+        description: 'Diseña el post o el carrusel del hueco, o arranca el montaje de su vídeo',
+      })
       .register('plan.propose', {
         handler: createPlanPropose(plan),
         // Sin capacidad, y no es un descuido: este paso no envía nada. Arranca
@@ -332,7 +364,10 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   // v3: entran los canales. Una cuenta conectada antes de que existiera el
   // descubrimiento —o una a la que se le añade una página— se arregla sola en
   // la siguiente vuelta, sin que nadie tenga que reconectar nada.
-  version: 3,
+  // v4: entra el estilo. Mira de pocas en pocas las imágenes propias que nadie
+  // ha mirado todavía: las de antes de que existiera, y las que un disparo
+  // perdió por el camino.
+  version: 4,
   description: 'Latido, limpieza periódica y cierre de envíos en el aire',
   concurrency: { key: 'project', limit: 1 },
   steps: [
@@ -353,7 +388,39 @@ export const MAINTENANCE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       priority: 4,
       timeoutS: 60,
     },
+    {
+      key: 'estilo',
+      uses: 'media.style',
+      needs: ['heartbeat'],
+      priority: 7,
+      timeoutS: 180,
+      with: { limite: 4 },
+    },
   ],
+})
+
+/**
+ * La competencia, una vez al día: una foto por cuenta y, cada semana, lo que
+ * mejor les funciona como hallazgo para el plan.
+ */
+export const COMPETITORS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'competencia.vigilar',
+  version: 1,
+  description: 'Mira a los competidores en Instagram y guarda lo que les funciona',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'vigilar', uses: 'competencia.vigilar', priority: 7, timeoutS: 120, retries: 1 }],
+})
+
+/**
+ * Mirar una imagen propia y rehacer el estilo aprendido de la marca. Lo lanzan
+ * la subida a la Biblioteca y las imágenes nuevas de Drive.
+ */
+export const MEDIA_STYLE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'media.style',
+  version: 1,
+  description: 'Mira una imagen propia y actualiza el estilo aprendido de la marca',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'estilo', uses: 'media.style', priority: 5, timeoutS: 120, retries: 1 }],
 })
 
 /**
@@ -369,6 +436,19 @@ export const CHANNELS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   description: 'Da de alta los canales de YouTube e Instagram de las cuentas conectadas',
   concurrency: { key: 'project', limit: 1 },
   steps: [{ key: 'canales', uses: 'channels.discover', priority: 1, timeoutS: 60 }],
+})
+
+/**
+ * Los avisos al móvil. Cada hora y aparte del mantenimiento: el mantenimiento
+ * pasa cada seis, y un permiso que caduca en cinco no puede esperarlo. Es un
+ * paso barato —unas pocas consultas y, si hay algo nuevo, una petición a ntfy—.
+ */
+export const ALERTS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'system.alerts',
+  version: 1,
+  description: 'Revisa lo que se ha roto o está a punto de caducar y te avisa',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'revisar', uses: 'alerts.check', priority: 2, timeoutS: 60 }],
 })
 
 /**
@@ -758,7 +838,7 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   // pulsar «Publicar» por cada pieza, o sea justo lo contrario de «encárgate».
   // Sigue sin publicar nada solo —`propose` arranca el ciclo que PIDE permiso—,
   // pero ahora lo terminado se ve sin que haya que ir a buscarlo.
-  version: 3,
+  version: 4,
   description: 'Mantiene el plan del mes, saca la pieza del hueco que toca y la deja a un clic',
   concurrency: { key: 'project', limit: 1 },
   steps: [
@@ -805,13 +885,39 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       priority: 7,
       timeoutS: 60,
     },
-    // El mismo par que en `content.cycle`, y a propósito: son los dos pasos que
-    // convierten el texto en un archivo. Que el hueco quede atado (`bind`) no
-    // depende de que el vídeo salga, así que van en paralelo y no en fila.
+    // La pieza: diseños aquí mismo, o el vídeo en su propia ejecución
+    // (`plan.video`). v4: antes el montaje y el render iban dentro del ciclo, y
+    // un render que nadie drenaba dejaba el plan entero parado para siempre.
+    {
+      key: 'pieza',
+      uses: 'plan.pieza',
+      needs: ['bind', 'social'],
+      priority: 6,
+      timeoutS: 300,
+      retries: 1,
+    },
+  ],
+})
+
+/**
+ * El vídeo de un hueco del plan, aparte del plan.
+ *
+ * Son los tres pasos que antes cerraban `plan.cycle`: montar, renderizar y
+ * dejarlo en la bandeja. Van en su propia ejecución porque el render necesita
+ * el carril pesado, y si nadie lo drena esta ejecución espera —ella sola— en
+ * vez de dejar esperando al plan y a todas sus vueltas siguientes. El guion y
+ * el hueco le llegan por la entrada.
+ */
+export const PLAN_VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'plan.video',
+  version: 1,
+  description: 'Monta, renderiza y deja en la bandeja el vídeo de un hueco del plan',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    // Montar no gasta cuota: lee el guion y el material que ya existe.
     {
       key: 'video',
       uses: 'video.plan_script',
-      needs: ['script'],
       priority: 6,
       timeoutS: 60,
       with: { formats: ['9:16'] },
@@ -825,15 +931,12 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       timeoutS: 900,
       retries: 1,
     },
-    // El último metro. Necesita `render` —no vale ofrecer lo que no se puede
-    // subir— y `bind` para que el hueco ya esté atado a su guion cuando la
-    // pieza entre en la bandeja. Si el render falla, este paso se salta solo:
-    // el motor marca inalcanzable lo que cuelga de un paso fallido, así que no
-    // hace falta comprobar aquí que el vídeo salió.
+    // El último metro: con el vídeo hecho, a la bandeja de aprobación. Si el
+    // render falla, este paso se salta solo.
     {
       key: 'propose',
       uses: 'plan.propose',
-      needs: ['bind', 'render'],
+      needs: ['render'],
       priority: 7,
       timeoutS: 60,
     },
@@ -916,6 +1019,9 @@ export const DRIVE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   CHANNELS_WORKFLOW,
+  ALERTS_WORKFLOW,
+  MEDIA_STYLE_WORKFLOW,
+  COMPETITORS_WORKFLOW,
   RESEARCH_WORKFLOW,
   VIDEO_DIGEST_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
@@ -928,4 +1034,5 @@ export const BUILTIN_WORKFLOWS = [
   PUBLISH_WORKFLOW,
   LEARNING_WORKFLOW,
   PLAN_WORKFLOW,
+  PLAN_VIDEO_WORKFLOW,
 ]

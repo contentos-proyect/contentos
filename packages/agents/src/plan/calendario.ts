@@ -47,7 +47,11 @@ export const CADENCIA_POR_DEFECTO: Cadencia = {
  */
 export const FORMATO_POR_CANAL: Record<string, string> = {
   youtube: 'long',
-  instagram: 'short',
+  // Carrusel y no reel: es el formato de Instagram que el sistema puede hacer
+  // de punta a punta sin el carril de vídeo —diseños sobre las fotos de la
+  // marca— y el que más se guarda y se comparte en el muro. El reel vuelve
+  // cuando haya quien lo renderice y publicador que lo suba.
+  instagram: 'carousel',
   tiktok: 'short',
   facebook: 'post',
   x: 'post',

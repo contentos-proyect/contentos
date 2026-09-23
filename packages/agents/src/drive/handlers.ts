@@ -62,7 +62,7 @@ export interface DriveDeps {
    * motor de imagen en multimedia o los publicadores en publicación: lo que
    * este módulo no puede alcanzar, se le da.
    */
-  entender?: (projectId: ProjectId, assetId: string) => Promise<string | null>
+  entender?: (projectId: ProjectId, assetId: string, kind: string) => Promise<string | null>
 }
 
 interface Carpeta {
@@ -357,7 +357,7 @@ export function createDriveSync(deps: DriveDeps): StepHandler {
             // con lo realmente nuevo: relanzar la comprensión de un activo que
             // ya estaba sería pagar el análisis dos veces por el mismo vídeo.
             if (carpeta.on_new === 'understand' && reg.nuevo && deps.entender) {
-              const runId = await deps.entender(ctx.scope.projectId, reg.assetId)
+              const runId = await deps.entender(ctx.scope.projectId, reg.assetId, kind)
               if (runId) lanzados++
             }
           }

@@ -119,11 +119,70 @@ export async function canalesDeInstagram(
   return canales
 }
 
+/**
+ * Por qué Meta dice que no. Un «API access blocked» no distingue entre un
+ * token caducado, un permiso que falta o una app que Meta ha frenado, y cada
+ * cosa se arregla en un sitio distinto. Se le pregunta a `debug_token` con la
+ * llave de la app y se prueba lo más básico (`/me`) con la del usuario: si
+ * hasta eso falla, el bloqueo es de la app o de la cuenta, no de un permiso.
+ */
+export async function diagnosticoDeMeta(
+  token: string,
+  env: Record<string, string | undefined>,
+  buscar: Buscar = fetch,
+  signal?: AbortSignal,
+): Promise<string> {
+  const partes: string[] = []
+  const app = env['META_APP_ID']
+  const secreto = env['META_APP_SECRET']
+  if (app && secreto) {
+    try {
+      const u = new URL(`${GRAPH}/debug_token`)
+      u.searchParams.set('input_token', token)
+      u.searchParams.set('access_token', `${app}|${secreto}`)
+      const res = await buscar(u.toString(), signal ? { signal } : {})
+      const cuerpo = (await res.json().catch(() => ({}))) as {
+        data?: { is_valid?: boolean; scopes?: string[]; error?: { message?: string } }
+        error?: { message?: string }
+      }
+      const d = cuerpo.data
+      if (!d) {
+        partes.push(`debug_token no contestó (${cuerpo.error?.message ?? res.status})`)
+      } else {
+        partes.push(
+          d.is_valid
+            ? 'el token es válido'
+            : `el token NO es válido${d.error?.message ? ` (${d.error.message})` : ''}`,
+        )
+        if (d.scopes) partes.push(`permisos concedidos: ${d.scopes.join(', ') || 'ninguno'}`)
+      }
+    } catch {
+      partes.push('debug_token no respondió')
+    }
+  }
+  try {
+    await pedir(buscar, `${GRAPH}/me?fields=id`, token, signal)
+    partes.push('/me responde: falta un permiso o la página, no es la app')
+  } catch (err) {
+    partes.push(
+      `/me también falla (${err instanceof Error ? err.message : String(err)}): el bloqueo es de la app o de la cuenta de Facebook`,
+    )
+  }
+  return partes.join('; ')
+}
+
 interface Fuente {
   provider: string
   plataforma: CanalDescubierto['platform']
   token: (ctx: StepContext, env: Record<string, string | undefined>) => Promise<string | null>
   listar: (token: string, buscar: Buscar, signal?: AbortSignal) => Promise<CanalDescubierto[]>
+  /** Qué hay detrás de un fallo, para que el aviso diga dónde arreglarlo. */
+  diagnosticar?: (
+    token: string,
+    env: Record<string, string | undefined>,
+    buscar: Buscar,
+    signal?: AbortSignal,
+  ) => Promise<string>
 }
 
 const FUENTES: readonly Fuente[] = [
@@ -144,6 +203,7 @@ const FUENTES: readonly Fuente[] = [
     token: async (ctx) =>
       (await leerCredencial(ctx.db, ctx.scope.projectId, 'meta'))?.accessToken ?? null,
     listar: canalesDeInstagram,
+    diagnosticar: diagnosticoDeMeta,
   },
 ]
 
@@ -163,13 +223,19 @@ export function createDescubrirCanales(deps: DescubrirDeps = {}): StepHandler {
 
     for (const fuente of FUENTES) {
       let canales: CanalDescubierto[]
+      let token: string | null = null
       try {
-        const token = await fuente.token(ctx, env)
+        token = await fuente.token(ctx, env)
         if (!token) continue
         cuentas++
         canales = await fuente.listar(token, buscar, ctx.signal)
       } catch (err) {
-        fallos.push(`${fuente.plataforma}: ${err instanceof Error ? err.message : String(err)}`)
+        const motivo = err instanceof Error ? err.message : String(err)
+        const porque =
+          token && fuente.diagnosticar
+            ? await fuente.diagnosticar(token, env, buscar, ctx.signal).catch(() => '')
+            : ''
+        fallos.push(`${fuente.plataforma}: ${motivo}${porque ? ` — ${porque}` : ''}`)
         continue
       }
       if (canales.length === 0) {

@@ -36,6 +36,12 @@ export interface PublishRequest {
   hashtags?: readonly string[]
   /** Ruta local del archivo a subir, si la plataforma lo requiere. */
   mediaPath?: string | null
+  /**
+   * Imágenes que la plataforma DESCARGA por su cuenta, en orden: una para un
+   * post, varias para un carrusel. Son URLs firmadas y con caducidad
+   * (`core/medios.ts`): Instagram no acepta subidas, pide dónde ir a buscarlas.
+   */
+  imagenes?: readonly string[]
   /** Publicación programada. `null` = ahora. */
   scheduledFor?: Date | null
   /**

@@ -17,7 +17,13 @@ import {
 } from '@contentos/engine'
 import { DryRunPublisher } from '@contentos/publish'
 import type { VideoRenderer } from '@contentos/video'
-import { LEARNING_WORKFLOW, PLAN_WORKFLOW, PUBLISH_WORKFLOW, RESEARCH_WORKFLOW } from './builtin'
+import {
+  LEARNING_WORKFLOW,
+  PLAN_VIDEO_WORKFLOW,
+  PLAN_WORKFLOW,
+  PUBLISH_WORKFLOW,
+  RESEARCH_WORKFLOW,
+} from './builtin'
 import { createRegistry } from './builtin'
 import { cancelarEnviosDeEjecucion } from './publish/cancelar'
 
@@ -226,6 +232,19 @@ function deps(): EngineDeps {
             trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
             input: { scriptId, ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}) },
             idempotencyKey: `publish.cycle:${scriptId}`,
+          }),
+        // Y el vídeo, en su propia ejecución (plan.cycle v4), como en `wiring.ts`.
+        montarVideo: (projectId, scriptId, slotId, plataformas) =>
+          createRun(h.db, {
+            projectId,
+            spec: PLAN_VIDEO_WORKFLOW,
+            trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+            input: {
+              scriptId,
+              ...(slotId ? { slotId } : {}),
+              ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
+            },
+            idempotencyKey: `plan.video:${scriptId}`,
           }),
       },
       video: {

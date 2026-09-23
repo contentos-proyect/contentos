@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
 import { cargarProyecto } from '../../../../lib/proyecto'
-import { canalesProyecto, carpetasDrive } from '../../../../lib/queries'
+import { canalesProyecto, carpetasDrive, ultimosAvisos } from '../../../../lib/queries'
 import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
 import {
   añadirCarpetaAction,
@@ -66,11 +66,15 @@ export default async function Conexiones({
   const sp = await searchParams
   const { proyecto } = await cargarProyecto(slug)
 
-  const [canales, conectadas, carpetas] = await Promise.all([
+  const [canales, conectadas, carpetas, avisos] = await Promise.all([
     canalesProyecto(proyecto.id),
     conexionesDe(proyecto.id).catch(() => []),
     carpetasDrive(proyecto.id),
+    ultimosAvisos(proyecto.id).catch(() => []),
   ])
+  // El tema de ntfy es la llave de los avisos: solo se enseña aquí, detrás del
+  // inicio de sesión.
+  const temaAvisos = process.env['AVISOS_NTFY_TOPIC']?.trim() || null
 
   const proveedores = todosLosProveedores()
   const porProveedor = new Map(conectadas.map((c) => [c.provider, c]))
@@ -204,7 +208,27 @@ export default async function Conexiones({
                   )}
                 </div>
 
-                <div style={{ flex: 'none', display: 'flex', gap: 8 }}>
+                <div style={{ flex: 'none', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {/* El permiso de publicar tiene su propio botón: si la app no lo
+                      tiene añadido, pedirlo rompe el diálogo entero. */}
+                  {p.configurado &&
+                    hayKek &&
+                    (p.proveedor.publicar ?? []).length > 0 &&
+                    !(p.proveedor.publicar ?? []).every((s) => conectada?.scopes.includes(s)) && (
+                      <a
+                        className={conectada ? 'ghost principal' : 'ghost'}
+                        href={`/api/oauth/${p.proveedor.clave}/start?proyecto=${slug}&permiso=publicar`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '7px 14px',
+                        }}
+                      >
+                        {conectada
+                          ? 'Dar permiso para publicar'
+                          : 'Conectar con permiso para publicar'}
+                      </a>
+                    )}
                   {conectada ? (
                     <form action={desconectarAction}>
                       <input type="hidden" name="projectId" value={proyecto.id} />
@@ -327,6 +351,46 @@ export default async function Conexiones({
             )}
           </>
         )}
+      </section>
+
+      <section className="seccion">
+        <h2>Avisos al móvil</h2>
+        <div className="card">
+          {temaAvisos ? (
+            <p style={{ margin: 0, fontSize: 13.5 }}>
+              Instala la app gratuita <b>ntfy</b> (Android o iPhone) y abre este enlace desde el
+              móvil para suscribirte:{' '}
+              <a href={`https://ntfy.sh/${temaAvisos}`} className="mono">
+                ntfy.sh/{temaAvisos}
+              </a>
+              . Te llega un aviso cuando algo falla o un permiso está a punto de caducar, una sola
+              vez por cosa. No lo compartas: quien tenga el enlace lee los avisos.
+            </p>
+          ) : (
+            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+              Sin tema de avisos (AVISOS_NTFY_TOPIC): lo que se rompe queda en la actividad, pero no
+              te llega al móvil.
+            </p>
+          )}
+          {avisos.length > 0 && (
+            <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13 }}>
+              {avisos.map((a) => (
+                <li key={a.clave} style={{ marginBottom: 3 }}>
+                  <span
+                    className={`tag ${a.gravedad === 'error' ? 'err' : a.gravedad === 'warn' ? 'warn' : ''}`}
+                  >
+                    {a.gravedad === 'error' ? 'fallo' : a.gravedad === 'warn' ? 'ojo' : 'aviso'}
+                  </span>{' '}
+                  {a.titulo}{' '}
+                  <span className="muted mono" style={{ fontSize: 12 }}>
+                    {hace(a.created_at)}
+                    {a.enviado ? ' · enviado' : a.error ? ` · no salió: ${a.error}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
       <section className="seccion">

@@ -13,7 +13,7 @@ import type { ModelRouter } from '@contentos/adapters'
 import { cancelRejectedStep, createRun, tick, type EngineDeps } from '@contentos/engine'
 import { DryRunPublisher } from '@contentos/publish'
 import type { VideoRenderer } from '@contentos/video'
-import { PLAN_WORKFLOW, PUBLISH_WORKFLOW, createRegistry } from '../builtin'
+import { PLAN_VIDEO_WORKFLOW, PLAN_WORKFLOW, PUBLISH_WORKFLOW, createRegistry } from '../builtin'
 import { cancelarEnviosDeEjecucion } from '../publish/cancelar'
 
 /**
@@ -139,6 +139,19 @@ function deps(r: RouterFalso = router): EngineDeps {
             trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
             input: { scriptId, ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}) },
             idempotencyKey: `publish.cycle:${scriptId}`,
+          }),
+        // Y el vídeo, en su propia ejecución (plan.cycle v4), como en `wiring.ts`.
+        montarVideo: (projectId, scriptId, slotId, plataformas) =>
+          createRun(h.db, {
+            projectId,
+            spec: PLAN_VIDEO_WORKFLOW,
+            trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+            input: {
+              scriptId,
+              ...(slotId ? { slotId } : {}),
+              ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
+            },
+            idempotencyKey: `plan.video:${scriptId}`,
           }),
       },
       // La pieza del día llega hasta el vídeo (v2): montar el timeline y
@@ -883,16 +896,18 @@ describe('plan.propose', () => {
     expect(propuesta.propuesto).toBe(true)
     expect(propuesta.runId).not.toBeNull()
 
-    // Ejecución APARTE, no pasos añadidos al ciclo del plan: el del plan terminó
-    // su trabajo y no se queda aparcado esperando a una persona.
+    // Ejecuciones APARTE, no pasos añadidos al ciclo del plan: el plan termina
+    // su trabajo, el vídeo se monta en la suya (v4) y el envío se para en la
+    // puerta. Ninguno deja aparcado al plan esperando a un render o a una persona.
     const ciclos = await h.db.withProject(VACAS, (sql) =>
       sql.query<{ workflow_key: string; status: string }>(
         `select workflow_key, status from runs order by created_at`,
       ),
     )
-    expect(ciclos.map((c) => c.workflow_key)).toEqual(['plan.cycle', 'publish.cycle'])
+    expect(ciclos.map((c) => c.workflow_key)).toEqual(['plan.cycle', 'plan.video', 'publish.cycle'])
     expect(ciclos[0]?.status).toBe('succeeded')
-    expect(ciclos[1]?.status).toBe('awaiting_approval')
+    expect(ciclos[1]?.status).toBe('succeeded')
+    expect(ciclos[2]?.status).toBe('awaiting_approval')
 
     // Y la puerta sigue donde estaba: una aprobación, la del envío.
     expect(await aprobaciones(VACAS)).toEqual([{ action: 'publish.send', status: 'pending' }])
@@ -955,15 +970,20 @@ describe('plan.propose', () => {
     await ejecutar(VACAS, PLAN_WORKFLOW)
     await ejecutar(VACAS, PLAN_WORKFLOW)
 
-    const segunda = await salida<{ propuesto: boolean; motivo: string }>(VACAS, 'plan.propose')
-    expect(segunda.propuesto).toBe(false)
-    expect(segunda.motivo).toMatch(/ningún guion/)
+    // La segunda vuelta no arranca ningún vídeo nuevo: la única propuesta sigue
+    // siendo la de la primera.
+    const segunda = await salida<{ runId: string | null; motivo: string }>(VACAS, 'plan.pieza')
+    expect(segunda.runId).toBeNull()
+    // O no hubo guion nuevo, o es el mismo de antes y su vídeo ya estaba en marcha.
+    expect(segunda.motivo).toMatch(/ningún guion|ya estaba en marcha/)
     expect(await aprobaciones(VACAS)).toHaveLength(1)
   }, 120_000)
 
   /**
    * Sin cuenta conectada no se ofrece nada, y el ciclo del plan termina bien
-   * igualmente: escribir y montar la pieza sigue siendo trabajo hecho.
+   * igualmente: escribir la pieza sigue siendo trabajo hecho. Lo que ya no se
+   * hace es montar su vídeo (v4): sería gastar el carril pesado en algo que no
+   * tiene a dónde ir.
    *
    * Una aprobación que no se puede cumplir —«¿subo esto?» «¿a dónde?»— es peor
    * que ninguna: enseña a ignorar la bandeja.
@@ -973,9 +993,9 @@ describe('plan.propose', () => {
 
     await ejecutar(VACAS, PLAN_WORKFLOW)
 
-    const propuesta = await salida<{ propuesto: boolean; motivo: string }>(VACAS, 'plan.propose')
-    expect(propuesta.propuesto).toBe(false)
-    expect(propuesta.motivo).toMatch(/ningún canal conectado/)
+    const pieza = await salida<{ runId: string | null; motivo: string }>(VACAS, 'plan.pieza')
+    expect(pieza.runId).toBeNull()
+    expect(pieza.motivo).toMatch(/ningún canal conectado/)
 
     const ciclos = await h.db.withProject(VACAS, (sql) =>
       sql.query<{ workflow_key: string; status: string }>(`select workflow_key, status from runs`),

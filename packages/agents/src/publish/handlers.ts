@@ -10,6 +10,7 @@ import { marcarHuecoProgramado, marcarHuecoPublicado } from '../plan/huecos'
 import { cancelarEnviosHuerfanos } from './cancelar'
 import { leerId } from '../salidas'
 import { resolverPublisher, type FabricaEnVivo } from './vivo'
+import { pareceUuid } from '../content/guardrails'
 
 /**
  * Publicar: el único paso irreversible del sistema.
@@ -38,6 +39,12 @@ export interface PublishDeps {
    * credencial del proyecto. Sin ella, manda la lista de arriba (`vivo.ts`).
    */
   enVivo?: FabricaEnVivo
+  /**
+   * La URL pública, firmada y con caducidad, de un archivo de la biblioteca.
+   * Es lo que Instagram descarga. Inyectada porque firmar necesita la clave
+   * maestra y el dominio, que son del entorno y no del paso.
+   */
+  urlDeMedio?: (projectId: string, key: string) => string | null
 }
 
 interface FilaPublicacion {
@@ -53,14 +60,16 @@ interface FilaPublicacion {
   idempotency_key: string
   attempts: number
   scheduled_for: Date | null
+  asset_ids: string[]
 }
 
 function buscarPublisher(
   ctx: Parameters<StepHandler>[0],
   deps: PublishDeps,
   platform: string,
+  cuenta?: string,
 ): Promise<Publisher | null> {
-  return resolverPublisher(deps.publishers, deps.enVivo, ctx, platform)
+  return resolverPublisher(deps.publishers, deps.enVivo, ctx, platform, cuenta)
 }
 
 // ---------------------------------------------------------------------------
@@ -120,6 +129,13 @@ export const publishPlan: StepHandler = async (ctx) => {
   )
   if (canales.length === 0) return VACIO_PLAN('el proyecto no tiene ningún canal conectado')
 
+  // Las imágenes de un post o un carrusel, en orden. Las trae el ciclo del plan
+  // cuando la pieza es de diseño y no de vídeo (`plan.pieza`).
+  const crudos = ctx.params['assetIds'] ?? ctx.input['assetIds']
+  const imagenes = (Array.isArray(crudos) ? (crudos as unknown[]) : []).filter(
+    (v): v is string => typeof v === 'string' && pareceUuid(v),
+  )
+
   const visibilidad = ['public', 'unlisted', 'private'].includes(String(ctx.params['visibility']))
     ? String(ctx.params['visibility'])
     : 'private'
@@ -143,7 +159,9 @@ export const publishPlan: StepHandler = async (ctx) => {
     // Cuál de los archivos va a ESTA cuenta. Un 16:9 en TikTok y un 9:16 en el
     // canal de YouTube no son el mismo error, pero los dos son el vídeo
     // equivocado en el sitio equivocado.
-    const elegido = elegirArchivo(renders, canal.platform)
+    // Una pieza de imágenes no lleva vídeo: elegir uno sería mandar el render de
+    // otra pieza del mismo guion.
+    const elegido = imagenes.length > 0 ? null : elegirArchivo(renders, canal.platform)
 
     // La marca ata guion, canal y ejecución. Reejecutar el mismo run no crea un
     // envío nuevo: choca contra la restricción única y no hace nada.
@@ -152,8 +170,8 @@ export const publishPlan: StepHandler = async (ctx) => {
       sql.maybeOne<{ id: string }>(
         `insert into publications
            (project_id, channel_id, script_id, render_id, media_path, platform, title,
-            description, hashtags, visibility, idempotency_key, state, run_id)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12)
+            description, hashtags, visibility, idempotency_key, state, run_id, asset_ids)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12,$13::uuid[])
          on conflict (project_id, idempotency_key) do nothing
          returning id`,
         [
@@ -174,12 +192,13 @@ export const publishPlan: StepHandler = async (ctx) => {
           // QUÉ está a punto de soltar, y aprobar a ciegas es lo único que esta
           // pantalla existe para evitar.
           ctx.scope.runId,
+          imagenes,
         ],
       ),
     )
     if (fila) {
       creadas++
-      if (elegido) conVideo++
+      if (elegido || imagenes.length > 0) conVideo++
     }
   }
 
@@ -291,7 +310,7 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
       sql.query<FilaPublicacion>(
         `select p.id, p.channel_id, p.platform, p.title, p.description, p.hashtags,
                 p.media_path, p.visibility, p.state, p.idempotency_key, p.attempts,
-                p.scheduled_for
+                p.scheduled_for, p.asset_ids
            from publications p
           where p.state in ('planned', 'approved', 'publishing')
             and (p.scheduled_for is null or p.scheduled_for <= now())
@@ -346,7 +365,7 @@ async function enviarUna(
     return await marcarFallo(ctx, pub, `el canal está ${canal.status}`)
   }
 
-  const publisher = await buscarPublisher(ctx, deps, pub.platform)
+  const publisher = await buscarPublisher(ctx, deps, pub.platform, canal.external_account_id)
   if (!publisher) return await marcarFallo(ctx, pub, `sin adaptador para ${pub.platform}`)
 
   const disponible = await publisher.isAvailable()
@@ -404,6 +423,17 @@ async function enviarUna(
     ),
   )
 
+  // Las imágenes de un post o un carrusel, firmadas justo ahora: la firma
+  // caduca en una hora, y firmarlas al planificar dejaría envíos que se
+  // aprueban al día siguiente apuntando a URLs muertas.
+  let imagenes: string[] = []
+  const ids = pub.asset_ids ?? []
+  if (ids.length > 0) {
+    const firmadas = await imagenesFirmadas(ctx, deps, ids)
+    if (typeof firmadas === 'string') return await marcarFallo(ctx, pub, firmadas)
+    imagenes = firmadas
+  }
+
   try {
     const res = await publisher.publish({
       idempotencyKey: pub.idempotency_key,
@@ -411,6 +441,7 @@ async function enviarUna(
       description: componerDescripcion(pub.description, pub.hashtags),
       hashtags: pub.hashtags,
       mediaPath: pub.media_path,
+      ...(imagenes.length > 0 ? { imagenes } : {}),
       visibility: pub.visibility,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     })
@@ -557,4 +588,34 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
     }
     return { revisadas: colgadas.length, cerradas, aRevisar, descartados }
   }
+}
+
+/**
+ * Las URLs firmadas de las imágenes de un envío, en su orden. Un texto si no se
+ * puede: sin firma no hay URL que dar, y mandar un envío sin sus imágenes sería
+ * publicar un pie de foto suelto.
+ */
+async function imagenesFirmadas(
+  ctx: Parameters<StepHandler>[0],
+  deps: PublishDeps,
+  ids: readonly string[],
+): Promise<string[] | string> {
+  if (!deps.urlDeMedio) return 'este proceso no sabe firmar URLs de la biblioteca'
+  const filas = await ctx.db.run((sql) =>
+    sql.query<{ id: string; storage_key: string | null }>(
+      `select id, storage_key from assets where id = any($1::uuid[])`,
+      [ids],
+    ),
+  )
+  const clave = new Map(filas.map((f) => [f.id, f.storage_key]))
+  const urls: string[] = []
+  for (const id of ids) {
+    const key = clave.get(id)
+    if (!key) return `la imagen ${id} ya no está en la biblioteca`
+    const url = deps.urlDeMedio(ctx.scope.projectId, key)
+    if (!url)
+      return 'no se pudo firmar la URL de la imagen (falta CONTENTOS_URL o la clave maestra)'
+    urls.push(url)
+  }
+  return urls
 }

@@ -1,4 +1,5 @@
 export * from './builtin'
+export * from './competencia/instagram'
 export * from './salidas'
 export * from './research/scheduling'
 export * from './research/search'

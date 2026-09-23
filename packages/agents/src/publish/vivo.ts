@@ -1,11 +1,14 @@
 import type { ScopedDb, StepHandler } from '@contentos/engine'
+import { ContentOsError } from '@contentos/core'
 import {
+  InstagramPublisher,
   NoConectado,
   YouTubePublisher,
   type MemoriaDeSubida,
   type Publisher,
   type SesionDeSubida,
 } from '@contentos/publish'
+import { leerCredencial } from '../credenciales'
 import { accesoGoogle } from '../google/acceso'
 
 /**
@@ -26,7 +29,17 @@ import { accesoGoogle } from '../google/acceso'
 
 type Ctx = Parameters<StepHandler>[0]
 
-export type FabricaEnVivo = (ctx: Ctx, platform: string) => Promise<Publisher | null>
+/**
+ * `cuenta` es el id de la cuenta EN la plataforma, el del canal al que va el
+ * envío. YouTube no lo necesita —publica en el canal del token—, pero una
+ * cuenta de Meta puede tener varias cuentas de Instagram detrás, y elegir una
+ * al azar sería publicar en la tienda equivocada.
+ */
+export type FabricaEnVivo = (
+  ctx: Ctx,
+  platform: string,
+  cuenta?: string,
+) => Promise<Publisher | null>
 
 /**
  * Las plataformas para las que YA existe un adaptador real.
@@ -36,7 +49,7 @@ export type FabricaEnVivo = (ctx: Ctx, platform: string) => Promise<Publisher | 
  * añadirla aquí no rompe nada, solo devuelve el mensaje de antes; es la única
  * fila de este fichero que hay que tocar dos veces.
  */
-const CON_ADAPTADOR = new Set(['youtube'])
+const CON_ADAPTADOR = new Set(['youtube', 'instagram'])
 
 /**
  * Lo que se responde cuando hay adaptador pero no hay pestillo.
@@ -69,9 +82,10 @@ export async function resolverPublisher(
   enVivo: FabricaEnVivo | undefined,
   ctx: Ctx,
   platform: string,
+  cuenta?: string,
 ): Promise<Publisher | null> {
   if (enVivo) {
-    const vivo = await enVivo(ctx, platform).catch(() => null)
+    const vivo = await enVivo(ctx, platform, cuenta).catch(() => null)
     if (vivo) return vivo
   } else if (CON_ADAPTADOR.has(platform)) {
     return new NoConectado(platform, MOTIVO_ENSAYO)
@@ -136,7 +150,8 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
   const declarado = env['YOUTUBE_CONTENIDO_SINTETICO']
   const sintetico = declarado === 'true' ? true : declarado === 'false' ? false : undefined
 
-  return async (ctx, platform) => {
+  return async (ctx, platform, cuenta) => {
+    if (platform === 'instagram') return await instagramEnVivo(ctx, cuenta)
     if (platform !== 'youtube') return null
     return new YouTubePublisher({
       // Perezoso a propósito: construir el publicador no debe costar una
@@ -147,4 +162,38 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
       ...(sintetico === undefined ? {} : { sintetico }),
     })
   }
+}
+
+/**
+ * Instagram necesita saber a QUÉ cuenta profesional publica. Si el envío la
+ * trae, esa; si no —la medición pregunta por plataforma—, la única conectada.
+ * Con varias y sin decir cuál, no se elige: se devuelve `null` y manda el
+ * declarado, que explica qué falta.
+ */
+async function instagramEnVivo(ctx: Ctx, cuenta?: string): Promise<Publisher | null> {
+  let igUserId = cuenta ?? null
+  if (!igUserId) {
+    const canales = await ctx.db.run((sql) =>
+      sql.query<{ external_account_id: string }>(
+        `select external_account_id from channels
+          where platform = 'instagram' and status = 'connected'`,
+      ),
+    )
+    if (canales.length !== 1) return null
+    igUserId = canales[0]!.external_account_id
+  }
+  return new InstagramPublisher({
+    igUserId,
+    acceso: async () => {
+      const cred = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
+      if (!cred?.accessToken) {
+        throw new ContentOsError(
+          'No hay ninguna cuenta de Meta conectada en este proyecto. Conéctala en «Conexiones».',
+          { class: 'needs_auth', provider: 'instagram' },
+        )
+      }
+      return cred.accessToken
+    },
+    memoria: memoriaEnPublicaciones(ctx.db),
+  })
 }

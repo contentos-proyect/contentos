@@ -32,6 +32,12 @@ export interface ProveedorOAuth {
   comoObtener: string[]
   /** Parámetros extra que exige este proveedor. */
   extraAuth?: Record<string, string>
+  /**
+   * Lo que se pide de más con «Conectar con permiso para publicar». Va aparte
+   * porque un permiso que la app no tiene añadido hace que la plataforma
+   * rechace el diálogo entero: el botón normal tiene que seguir funcionando.
+   */
+  publicar?: string[]
 }
 
 export const PROVEEDORES: Record<string, ProveedorOAuth> = {
@@ -70,11 +76,11 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     tokenUrl: 'https://graph.facebook.com/v21.0/oauth/access_token',
     // instagram_basic + pages_show_list son los que abren Business Discovery
     // (analizar cuentas); business_management hace falta si la página cuelga
-    // de un portfolio empresarial. Los de publicar no se piden: hoy este módulo
-    // solo lee perfiles, y pedir un permiso que la app no tiene añadido hace que
-    // Facebook rechace el diálogo entero con «Invalid Scopes». Vuelven el día que
-    // exista de verdad el publicador.
+    // de un portfolio empresarial. El de publicar va en `publicar`, con su
+    // propio botón: pedir un permiso que la app no tiene añadido hace que
+    // Facebook rechace el diálogo entero con «Invalid Scopes».
     scopes: ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management'],
+    publicar: ['instagram_content_publish'],
     envId: 'META_APP_ID',
     envSecret: 'META_APP_SECRET',
     comoObtener: [
@@ -138,17 +144,28 @@ export function todosLosProveedores(): EstadoProveedor[] {
     .filter((e): e is EstadoProveedor => e !== null)
 }
 
-/** La URL a la que hay que mandar al usuario para que autorice. */
-export function urlDeConsentimiento(clave: string, state: string): string | null {
+/**
+ * La URL a la que hay que mandar al usuario para que autorice. Con
+ * `conPublicar`, pide además los permisos de publicar del proveedor.
+ */
+export function urlDeConsentimiento(
+  clave: string,
+  state: string,
+  conPublicar = false,
+): string | null {
   const e = estadoProveedor(clave)
   if (!e || !e.configurado) return null
+  const extra = conPublicar ? (e.proveedor.publicar ?? []) : []
   const u = new URL(e.proveedor.authorizeUrl)
   u.searchParams.set('client_id', process.env[e.proveedor.envId]!)
   u.searchParams.set('redirect_uri', e.redirectUri)
   u.searchParams.set('response_type', 'code')
-  u.searchParams.set('scope', e.proveedor.scopes.join(' '))
+  u.searchParams.set('scope', [...e.proveedor.scopes, ...extra].join(' '))
   u.searchParams.set('state', state)
   for (const [k, v] of Object.entries(e.proveedor.extraAuth ?? {})) u.searchParams.set(k, v)
+  // Si alguna vez se dijo que no a ese permiso, Meta no lo vuelve a preguntar
+  // salvo que se le pida expresamente.
+  if (extra.length > 0 && clave === 'meta') u.searchParams.set('auth_type', 'rerequest')
   return u.toString()
 }
 
@@ -188,7 +205,31 @@ export async function canjearCodigo(clave: string, code: string): Promise<TokenC
     expiresInS: typeof cuerpo['expires_in'] === 'number' ? cuerpo['expires_in'] : null,
     scope: typeof cuerpo['scope'] === 'string' ? cuerpo['scope'] : null,
   }
-  return clave === 'meta' && token.accessToken ? await alargarTokenMeta(token) : token
+  return clave === 'meta' && token.accessToken
+    ? await permisosDeMeta(await alargarTokenMeta(token))
+    : token
+}
+
+/**
+ * Meta no dice en el canje qué permisos se dieron, y es lo que distingue una
+ * cuenta que puede publicar de una que solo lee. Se pregunta y se guarda. Si
+ * la pregunta falla, se queda como estaba.
+ */
+async function permisosDeMeta(token: TokenCanjeado): Promise<TokenCanjeado> {
+  try {
+    const res = await fetch('https://graph.facebook.com/v21.0/me/permissions', {
+      headers: { Authorization: `Bearer ${token.accessToken}` },
+    })
+    const cuerpo = (await res.json().catch(() => ({}))) as {
+      data?: { permission?: string; status?: string }[]
+    }
+    const dados = (cuerpo.data ?? [])
+      .filter((p) => p.status === 'granted' && p.permission)
+      .map((p) => p.permission!)
+    return res.ok && dados.length > 0 ? { ...token, scope: dados.join(' ') } : token
+  } catch {
+    return token
+  }
 }
 
 /**
@@ -250,14 +291,18 @@ export async function guardarCredencial(
   const database = await db()
   await database.withProject(projectId, (sql) =>
     sql.query(
-      `insert into credentials (project_id, provider, label, ciphertext, nonce, key_version, scopes, expires_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8)
+      // `consented_at`: cuándo dio permiso una persona, que no es lo mismo que
+      // cuándo se renovó el token. Es el reloj de los siete días de Google en
+      // modo de prueba, y el de los avisos.
+      `insert into credentials (project_id, provider, label, ciphertext, nonce, key_version, scopes, expires_at, consented_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8, now())
        on conflict (project_id, provider, label) do update
           set ciphertext = excluded.ciphertext,
               nonce = excluded.nonce,
               key_version = excluded.key_version,
               scopes = excluded.scopes,
               expires_at = excluded.expires_at,
+              consented_at = now(),
               rotated_at = now()`,
       [
         projectId,

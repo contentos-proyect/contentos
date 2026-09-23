@@ -58,6 +58,18 @@ export interface PlanDeps {
     projectId: ProjectId,
     scriptId: string,
     plataformas: readonly string[],
+    /** Las imágenes de la pieza, si es un post o un carrusel (`plan.pieza`). */
+    assetIds?: readonly string[],
+  ) => Promise<string | null>
+  /**
+   * Arranca el montaje del vídeo de un hueco en su propia ejecución
+   * (`plan.video`), para que el plan no se quede esperando al render.
+   */
+  montarVideo?: (
+    projectId: ProjectId,
+    scriptId: string,
+    slotId: string | null,
+    plataformas: readonly string[],
   ) => Promise<string | null>
 }
 
@@ -1103,6 +1115,9 @@ async function cadenciaDelProyecto(
  */
 function leerDeSalidas(ctx: Parameters<StepHandler>[0], campo: string): string | null {
   if (pareceUuid(ctx.params[campo])) return ctx.params[campo]
+  // Y la entrada de la ejecución: `plan.video` es una ejecución aparte y lo
+  // que el ciclo del plan sabía —qué guion, qué hueco— le llega por ahí.
+  if (pareceUuid(ctx.input[campo])) return ctx.input[campo]
   for (const salida of Object.values(ctx.outputs)) {
     const v = (salida as Record<string, unknown> | null)?.[campo]
     if (pareceUuid(v)) return v

@@ -620,7 +620,7 @@ ff8b0a4  feat(plan): el modo autonomo escribia y montaba la pieza, y ahi se para
 
 ## 13. Migraciones
 
-Veinte, de `0001_fundamentos` a `0020_guion_del_video`, en
+Veintitrés, de `0001_fundamentos` a `0023_redes_avisos_estilo_competencia`, en
 `packages/db/migrations/`. Son **idempotentes** y se aplican con:
 
 ```bash
@@ -641,7 +641,9 @@ npx tsx scripts/reaplicar-migracion.mjs 0016_objetos && npm run db:migrate
 
 Las que conviene tener presentes: `0008` (publicación, y su `run_id`), `0014`
 (el reloj), `0015` (el plan y sus huecos), `0016` (objetos), `0019` (sesión de
-subida de YouTube), `0020` (de qué guion salió el vídeo).
+subida de YouTube), `0020` (de qué guion salió el vídeo), `0021`/`0022` (RLS en las
+tablas globales y la vista de configuración), `0023` (imágenes de un envío, avisos,
+estilo aprendido y competencia).
 
 ---
 
@@ -761,6 +763,48 @@ según qué:
 ---
 
 ## 17. Próximas acciones prioritarias
+
+> **Actualizado el 23/09/2026.** Construido y en producción (migración 0023):
+>
+> - **Publicador de Instagram, imagen y carrusel** (`packages/publish/src/instagram.ts`):
+>   contenedor → espera a `FINISHED` → `media_publish`, con notas de
+>   idempotencia antes y después. Las imágenes viajan como ids
+>   (`publications.asset_ids`) y se firman al enviar (`/api/media/…`, HMAC con
+>   clave derivada de `CONTENTOS_KEK`, 1 h). El plan v4 diseña la pieza en
+>   `plan.pieza` sobre las fotos propias (o un fondo generado sin texto) y el
+>   vídeo va en su propia ejecución (`plan.video`). Instagram sale en carrusel
+>   por defecto. Botón «Conectar con permiso para publicar» en Conexiones (pide
+>   `instagram_content_publish` aparte, para no romper el botón normal).
+> - **Avisos al móvil por ntfy** (`system.alerts`, cada hora): ejecuciones y
+>   envíos fallidos, Google a punto de cumplir 7 días, Meta que caduca, canales
+>   que no se leen, vídeos parados en el carril pesado y aprobaciones
+>   pendientes (por la mañana). Una vez por clave (`alert_log`). El tema está
+>   en `AVISOS_NTFY_TOPIC` (Vercel) y se enseña en Conexiones.
+> - **Estilo aprendido** (`media.style`): mira con visión cada imagen propia
+>   (subida o de Drive) una vez, y lo común va a `brand_style` (paleta,
+>   elementos, la imagen más típica). Lo usan `media.image` (detrás de lo
+>   escrito en Ajustes) y el acento de los rótulos. El mantenimiento v4 recoge
+>   las que falten, de 4 en 4. Se ve, de solo lectura, en Ajustes.
+> - **Competencia** (`competencia.vigilar`, diario): las cuentas @ o enlaces de
+>   «Competidores y referencias», por Business Discovery desde la cuenta de
+>   Instagram propia. Foto diaria en `competitor_snapshots`; cada semana, lo
+>   que mejor le funciona a cada una entra en `knowledge_items` para el plan.
+> - Diagnóstico de Meta en `channels.discover`: con «API access blocked» dice
+>   si el token vale, qué permisos tiene y si hasta `/me` falla.
+> - La fuente de investigación apuntaba a Perú (`gl=PE`) y estaba apagada:
+>   ahora Venezuela, encendida, y dos fuentes más de moda infantil.
+>
+> **WAITING FOR REAL PLATFORM DATA:** publicar en Instagram y vigilar a la
+> competencia necesitan que Meta desbloquee la API («API access blocked», código
+> 200, visto el 22/09) y un canal de Instagram dado de alta. Nada de eso se ha
+> podido probar contra Meta de verdad: solo con dobles en las pruebas.
+>
+> **Siguiente, por orden:** (1) Alberto: publicar la app de Google y reconectar;
+> (2) Alberto: resolver el bloqueo de Meta y añadir `instagram_content_publish`,
+> luego pulsar «Conectar con permiso para publicar»; (3) Alberto: secreto
+> `DATABASE_URL` en GitHub Actions (solo para vídeo); (4) poner competidores en
+> Ajustes; (5) con Meta ya abierto, primera publicación real en ensayo y luego
+> con `PUBLISH_LIVE=true`.
 
 > **Actualizado el 22/09/2026 tras la auditoría contra la visión** («haz diseños,
 > publícalo en las redes y haz el contenido de la semana» con una sola frase).

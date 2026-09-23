@@ -44,7 +44,12 @@ export async function GET(
   }
 
   const state = nuevoEstado(proyecto.id, slug)
-  const consentimiento = urlDeConsentimiento(provider, state)
+  // `?permiso=publicar`: el botón que además pide poder publicar.
+  const consentimiento = urlDeConsentimiento(
+    provider,
+    state,
+    url.searchParams.get('permiso') === 'publicar',
+  )
   if (!consentimiento) {
     return NextResponse.json({ error: 'No se pudo construir la autorización' }, { status: 500 })
   }

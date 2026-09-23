@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { Logger } from '@contentos/core'
+import { leerKek, urlDeMedio, type Logger } from '@contentos/core'
 import type { Db } from '@contentos/db'
 import { createRun, registerWorkflow, type EngineDeps } from '@contentos/engine'
 import { FetchAdapter, createRouter, type ModelRouter } from '@contentos/adapters'
@@ -11,7 +11,13 @@ import {
 } from '@contentos/video'
 import { buildMediaStack, type MediaStack } from '@contentos/media'
 import { buildPublishStack, type PublishStack } from '@contentos/publish'
-import { BUILTIN_WORKFLOWS, MEDIA_UNDERSTAND_WORKFLOW, PUBLISH_WORKFLOW } from './builtin'
+import {
+  BUILTIN_WORKFLOWS,
+  MEDIA_STYLE_WORKFLOW,
+  MEDIA_UNDERSTAND_WORKFLOW,
+  PLAN_VIDEO_WORKFLOW,
+  PUBLISH_WORKFLOW,
+} from './builtin'
 import { createRegistry } from './builtin'
 import { fabricaEnVivo } from './publish/vivo'
 import { DbUsageStore } from './usage-store'
@@ -121,20 +127,45 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
       // la hay. La clave de idempotencia es el activo: si el mismo archivo
       // vuelve a pasar por el barrido —una carpeta movida, un reintento— no se
       // crea una segunda comprensión del mismo vídeo.
-      entender: (projectId, assetId) =>
-        createRun(db, {
-          projectId,
-          spec: MEDIA_UNDERSTAND_WORKFLOW,
-          trigger: { type: 'event', detail: { origin: 'system', source: 'drive.sync' } },
-          input: { assetId },
-          idempotencyKey: `media.understand:${assetId}`,
-        }),
+      //
+      // Una imagen no tiene nada que transcribir: lo que se entiende de ella es
+      // cómo se ve, y eso alimenta el estilo de la marca. Un documento no tiene
+      // todavía quien lo entienda, y no se lanza nada que vaya a fallar.
+      entender: (projectId, assetId, kind) =>
+        kind === 'image'
+          ? createRun(db, {
+              projectId,
+              spec: MEDIA_STYLE_WORKFLOW,
+              trigger: { type: 'event', detail: { origin: 'system', source: 'drive.sync' } },
+              input: { assetId },
+              idempotencyKey: `media.style:${assetId}`,
+            })
+          : kind === 'video' || kind === 'audio'
+            ? createRun(db, {
+                projectId,
+                spec: MEDIA_UNDERSTAND_WORKFLOW,
+                trigger: { type: 'event', detail: { origin: 'system', source: 'drive.sync' } },
+                input: { assetId },
+                idempotencyKey: `media.understand:${assetId}`,
+              })
+            : Promise.resolve(null),
     },
     content: { router },
     // Los dos reciben la misma fábrica: medir es tan «de la cuenta real» como
     // publicar, y sin ella el aprendizaje seguiría preguntándole al ensayo, que
     // contesta «publicado en ninguna parte, visto por nadie».
-    publish: { publishers: publish.publishers, ...(enVivo ? { enVivo } : {}) },
+    // Firmar URLs de la biblioteca es lo que deja a Instagram descargar las
+    // imágenes de un post o un carrusel. Sin dominio o sin clave maestra no se
+    // firma, y el envío lo dice en vez de mandar un pie de foto sin foto.
+    publish: {
+      publishers: publish.publishers,
+      ...(enVivo ? { enVivo } : {}),
+      urlDeMedio: (projectId, key) => {
+        const kek = leerKek(env)
+        const base = env['CONTENTOS_URL']
+        return kek && base ? urlDeMedio(base, kek, projectId, key, 3600) : null
+      },
+    },
     learning: { publishers: publish.publishers, ...(enVivo ? { enVivo } : {}) },
     // El planificador funciona sin router: si no hay modelo, el plan sale con
     // los temas repartidos desde los hallazgos más relevantes.
@@ -150,15 +181,32 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
       // para en la puerta de aprobación, y eso dejaría el ciclo entero aparcado
       // esperando a una persona. La marca es el guion, así que la misma pieza no
       // se ofrece dos veces por mucho que el ciclo se repita.
-      proponer: (projectId, scriptId, plataformas) =>
+      proponer: (projectId, scriptId, plataformas, assetIds) =>
         createRun(db, {
           projectId,
           spec: PUBLISH_WORKFLOW,
           trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
           // A dónde va, si el hueco lo dijo y esa cuenta está conectada. Vacío
           // significa «a donde se pueda», igual que el botón de la pantalla.
-          input: { scriptId, ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}) },
+          input: {
+            scriptId,
+            ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
+            // Las imágenes de un post o un carrusel, en su orden.
+            ...(assetIds && assetIds.length > 0 ? { assetIds: [...assetIds] } : {}),
+          },
           idempotencyKey: `publish.cycle:${scriptId}`,
+        }),
+      montarVideo: (projectId, scriptId, slotId, plataformas) =>
+        createRun(db, {
+          projectId,
+          spec: PLAN_VIDEO_WORKFLOW,
+          trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+          input: {
+            scriptId,
+            ...(slotId ? { slotId } : {}),
+            ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
+          },
+          idempotencyKey: `plan.video:${scriptId}`,
         }),
     },
   })
