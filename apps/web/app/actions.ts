@@ -6,6 +6,7 @@ import { asProjectId } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
 import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
 import { db, engineDeps, latido } from '../lib/engine'
+import { ritmoDeInvestigacion } from '../lib/ritmos'
 import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '../lib/config'
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -219,7 +220,8 @@ export async function toggleResearchAction(formData: FormData): Promise<void> {
     projectId,
     key: 'investigacion',
     workflowKey: RESEARCH_WORKFLOW.key,
-    intervalSeconds: Math.max(60, intervalMin * 60),
+    // Con el suelo de `lib/ritmos`: el reloj despierta al servidor 48 veces al día.
+    intervalSeconds: ritmoDeInvestigacion(intervalMin * 60),
     jitterSeconds: 30,
     priority: 5,
     enabled: enable,
@@ -387,8 +389,8 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
       projectId,
       key: 'investigacion',
       workflowKey: RESEARCH_WORKFLOW.key,
-      intervalSeconds: intervalo,
-      jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
+      intervalSeconds: ritmoDeInvestigacion(intervalo),
+      jitterSeconds: 60,
       priority: 5,
     })
   }

@@ -775,7 +775,7 @@ según qué:
 >   vídeo va en su propia ejecución (`plan.video`). Instagram sale en carrusel
 >   por defecto. Botón «Conectar con permiso para publicar» en Conexiones (pide
 >   `instagram_content_publish` aparte, para no romper el botón normal).
-> - **Avisos al móvil por ntfy** (`system.alerts`, cada hora): ejecuciones y
+> - **Avisos al móvil por ntfy** (`system.alerts`, cada dos horas): ejecuciones y
 >   envíos fallidos, Google a punto de cumplir 7 días, Meta que caduca, canales
 >   que no se leen, vídeos parados en el carril pesado y aprobaciones
 >   pendientes (por la mañana). Una vez por clave (`alert_log`). El tema está
@@ -791,6 +791,10 @@ según qué:
 >   que mejor le funciona a cada una entra en `knowledge_items` para el plan.
 > - Diagnóstico de Meta en `channels.discover`: con «API access blocked» dice
 >   si el token vale, qué permisos tiene y si hasta `/me` falla.
+> - **Ritmos contra el reloj** (`apps/web/lib/ritmos.ts`): `app.reloj_latir` despierta
+>   al servidor como mucho 48 veces al día. La investigación no baja de 3 h (la
+>   configuración por defecto pedía 900 s: 96 llamadas, el doble del tope) y los
+>   avisos van cada 2 h.
 > - La fuente de investigación apuntaba a Perú (`gl=PE`) y estaba apagada:
 >   ahora Venezuela, encendida, y dos fuentes más de moda infantil.
 >

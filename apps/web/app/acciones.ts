@@ -48,6 +48,7 @@ import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { hace } from '../lib/formato'
+import { RITMO_AVISOS_S, ritmoDeInvestigacion } from '../lib/ritmos'
 import { findProjectBySlug, ultimaImagenOriginal, ultimoGuionMontable } from '../lib/queries'
 import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
 
@@ -125,7 +126,9 @@ async function encenderPiloto(
   )
   const hayFuentes = Number(fuentes.n) > 0
 
-  const intervalo = config.research.baseIntervalSeconds || 3 * 3600
+  // Con suelo: la configuración por defecto pide 900 s, y a ese ritmo el reloj
+  // agotaría sus 48 llamadas diarias a media tarde (`lib/ritmos`).
+  const intervalo = ritmoDeInvestigacion(config.research.baseIntervalSeconds)
 
   await upsertSchedule(database, {
     projectId,
@@ -135,12 +138,13 @@ async function encenderPiloto(
     jitterSeconds: 60,
     priority: 8,
   })
-  // Los avisos al móvil: lo que se rompe o caduca, en la hora y no en seis.
+  // Los avisos al móvil: lo que se rompe o caduca, en dos horas y no en seis.
+  // Cada hora serían 24 despertares más al día para el reloj, que tiene 48.
   await upsertSchedule(database, {
     projectId,
     key: 'avisos',
     workflowKey: ALERTS_WORKFLOW.key,
-    intervalSeconds: 3600,
+    intervalSeconds: RITMO_AVISOS_S,
     jitterSeconds: 120,
     priority: 2,
   })

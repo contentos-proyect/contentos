@@ -6,11 +6,11 @@ import type { StepContext, StepHandler } from '@contentos/engine'
  * el proyecto.
  *
  * El sistema trabaja solo y de noche. Si un permiso caduca o una ejecución
- * falla, hasta ahora la única forma de enterarse era entrar a mirar. Cada hora
- * se repasa una lista corta de cosas que YA han pasado —no predicciones— y
+ * falla, hasta ahora la única forma de enterarse era entrar a mirar. Cada dos
+ * horas se repasa una lista corta de cosas que YA han pasado —no predicciones— y
  * cada una sale UNA vez: la clave del aviso dice qué y en qué ventana, y
- * `alert_log` no deja repetirla. Un aviso que llega cada hora se silencia; uno
- * que llega una vez se lee.
+ * `alert_log` no deja repetirla. Un aviso que se repite en cada vuelta se
+ * silencia; uno que llega una vez se lee.
  */
 
 export type Gravedad = 'info' | 'warn' | 'error'

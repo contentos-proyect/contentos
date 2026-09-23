@@ -1,6 +1,7 @@
 import { BotonEnviar } from '../../ui/boton-enviar'
 import { Cabecera, Kpi, cadaCuanto, euros, hace } from '../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
+import { ritmoDeInvestigacion } from '../../../lib/ritmos'
 import { projectTimeline, pulsoProyecto } from '../../../lib/queries'
 import { puestaEnMarcha } from '../../../lib/puesta-en-marcha'
 import { Arranque } from '../../ui/arranque'
@@ -69,7 +70,9 @@ export default async function ResumenProyecto({ params }: ParamsProyecto) {
             <div className="between">
               <b>Investigación</b>
               <span className={`tag ${investigando ? 'ok' : ''}`}>
-                {investigando ? cadaCuanto(config.research.baseIntervalSeconds) : 'apagada'}
+                {investigando
+                  ? cadaCuanto(ritmoDeInvestigacion(config.research.baseIntervalSeconds))
+                  : 'apagada'}
               </span>
             </div>
             <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>

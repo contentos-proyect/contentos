@@ -439,8 +439,9 @@ export const CHANNELS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
- * Los avisos al móvil. Cada hora y aparte del mantenimiento: el mantenimiento
- * pasa cada seis, y un permiso que caduca en cinco no puede esperarlo. Es un
+ * Los avisos al móvil. Cada dos horas y aparte del mantenimiento: el
+ * mantenimiento pasa cada seis, y un permiso que caduca en cinco no puede
+ * esperarlo. Más a menudo no: el reloj despierta al servidor 48 veces al día. Es un
  * paso barato —unas pocas consultas y, si hay algo nuevo, una petición a ntfy—.
  */
 export const ALERTS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
