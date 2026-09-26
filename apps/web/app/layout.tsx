@@ -2,7 +2,10 @@ import type { Metadata } from 'next'
 import './globals.css'
 import { Sidebar, type ProyectoNav } from './ui/sidebar'
 import { listProjects } from '../lib/queries'
+import { headers } from 'next/headers'
+import { redirect } from 'next/navigation'
 import { sesionActual } from '../lib/auth'
+import { CABECERA_RUTA } from '../lib/cookie'
 
 export const metadata: Metadata = {
   title: 'ContentOS',
@@ -18,10 +21,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // carga, y es el precio de poder cerrar una sesión de verdad.
   const usuario = await sesionActual()
 
-  // Sin sesión no se monta la navegación: se pinta lo que venga —que solo
-  // puede ser la puerta— y se acabó. Así la pantalla de entrada no enseña de
-  // refilón la lista de proyectos por el borde del marco.
+  // Sin sesión no se monta la navegación, y solo se pinta la puerta. Hasta el
+  // 26/09/2026 aquí se pintaba «lo que venga» dando por hecho que solo podía ser
+  // `/login`; con una cookie inventada venía el panel entero, datos incluidos.
+  // El proxy no corre en `/login`, así que sin su cabecera es la puerta; con
+  // ella, cualquier otra ruta sin sesión vuelve a la puerta.
   if (!usuario) {
+    const ruta = (await headers()).get(CABECERA_RUTA)
+    if (ruta !== null && ruta !== '/login') redirect('/login')
     return (
       <html lang="es">
         <body>{children}</body>

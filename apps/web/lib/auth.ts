@@ -1,8 +1,10 @@
 import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
 import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
 import { db } from './engine'
 import { COOKIE } from './cookie'
+import { firmarTestigo, testigoFirmado } from './testigo'
 import { hashearContrasena, normalizarEmail, verificarContrasena } from './contrasenas'
 
 export { COOKIE, hashearContrasena, normalizarEmail, verificarContrasena }
@@ -76,6 +78,9 @@ export async function iniciarSesion(
   if (!fila || !correcta) return null
 
   const testigo = randomBytes(32).toString('base64url')
+  // Se firma ANTES de tocar la base: si falta la clave, que falle aquí y no
+  // deje una sesión abierta que el proxy rechazaría en cada petición.
+  const valor = firmarTestigo(testigo)
   const caduca = new Date(Date.now() + DURACION_DIAS * 24 * 60 * 60 * 1000)
 
   await database.withSystem(async (sql) => {
@@ -87,7 +92,7 @@ export async function iniciarSesion(
   })
 
   const tarro = await cookies()
-  tarro.set(COOKIE, testigo, {
+  tarro.set(COOKIE, valor, {
     httpOnly: true,
     // En producción siempre HTTPS. En local no, o el navegador descarta la
     // cookie en `http://localhost` y el login parecería no funcionar.
@@ -111,7 +116,7 @@ export async function iniciarSesion(
  */
 export async function sesionActual(): Promise<Usuario | null> {
   const tarro = await cookies()
-  const testigo = tarro.get(COOKIE)?.value
+  const testigo = testigoFirmado(tarro.get(COOKIE)?.value)
   if (!testigo) return null
 
   const database = await db()
@@ -127,9 +132,24 @@ export async function sesionActual(): Promise<Usuario | null> {
   return fila
 }
 
+/**
+ * La puerta de cada acción de servidor y de cada ruta que cambia algo.
+ *
+ * Una acción de servidor es un POST que cualquiera puede lanzar a mano con su
+ * identificador, que viaja en el JavaScript público. El layout no la protege
+ * —no llega a ejecutarse— y el proxy solo comprueba la firma, no si la sesión
+ * se cerró. Así que cada acción pregunta aquí, contra la base, antes de hacer
+ * nada. Sin sesión, a la puerta.
+ */
+export async function exigirSesion(): Promise<Usuario> {
+  const usuario = await sesionActual()
+  if (!usuario) redirect('/login')
+  return usuario
+}
+
 export async function cerrarSesion(): Promise<void> {
   const tarro = await cookies()
-  const testigo = tarro.get(COOKIE)?.value
+  const testigo = testigoFirmado(tarro.get(COOKIE)?.value)
   if (testigo) {
     const database = await db()
     await database.withSystem((sql) =>

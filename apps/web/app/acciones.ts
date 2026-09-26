@@ -44,6 +44,7 @@ import {
 } from '@contentos/agents'
 import { guardarObjeto, huellaDe } from '@contentos/db'
 import { formatoDe, medirImagen } from '@contentos/media'
+import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
@@ -69,6 +70,7 @@ function idDe(formData: FormData) {
 
 /** Drena la cola ahora mismo. En producción lo hace el reloj de la base, solo si hay trabajo. */
 export async function trabajarProyectoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const deps = await engineDeps()
   await tick(deps, latido({ batch: 10, lanes: ['inline', 'heavy'], budgetMs: 25_000 }))
   revalidatePath('/', 'layout')
@@ -97,6 +99,7 @@ export async function trabajarProyectoAction(formData: FormData): Promise<void> 
  * hasta que alguien lo aprueba.
  */
 export async function encargateAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   await encenderPiloto(projectId, 'user:alberto')
@@ -249,6 +252,7 @@ async function encenderPiloto(
  * hace falta, que es justo cuando no hay tiempo de pensar si es seguro.
  */
 export async function pausarProyectoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const motivo = String(formData.get('motivo') ?? '').trim()
   const database = await db()
@@ -260,6 +264,7 @@ export async function pausarProyectoAction(formData: FormData): Promise<void> {
 
 /** Lo vuelve a poner en marcha. Lo que esperaba en la cola sigue su camino. */
 export async function reanudarProyectoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const database = await db()
   await reanudarProyecto(database, projectId)
@@ -282,6 +287,7 @@ export async function reanudarProyectoAction(formData: FormData): Promise<void> 
  * proyecto, que es cuando ya hay tiempo de mirar.
  */
 export async function pararTodoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const motivo = String(formData.get('motivo') ?? '').trim()
   const database = await db()
   await pausarTodo(database, { motivo: motivo || 'parada de emergencia' })
@@ -290,6 +296,7 @@ export async function pararTodoAction(formData: FormData): Promise<void> {
 
 /** Enciende o apaga un ciclo recurrente. */
 export async function agenteAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const key = String(formData.get('key') ?? '')
@@ -339,6 +346,7 @@ export async function agenteAction(formData: FormData): Promise<void> {
 
 /** Guarda la ficha completa del proyecto. */
 export async function guardarAjustesAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const anterior = await leerConfig(projectId)
@@ -400,6 +408,7 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
 
 /** Fija el límite de gasto mensual del proyecto. */
 export async function guardarPresupuestoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const euros = Number(formData.get('limitEuros') ?? 0)
@@ -451,6 +460,7 @@ async function lanzarCiclo(
 }
 
 export async function crearContenidoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, CONTENT_WORKFLOW, 'contenido')
 }
 
@@ -463,14 +473,17 @@ export async function crearContenidoAction(formData: FormData): Promise<void> {
  * ofrecer dos botones que el usuario tendría que saber distinguir.
  */
 export async function planificarAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, PLAN_WORKFLOW, 'plan')
 }
 
 export async function crearVideoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, VIDEO_DIGEST_WORKFLOW, 'video')
 }
 
 export async function publicarAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, PUBLISH_WORKFLOW, 'publicacion')
 }
 
@@ -501,6 +514,7 @@ export async function subirArchivoAction(
   _previo: ResultadoSubida | null,
   formData: FormData,
 ): Promise<ResultadoSubida> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const archivo = formData.get('archivo')
@@ -626,6 +640,7 @@ export async function subirArchivoAction(
  * ejecuta el trabajo, y la pantalla lo dice.
  */
 export async function ingerirVideoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const filePath = String(formData.get('filePath') ?? '').trim()
@@ -663,6 +678,7 @@ export async function ingerirVideoAction(formData: FormData): Promise<void> {
  * se queda encolado y el aviso de arriba ya explica por qué.
  */
 export async function generarImagenAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const prompt = String(formData.get('prompt') ?? '').trim()
@@ -704,6 +720,7 @@ export async function generarImagenAction(formData: FormData): Promise<void> {
  * un vídeo.
  */
 export async function adaptarImagenAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const assetId = String(formData.get('assetId') ?? '').trim()
@@ -742,6 +759,7 @@ export async function adaptarImagenAction(formData: FormData): Promise<void> {
  * ejecuciones, pero cambiar una palabra sí es otro rótulo y tiene que encolar.
  */
 export async function rotularImagenAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const assetId = String(formData.get('assetId') ?? '').trim()
@@ -783,6 +801,7 @@ export async function rotularImagenAction(formData: FormData): Promise<void> {
  * simular sin mentir.
  */
 export async function conectarEnsayoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const database = await db()
@@ -819,6 +838,7 @@ export async function conectarEnsayoAction(formData: FormData): Promise<void> {
  * las publicaciones escritas y el hueco del calendario que las anunciaba.
  */
 export async function decidirAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const id = String(formData.get('approvalId') ?? '')
   const decision = String(formData.get('decision') ?? '')
@@ -875,6 +895,7 @@ export async function decidirAction(formData: FormData): Promise<void> {
  * mano. Juntarlas obligaría a esperar delante de la pantalla cada vez.
  */
 export async function decidirIdeaAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const ideaId = String(formData.get('ideaId') ?? '')
@@ -890,6 +911,7 @@ export async function decidirIdeaAction(formData: FormData): Promise<void> {
 
 /** Aprueba o rechaza un guion ya escrito. */
 export async function decidirGuionAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const scriptId = String(formData.get('scriptId') ?? '')
@@ -915,6 +937,7 @@ export async function decidirGuionAction(formData: FormData): Promise<void> {
 
 /** Escribe el guion de una idea concreta, ahora. */
 export async function escribirDesdeIdeaAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const ideaId = String(formData.get('ideaId') ?? '')
@@ -954,6 +977,7 @@ export async function escribirDesdeIdeaAction(formData: FormData): Promise<void>
  * conviene inventarse uno que discrepe.
  */
 export async function programarAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('publicationId') ?? '')
@@ -976,6 +1000,7 @@ export async function programarAction(formData: FormData): Promise<void> {
 
 /** Cancela un envío que todavía no ha salido. */
 export async function cancelarPublicacionAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('publicationId') ?? '')
@@ -996,6 +1021,7 @@ export async function cancelarPublicacionAction(formData: FormData): Promise<voi
 
 /** Recoge métricas y busca patrones, ahora. */
 export async function analizarAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, LEARNING_WORKFLOW, 'aprendizaje')
 }
 
@@ -1011,6 +1037,7 @@ export async function analizarAction(formData: FormData): Promise<void> {
  * dice en vez de dar a entender que aquí se ha cortado todo.
  */
 export async function desconectarAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const provider = String(formData.get('provider') ?? '')
@@ -1054,6 +1081,7 @@ export async function añadirCarpetaAction(formData: FormData): Promise<void> {
 }
 
 export async function quitarCarpetaAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('folderId') ?? '')
@@ -1080,6 +1108,7 @@ export async function quitarCarpetaAction(formData: FormData): Promise<void> {
  * drena entero, que es lo que permite verlo funcionar.
  */
 export async function sincronizarDriveAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   await lanzarCiclo(formData, DRIVE_WORKFLOW, 'drive')
 }
 
@@ -1137,6 +1166,7 @@ async function entenderFrase(texto: string): Promise<{ intencion: Intencion; tra
  * del mismo catálogo cerrado, y lo que no está en él sigue sin existir.
  */
 export async function ginoAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const texto = String(formData.get('pregunta') ?? '').trim()

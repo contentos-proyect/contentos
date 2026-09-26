@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { asProjectId } from '@contentos/core'
+import { exigirSesion } from '../lib/auth'
 import { db } from '../lib/engine'
 import { analizarEnlace, type Proposito } from '../lib/analizar-enlace'
 import type { Imagen } from '../lib/vision'
@@ -15,6 +16,7 @@ function idDe(formData: FormData) {
 }
 
 export async function analizarEnlaceAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const url = String(formData.get('url') ?? '').trim()
   const bruto = String(formData.get('purpose') ?? '')
@@ -66,6 +68,7 @@ export async function analizarEnlaceAction(formData: FormData): Promise<void> {
 
 /** Borra el análisis y el hallazgo que generó: lo borrado deja de enseñar. */
 export async function borrarAnalisisAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const analisisId = String(formData.get('analisisId') ?? '')
   if (!analisisId) return

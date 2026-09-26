@@ -1,15 +1,18 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { COOKIE } from './lib/cookie'
+import { CABECERA_RUTA, COOKIE } from './lib/cookie'
+import { testigoFirmado } from './lib/testigo'
 
 /**
  * El cerrojo de fuera.
  *
- * Aquí solo se mira si HAY cookie, no si vale: comprobarla exige consultar la
- * base, y esto corre antes de cada petición, incluidas las que no llegan a
- * pintar nada. La documentación de Next lo dice explícitamente —el proxy es
- * para comprobaciones optimistas, no para gestionar la sesión—.
+ * Aquí se mira que la cookie venga FIRMADA por este servidor, no si la sesión
+ * sigue abierta: eso exige consultar la base, y esto corre antes de cada
+ * petición, incluidas las que no llegan a pintar nada. La documentación de Next
+ * lo dice explícitamente —el proxy es para comprobaciones optimistas, no para
+ * gestionar la sesión—. Optimista, pero no falsificable.
  *
- * Quien decide de verdad es el layout, que sí consulta la base en cada carga.
+ * Quien decide de verdad es la base: el layout la consulta en cada carga y cada
+ * acción de servidor llama a `exigirSesion()` antes de hacer nada.
  * Este cerrojo existe para lo otro: que una petición sin credencial ninguna se
  * dé la vuelta aquí, barata, sin despertar el cableado del motor.
  *
@@ -18,7 +21,17 @@ import { COOKIE } from './lib/cookie'
  * que olvides queda abierta y no hay nada que te avise.
  */
 export function proxy(request: NextRequest) {
-  if (request.cookies.get(COOKIE)) return NextResponse.next()
+  // Hasta el 26/09/2026 aquí bastaba con que HUBIERA cookie, y una inventada
+  // entraba hasta el panel. Ahora tiene que venir firmada por este servidor
+  // (`lib/testigo.ts`): sigue sin consultar la base, pero ya no se puede fabricar.
+  if (testigoFirmado(request.cookies.get(COOKIE)?.value)) {
+    // La ruta pedida viaja al layout, que la necesita para saber si está
+    // pintando la puerta o una pantalla que exige sesión. Se sobrescribe
+    // siempre: la cabecera que traiga el navegador no cuenta.
+    const cabeceras = new Headers(request.headers)
+    cabeceras.set(CABECERA_RUTA, request.nextUrl.pathname)
+    return NextResponse.next({ request: { headers: cabeceras } })
+  }
 
   const destino = new URL('/login', request.url)
   return NextResponse.redirect(destino)

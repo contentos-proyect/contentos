@@ -11,6 +11,7 @@ import {
   PROVEEDORES,
 } from '../../../../../lib/oauth'
 import { db, engineDeps, latido } from '../../../../../lib/engine'
+import { sesionActual } from '../../../../../lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,6 +35,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ provider: string }> },
 ): Promise<NextResponse> {
+  // Conectar una cuenta es escribir un token en un proyecto: solo con sesión
+  // abierta de verdad, no con una cookie que solo pasó el proxy.
+  if (!(await sesionActual())) return NextResponse.redirect(new URL('/login', request.url))
   const { provider } = await params
   const url = new URL(request.url)
   const origen = url.origin

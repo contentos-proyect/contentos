@@ -8,3 +8,9 @@
  * motor —base de datos, agentes, adaptadores— a un sitio donde no se puede.
  */
 export const COOKIE = 'contentos_sesion'
+
+/**
+ * La cabecera con la que el proxy le dice al layout qué ruta se pidió. Solo la
+ * pone el proxy, que no corre en `/login`: si falta, se está pintando la puerta.
+ */
+export const CABECERA_RUTA = 'x-contentos-ruta'

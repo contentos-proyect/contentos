@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { asProjectId } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
 import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
+import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido } from '../lib/engine'
 import { ritmoDeInvestigacion } from '../lib/ritmos'
 import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '../lib/config'
@@ -12,6 +13,7 @@ import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '.
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export async function createProject(formData: FormData): Promise<void> {
+  await exigirSesion()
   const name = String(formData.get('name') ?? '').trim()
   const slug =
     String(formData.get('slug') ?? '')
@@ -84,12 +86,14 @@ export async function createProject(formData: FormData): Promise<void> {
 
 /** Dispara un latido a mano. En producción lo hace el reloj de la base, solo si hay trabajo. */
 export async function runTickNow(): Promise<void> {
+  await exigirSesion()
   const deps = await engineDeps()
   await tick(deps, latido({ batch: 10, budgetMs: 20_000 }))
   revalidatePath('/')
 }
 
 export async function decideApproval(formData: FormData): Promise<void> {
+  await exigirSesion()
   const id = String(formData.get('approvalId') ?? '')
   const slug = String(formData.get('slug') ?? '')
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
@@ -113,6 +117,7 @@ export async function decideApproval(formData: FormData): Promise<void> {
 // ---------------------------------------------------------------------------
 
 export async function addSourceAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const uri = String(formData.get('uri') ?? '').trim()
@@ -143,6 +148,7 @@ export async function addSourceAction(formData: FormData): Promise<void> {
 }
 
 export async function toggleSourceAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('sourceId') ?? '')
@@ -167,6 +173,7 @@ export async function toggleSourceAction(formData: FormData): Promise<void> {
  * borran aparte, uno a uno.
  */
 export async function deleteSourceAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('sourceId') ?? '')
@@ -191,6 +198,7 @@ export async function deleteSourceAction(formData: FormData): Promise<void> {
 
 /** Borra un hallazgo (y, en cascada, las afirmaciones extraídas de él). */
 export async function deleteKnowledgeAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const id = String(formData.get('knowledgeId') ?? '')
@@ -210,6 +218,7 @@ export async function deleteKnowledgeAction(formData: FormData): Promise<void> {
  * solo, con el ordenador cerrado. Apagarla no borra nada de lo ya investigado.
  */
 export async function toggleResearchAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
   const enable = String(formData.get('enable') ?? '') === 'true'
@@ -245,6 +254,7 @@ export async function toggleResearchAction(formData: FormData): Promise<void> {
 
 /** Lanza un ciclo de investigación ahora, sin esperar a la programación. */
 export async function researchNowAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = asProjectId(String(formData.get('projectId') ?? ''))
   const slug = String(formData.get('slug') ?? '')
 
@@ -295,6 +305,7 @@ function slugificar(nombre: string): string {
 
 /** Crea el proyecto con toda su ficha de una sola vez. */
 export async function crearProyectoCompleto(formData: FormData): Promise<void> {
+  await exigirSesion()
   const name = String(formData.get('name') ?? '').trim()
   if (!name) return
 
