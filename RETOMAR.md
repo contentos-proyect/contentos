@@ -764,6 +764,38 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **Actualizado el 27/09/2026 tras la auditoría completa** (migraciones 0024 y
+> 0025 aplicadas en Supabase, con su checksum). En producción:
+>
+> - **Seguridad (crítico, cerrado):** una cookie inventada entraba hasta el
+>   panel y a las 41 acciones de servidor. Ahora la cookie va firmada (HMAC de
+>   `CONTENTOS_KEK`, `apps/web/lib/testigo.ts`), el layout redirige y cada acción
+>   abre con `exigirSesion()` (lo vigila `acciones-con-sesion.test.ts`).
+> - **El piloto nunca se había encendido** (0 eventos `project.autopilot`): se
+>   encendió en Ropa infantil el 27/09 con horizonte 7 y trazó su primer plan.
+>   Horizonte libre 1–180 días, zona horaria del proyecto y `scheduled_for`
+>   rellenado (E1/E1b cerrados; `ctx.deferUntil` aplaza el envío hasta su hora).
+> - **GINO es el inicio** (`/`): mascota (perrito SVG, 5 ánimos según
+>   `estadoGeneral()`), chat global con catálogo de todo el sistema
+>   (`packages/agents/src/gino/catalogo.ts`, `orden.ts`: modelo con correa y
+>   reglas de respaldo), propuestas «Hazlo / Cambiar / Descartar» para lo
+>   compuesto, campañas con fin automático (`piloto.finCampana`). Diseño en
+>   [docs/GINO.md](docs/GINO.md). `ejecutar()` cubre crear proyecto,
+>   competidores, referencias, investigar, campaña y conectar; los demás pasos
+>   del catálogo contestan «todavía no implementado».
+> - **Ojos:** avisos persistentes (piloto apagado, N días sin producir, alertas
+>   de 72 h), `provider_usage.last_error` por fin se escribe — Gemini falla por
+>   **429 de cuota gratuita**, no por nosotros — y el router relega al proveedor
+>   que falla. Poda aislada por partes y retención de tablas.
+> - **Groq:** el modelo por defecto sigue siendo `llama-3.3-70b-versatile` (un
+>   cambio a gpt-oss-120b el 26/09 rompió los textos y se revirtió); un 400
+>   `json_validate_failed` pasa al siguiente proveedor.
+>
+> **Siguiente, por orden:** (1) Alberto: reconectar Google y pasar la app de
+> Google Cloud a «En producción»; (2) Alberto: desbloquear Meta y conectar
+> Instagram; (3) ampliar `ejecutar()` de GINO al resto del catálogo; (4) Reels
+> (vídeo alojado con URL firmada) cuando el carril pesado tenga `DATABASE_URL`.
+
 > **Actualizado el 23/09/2026.** Construido y en producción (migración 0023):
 >
 > - **Publicador de Instagram, imagen y carrusel** (`packages/publish/src/instagram.ts`):

@@ -63,6 +63,7 @@ beforeEach(async () => {
       'scripts',
       'publications',
       'channels',
+      'project_config_revisions',
     ]) {
       await s.query(`delete from ${t}`)
     }
@@ -238,6 +239,64 @@ describe('los avisos', () => {
       ahora: () => new Date('2026-09-23T06:00:00Z'),
     })(ctx())) as { nuevos: string[] }
     expect(madrugada.nuevos).toEqual([])
+  })
+})
+
+describe('fin de campaña', () => {
+  it('con la fecha de fin ya pasada, apaga el piloto, emite el evento y avisa una vez', async () => {
+    await sql(
+      `insert into schedules (project_id, key, workflow_key, interval_s, enabled)
+       values ($1, 'plan', 'plan.cycle', 3600, true)`,
+      [P],
+    )
+    await sql(
+      `insert into project_config_revisions (project_id, revision, config, reason, changed_by)
+       values ($1, 1, $2, 'test', 'test')`,
+      [P, JSON.stringify({ piloto: { horizonteDias: 10, finCampana: '2026-09-20' } })],
+    )
+    // Con contenido reciente, para que este piloto recién «encendido» a mano
+    // no dispare también el aviso de «sin producir» y ensucie la prueba.
+    await sql(
+      `insert into content_ideas (project_id, title, created_at) values ($1, 'reciente', $2)`,
+      [P, hace(1)],
+    )
+
+    const r = await revisar()
+    expect(r.nuevos).toEqual(['campana-terminada:2026-09-20'])
+    expect(eventos).toContain('project.campana_terminada')
+    const [prog] = await sql<{ enabled: boolean }>(
+      `select enabled from schedules where key = 'plan'`,
+    )
+    expect(prog?.enabled).toBe(false)
+    expect(mandados[0]?.titulo).toMatch(/Campaña terminada en Avisos: ¿la renuevo\?/)
+
+    // La segunda vuelta no vuelve a apagar nada ni a emitir el evento, y el
+    // aviso no se repite: la misma clave ya está `enviado` en `alert_log`.
+    eventos = []
+    mandados = []
+    const otra = await revisar()
+    expect(otra.nuevos).toEqual([])
+    expect(eventos).toEqual([])
+    expect(mandados).toEqual([])
+  })
+
+  it('sin fecha de fin, o sin cumplirse todavía, no toca nada', async () => {
+    await sql(
+      `insert into schedules (project_id, key, workflow_key, interval_s, enabled)
+       values ($1, 'plan', 'plan.cycle', 3600, true)`,
+      [P],
+    )
+    await sql(
+      `insert into project_config_revisions (project_id, revision, config, reason, changed_by)
+       values ($1, 1, $2, 'test', 'test')`,
+      [P, JSON.stringify({ piloto: { horizonteDias: 10, finCampana: '2026-12-31' } })],
+    )
+    const r = await revisar()
+    expect(r.nuevos.some((c) => c.startsWith('campana-terminada'))).toBe(false)
+    const [prog] = await sql<{ enabled: boolean }>(
+      `select enabled from schedules where key = 'plan'`,
+    )
+    expect(prog?.enabled).toBe(true)
   })
 })
 

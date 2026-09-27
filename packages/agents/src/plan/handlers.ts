@@ -191,9 +191,13 @@ export function createPlanDraft(deps: PlanDeps): StepHandler {
     // y el horizonte elegido nunca llegaría a `plan.draft`.
     const dias = Math.min(
       Math.max(Math.round(Number(ctx.input['days'] ?? ctx.params['days'] ?? 30)) || 30, 1),
-      120,
+      180,
     )
-    const cadencia = await cadenciaDelProyecto(ctx, ctx.params['cadence'])
+    // La cadencia del `with` fijo del workflow es el defecto; el `payload` de
+    // la programación 'plan' —que el motor mete en `ctx.input`— manda cuando
+    // GINO la cambió con una campaña («publica a las 3pm, 3 piezas por
+    // semana»), igual que ya hacía `days` un poco más abajo.
+    const cadencia = await cadenciaDelProyecto(ctx, ctx.input['cadence'] ?? ctx.params['cadence'])
     const hoy = await hoyEn(ctx)
 
     // Idempotente a propósito: esto lo va a llamar un reloj todos los días y

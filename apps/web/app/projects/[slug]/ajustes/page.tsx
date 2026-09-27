@@ -8,7 +8,12 @@ import {
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { estiloAprendido, trabajosEnEspera } from '../../../../lib/queries'
-import { ACCIONES_AUTONOMIA, HORIZONTES_PILOTO, NIVELES_AUTONOMIA } from '../../../../lib/config'
+import {
+  ACCIONES_AUTONOMIA,
+  HORIZONTES_PILOTO,
+  HORIZONTES_PILOTO_VALIDOS,
+  NIVELES_AUTONOMIA,
+} from '../../../../lib/config'
 
 export const dynamic = 'force-dynamic'
 
@@ -277,17 +282,40 @@ export default async function Ajustes({ params }: ParamsProyecto) {
           <select
             id="piloto.horizonteDias"
             name="piloto.horizonteDias"
-            defaultValue={String(config.piloto.horizonteDias)}
+            defaultValue={
+              HORIZONTES_PILOTO_VALIDOS.includes(
+                config.piloto.horizonteDias as (typeof HORIZONTES_PILOTO_VALIDOS)[number],
+              )
+                ? String(config.piloto.horizonteDias)
+                : 'otro'
+            }
           >
             {HORIZONTES_PILOTO.map((h) => (
               <option key={h.valor} value={h.valor}>
                 {h.nombre}
               </option>
             ))}
+            <option value="otro">Otro número de días…</option>
           </select>
+          <label htmlFor="piloto.horizonteDiasLibre">Si eliges «otro», cuántos días (1-180)</label>
+          <input
+            id="piloto.horizonteDiasLibre"
+            name="piloto.horizonteDiasLibre"
+            type="number"
+            min={1}
+            max={180}
+            placeholder={String(config.piloto.horizonteDias)}
+            defaultValue={
+              HORIZONTES_PILOTO_VALIDOS.includes(
+                config.piloto.horizonteDias as (typeof HORIZONTES_PILOTO_VALIDOS)[number],
+              )
+                ? undefined
+                : config.piloto.horizonteDias
+            }
+          />
           <p className="ayuda">
-            Cuánto trata de cubrir el plan cuando el piloto automático está encendido. Cambiarlo no
-            toca el plan que ya está en marcha, solo el que trace la próxima vez.
+            Cuánto trata de cubrir el plan cuando el piloto automático está encendido, de 1 a 180
+            días. Cambiarlo no toca el plan que ya está en marcha, solo el que trace la próxima vez.
           </p>
         </div>
 

@@ -285,7 +285,7 @@ export function leerVentana(normalizado: string): Ventana {
  * `null` cuando no aparece ninguna: quien llama se queda con el horizonte que
  * el proyecto ya tuviera configurado, en vez de forzar uno.
  */
-export function horizonteDeEncargo(normalizado: string): 1 | 7 | 30 | null {
+export function horizonteDeEncargo(normalizado: string): number | null {
   if (/\bmes\b/.test(normalizado)) return 30
   if (/\bsemana\b/.test(normalizado)) return 7
   if (/\b(hoy|manana)\b/.test(normalizado)) return 1

@@ -55,7 +55,7 @@ import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import {
   aLista,
   guardarConfig,
-  HORIZONTES_PILOTO_VALIDOS,
+  horizontePilotoValido,
   leerConfig,
   type ProjectConfig,
 } from '../lib/config'
@@ -245,11 +245,14 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
     if (Number.isFinite(v) && v >= 0 && v <= 3) autonomy[clave] = v
   }
 
-  // Cualquier valor que no sea uno de los tres horizontes se ignora y se
-  // queda con el que ya había: un <select> con esas tres opciones no debería
-  // mandar nunca otra cosa, pero el formulario es HTML y HTML se puede tocar.
-  const horizontePedido = Number(formData.get('piloto.horizonteDias'))
-  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizontePedido)
+  // «Otro número de días…» manda sobre el select cuando trae un número
+  // válido; si no, se respeta lo que eligió el select. Cualquier entero de 1
+  // a 180 vale; lo que no lo sea se ignora y se queda con el que ya había.
+  const horizonteLibre = Number(formData.get('piloto.horizonteDiasLibre'))
+  const horizontePedido = horizontePilotoValido(horizonteLibre)
+    ? horizonteLibre
+    : Number(formData.get('piloto.horizonteDias'))
+  const horizonteDias = horizontePilotoValido(horizontePedido)
     ? horizontePedido
     : anterior.piloto.horizonteDias
 
@@ -287,7 +290,7 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
     },
     research: anterior.research,
     autonomy,
-    piloto: { horizonteDias },
+    piloto: { horizonteDias, finCampana: anterior.piloto.finCampana },
   }
 
   await guardarConfig(projectId, config, txt('motivo') || 'cambio manual desde la interfaz')

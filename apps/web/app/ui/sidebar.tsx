@@ -12,6 +12,8 @@ import {
 } from '../../lib/modules'
 import { Icon } from './icons'
 import { salir } from '../login/acciones'
+import { GinoMascota, type AnimoGino } from './gino-mascota'
+import type { EstadoGeneral } from '../../lib/queries'
 
 export interface ProyectoNav {
   slug: string
@@ -32,7 +34,16 @@ export interface ProyectoNav {
  * que se pueda uno equivocar de marca — para tocar algo de un proyecto hay que
  * haber entrado en él (ADR-0005).
  */
-export function Sidebar({ proyectos, usuario }: { proyectos: ProyectoNav[]; usuario?: string }) {
+export function Sidebar({
+  proyectos,
+  usuario,
+  estado,
+}: {
+  proyectos: ProyectoNav[]
+  usuario?: string
+  /** El ánimo de GINO para la mascota pequeña. Sin sesión no hay consulta que hacer. */
+  estado?: EstadoGeneral
+}) {
   const ruta = usePathname()
   const [abierto, setAbierto] = useState(false)
 
@@ -57,9 +68,26 @@ export function Sidebar({ proyectos, usuario }: { proyectos: ProyectoNav[]; usua
 
       <nav className={`side ${abierto ? 'abierto' : ''}`} onClick={() => setAbierto(false)}>
         <Link href="/" className="marca">
-          <span className="punto" />
+          {estado ? (
+            <GinoMascota
+              animo={estado.animo as AnimoGino}
+              motivo={estado.motivo}
+              size={26}
+              interactivo={false}
+            />
+          ) : (
+            <span className="punto" />
+          )}
           ContentOS
         </Link>
+
+        <div className="grupo">
+          <div className="grupo-tit">GINO</div>
+          <Link href="/" className={`nav-item ${ruta === '/' ? 'activo' : ''}`}>
+            <Icon name="gino" size={16} />
+            <span className="nav-txt">GINO</span>
+          </Link>
+        </div>
 
         <div className="grupo">
           <div className="grupo-tit">Proyectos</div>

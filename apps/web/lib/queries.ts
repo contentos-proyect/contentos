@@ -1217,6 +1217,61 @@ export async function conversacionGino(
   }))
 }
 
+export interface TurnoGinoGlobal {
+  id: string
+  at: string
+  projectId: string | null
+  pregunta: string
+  respuesta: Record<string, unknown>
+  orden: Record<string, unknown> | null
+  estado: string
+  resultado: Record<string, unknown> | null
+}
+
+/**
+ * Los últimos turnos de GINO de un usuario, sean del proyecto que sean.
+ *
+ * Vive en `gino_turnos`, no en `events`: esta conversación empieza ANTES de
+ * elegir proyecto —«vamos a hacer uno nuevo» no tiene project_id todavía—, así
+ * que no puede vivir en una tabla que exige uno (`events.project_id` es
+ * `not null`). Se lee con `withSystem` porque la tabla es global y no lleva
+ * `enable_project_isolation` (migración 0024): es la misma familia que
+ * `users`/`sessions`.
+ */
+export async function turnosGinoGlobales(userId: string, limite = 20): Promise<TurnoGinoGlobal[]> {
+  const database = await db()
+  const filas = await database.withSystem((sql) =>
+    sql.query<{
+      id: string
+      at: string
+      project_id: string | null
+      pregunta: string
+      respuesta: unknown
+      orden: unknown
+      estado: string
+      resultado: unknown
+    }>(
+      `select id, at, project_id, pregunta, respuesta, orden, estado, resultado
+         from gino_turnos
+        where user_id = $1
+        order by at desc
+        limit $2`,
+      [userId, limite],
+    ),
+  )
+  // Del más antiguo al más nuevo, como una conversación.
+  return filas.reverse().map((f) => ({
+    id: f.id,
+    at: f.at,
+    projectId: f.project_id,
+    pregunta: f.pregunta,
+    respuesta: (f.respuesta ?? {}) as Record<string, unknown>,
+    orden: (f.orden ?? null) as Record<string, unknown> | null,
+    estado: f.estado,
+    resultado: (f.resultado ?? null) as Record<string, unknown> | null,
+  }))
+}
+
 export interface CarpetaDrive {
   id: string
   folder_id: string

@@ -64,8 +64,19 @@ describe('canario estructural', () => {
 
     expect(rows.length).toBeGreaterThan(8)
 
+    // `gino_turnos` es la única excepción a propósito: tiene `project_id`
+    // porque UN TURNO puede referirse a un proyecto, pero la conversación
+    // empieza ANTES de elegir uno («vamos a hacer uno nuevo» no tiene
+    // project_id todavía) y es del USUARIO, no del proyecto — se lee con
+    // `withSystem`, nunca con el scope de un proyecto. Es la misma familia que
+    // `users`/`sessions`, cerrada con RLS sin políticas (migración 0024), y
+    // por eso el segundo canario de abajo sí la exige sin política.
+    const EXCEPCIONES_GLOBALES = new Set(['gino_turnos'])
+
     const defectuosas = rows.filter(
-      (r) => !r.rls_enabled || !r.rls_forced || Number(r.policies) === 0,
+      (r) =>
+        !EXCEPCIONES_GLOBALES.has(r.table_name) &&
+        (!r.rls_enabled || !r.rls_forced || Number(r.policies) === 0),
     )
     expect(
       defectuosas.map((r) => r.table_name),

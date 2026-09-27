@@ -54,10 +54,10 @@ describe('la zona horaria del proyecto', () => {
 })
 
 /**
- * El horizonte del piloto: uno de los tres valores válidos, o siete por
- * defecto. `normalizarConfig` es lo único que se prueba aquí porque es lo
- * único con lógica: `leerConfig` y `guardarConfig` son la base de datos sin
- * más, y ya están cubiertos por las pruebas que sí montan una.
+ * El horizonte del piloto: cualquier entero de 1 a 180, o siete por defecto.
+ * `normalizarConfig` es lo único que se prueba aquí porque es lo único con
+ * lógica: `leerConfig` y `guardarConfig` son la base de datos sin más, y ya
+ * están cubiertos por las pruebas que sí montan una.
  */
 describe('el horizonte del piloto en la ficha del proyecto', () => {
   it('por defecto es una semana', () => {
@@ -66,19 +66,19 @@ describe('el horizonte del piloto en la ficha del proyecto', () => {
     expect(normalizarConfig(null).piloto.horizonteDias).toBe(7)
   })
 
-  it('acepta los tres horizontes válidos', () => {
-    for (const valor of HORIZONTES_PILOTO_VALIDOS) {
+  it('acepta los presets del selector, y cualquier otro entero libre entre 1 y 180', () => {
+    for (const valor of [...HORIZONTES_PILOTO_VALIDOS, 2, 45, 180]) {
       expect(normalizarConfig({ piloto: { horizonteDias: valor } }).piloto.horizonteDias).toBe(
         valor,
       )
     }
   })
 
-  it('cualquier otro número cae al de siete días, no lo deja pasar tal cual', () => {
-    expect(normalizarConfig({ piloto: { horizonteDias: 3 } }).piloto.horizonteDias).toBe(7)
+  it('lo que se sale del rango cae al de siete días, no lo deja pasar tal cual', () => {
     expect(normalizarConfig({ piloto: { horizonteDias: 0 } }).piloto.horizonteDias).toBe(7)
     expect(normalizarConfig({ piloto: { horizonteDias: -7 } }).piloto.horizonteDias).toBe(7)
-    expect(normalizarConfig({ piloto: { horizonteDias: 365 } }).piloto.horizonteDias).toBe(7)
+    expect(normalizarConfig({ piloto: { horizonteDias: 181 } }).piloto.horizonteDias).toBe(7)
+    expect(normalizarConfig({ piloto: { horizonteDias: 2.5 } }).piloto.horizonteDias).toBe(7)
   })
 
   it('un valor que no es número —texto, null— también cae al de siete días', () => {

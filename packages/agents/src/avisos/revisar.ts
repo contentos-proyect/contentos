@@ -1,4 +1,9 @@
-import type { JsonObject } from '@contentos/core'
+import {
+  fechaLocalDeHoy,
+  ZONA_HORARIA_POR_DEFECTO,
+  zonaHorariaValida,
+  type JsonObject,
+} from '@contentos/core'
 import type { StepContext, StepHandler } from '@contentos/engine'
 
 /**
@@ -317,6 +322,62 @@ export async function avisosPendientes(
   return avisos
 }
 
+/**
+ * La campaña que GINO encendió con un número de días («publica durante diez
+ * días») tiene fecha de fin, y nadie la apaga a mano: si la fecha local del
+ * proyecto ya la pasó, la programación `plan` se desactiva sola y se avisa una
+ * vez, con la pregunta que hay que contestar («¿la renuevo?»).
+ *
+ * Apagar la programación es idempotente —`and enabled` no vuelve a tocarla
+ * la segunda vez— y el evento solo se emite cuando de verdad la apagó esta
+ * vuelta; el aviso al móvil, en cambio, pasa siempre por `alert_log` con la
+ * misma clave, así que es ESE mecanismo —no este código— el que garantiza que
+ * solo se manda una vez.
+ */
+async function revisarFinCampana(ctx: StepContext, ahora: Date): Promise<Aviso | null> {
+  const fila = await ctx.db.run((sql) =>
+    sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
+  )
+  const piloto = (fila?.config?.['piloto'] ?? {}) as JsonObject
+  const finCampana = piloto['finCampana']
+  if (typeof finCampana !== 'string' || finCampana.length === 0) return null
+
+  const identity = (fila?.config?.['identity'] ?? {}) as JsonObject
+  const zonaBruta = identity['zonaHoraria']
+  const zona =
+    typeof zonaBruta === 'string' && zonaHorariaValida(zonaBruta)
+      ? zonaBruta
+      : ZONA_HORARIA_POR_DEFECTO
+  const hoy = fechaLocalDeHoy(zona, ahora)
+  if (hoy <= finCampana) return null
+
+  const proyecto = await ctx.db.run((sql) =>
+    sql.maybeOne<{ name: string }>(`select name from projects where id = $1`, [
+      ctx.scope.projectId,
+    ]),
+  )
+  const desactivada = await ctx.db.run((sql) =>
+    sql.maybeOne<{ key: string }>(
+      `update schedules set enabled = false where key = 'plan' and enabled returning key`,
+    ),
+  )
+  if (desactivada) {
+    await ctx.emit({
+      kind: 'project.campana_terminada',
+      severity: 'info',
+      summary: `La campaña terminó el ${finCampana}: el piloto deja de programar contenido nuevo`,
+      data: { finCampana },
+    })
+  }
+
+  return {
+    clave: `campana-terminada:${finCampana}`,
+    gravedad: 'info',
+    titulo: `Campaña terminada en ${proyecto?.name ?? 'el proyecto'}: ¿la renuevo?`,
+    cuerpo: `El horizonte que pediste terminó el ${finCampana}. Dime cuántos días más y sigo.`,
+  }
+}
+
 export interface AvisosDeps {
   env?: Record<string, string | undefined>
   fetch?: typeof fetch
@@ -349,6 +410,8 @@ export function createRevisarAvisos(deps: AvisosDeps = {}): StepHandler {
       const raiz = `${base}/projects/${p?.slug ?? ''}`
       return avisosPendientes(sql, ahora, (ruta) => `${raiz}${ruta}`, ctx.scope.projectId)
     })
+    const finCampana = await revisarFinCampana(ctx, ahora)
+    if (finCampana) avisos.push(finCampana)
 
     const nuevos: string[] = []
     const enviados: string[] = []

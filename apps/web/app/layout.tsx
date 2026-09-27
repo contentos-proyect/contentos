@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import { Sidebar, type ProyectoNav } from './ui/sidebar'
-import { listProjects } from '../lib/queries'
+import { estadoGeneral, listProjects, type EstadoGeneral } from '../lib/queries'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { sesionActual } from '../lib/auth'
@@ -41,14 +41,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // aplicación tiene que poder pintar la pantalla que EXPLICA eso, así que un
   // fallo aquí no puede tumbar el layout.
   let proyectos: ProyectoNav[] = []
+  let animo: EstadoGeneral | undefined
   let arranque: string | null = null
   try {
-    proyectos = (await listProjects()).map((p) => ({
+    const [lista, general] = await Promise.all([listProjects(), estadoGeneral()])
+    proyectos = lista.map((p) => ({
       slug: p.slug,
       name: p.name,
       status: p.status,
       pendientes: p.pendingApprovals,
     }))
+    animo = general
   } catch (err) {
     arranque = err instanceof Error ? err.message : String(err)
   }
@@ -57,7 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="es">
       <body>
         <div className="app">
-          <Sidebar proyectos={proyectos} usuario={usuario.email} />
+          <Sidebar proyectos={proyectos} usuario={usuario.email} estado={animo} />
           <div className="lienzo">
             {arranque && (
               <div className="aviso err">

@@ -45,17 +45,34 @@ import { RITMO_AVISOS_S, ritmoDeInvestigacion } from './ritmos'
 export async function encenderPiloto(
   projectId: ProjectId,
   actor: string,
-  horizonteDias?: 1 | 7 | 30,
+  horizonteDias?: number,
+  /**
+   * Cuándo termina la campaña (fecha local `YYYY-MM-DD`), si la orden traía un
+   * número de días concreto. `undefined` respeta lo que la ficha ya tuviera;
+   * `null` la borra explícitamente (un «encárgate» sin fecha de fin).
+   */
+  finCampana?: string | null,
 ): Promise<{ hayFuentes: boolean; horizonteDias: number }> {
   const database = await db()
   let config = await leerConfig(projectId)
 
-  if (horizonteDias && horizonteDias !== config.piloto.horizonteDias) {
-    config = { ...config, piloto: { horizonteDias } }
+  const cambiaHorizonte =
+    horizonteDias !== undefined && horizonteDias !== config.piloto.horizonteDias
+  const cambiaFin = finCampana !== undefined && finCampana !== config.piloto.finCampana
+  if (cambiaHorizonte || cambiaFin) {
+    config = {
+      ...config,
+      piloto: {
+        horizonteDias: horizonteDias ?? config.piloto.horizonteDias,
+        finCampana: finCampana === undefined ? config.piloto.finCampana : finCampana,
+      },
+    }
     await guardarConfig(
       projectId,
       config,
-      `horizonte del plan a ${horizonteDias === 1 ? 'un día' : horizonteDias === 7 ? 'una semana' : 'un mes'}`,
+      cambiaHorizonte
+        ? `horizonte del plan a ${config.piloto.horizonteDias} día(s)`
+        : 'fin de campaña',
       actor,
     )
   }

@@ -77,19 +77,36 @@ export interface ProjectConfig {
    * El piloto automático.
    *
    * `horizonteDias` es cuántos días trata de cubrir el plan cuando el sistema
-   * trabaja solo: uno, siete o treinta. No decide SI el piloto está encendido
-   * —eso lo dice la programación `plan` (`lib/piloto.ts`)— solo con qué
-   * horizonte trabaja la próxima vez que trace uno nuevo. Cambiarlo no toca el
-   * plan vigente: `plan.draft` es idempotente y no reescribe uno que ya cubre
-   * hoy (ver el comentario de `createPlanDraft`).
+   * trabaja solo: cualquier entero entre uno y ciento ochenta. No decide SI el
+   * piloto está encendido —eso lo dice la programación `plan`
+   * (`lib/piloto.ts`)— solo con qué horizonte trabaja la próxima vez que trace
+   * uno nuevo. Cambiarlo no toca el plan vigente: `plan.draft` es idempotente y
+   * no reescribe uno que ya cubre hoy (ver el comentario de `createPlanDraft`).
    */
   piloto: {
     horizonteDias: number
+    /**
+     * Cuándo termina la campaña que pidió GINO, como fecha local
+     * (`YYYY-MM-DD`) en la zona del proyecto. `null` = sin campaña con fecha
+     * de fin (el piloto encendido a mano, o desde Ajustes, no la lleva).
+     * La revisa `packages/agents/src/avisos/revisar.ts` para apagar sola la
+     * programación `plan` el día que se cumple.
+     */
+    finCampana: string | null
   }
 }
 
-/** Los únicos horizontes que el piloto entiende. Cualquier otro cae al de siete días. */
-export const HORIZONTES_PILOTO_VALIDOS = [1, 7, 30] as const
+/** El horizonte del piloto es libre: cualquier entero de 1 a 180 días. */
+export const HORIZONTE_PILOTO_MIN = 1
+export const HORIZONTE_PILOTO_MAX = 180
+
+/** Si un número es un horizonte de piloto válido. */
+export function horizontePilotoValido(n: number): boolean {
+  return Number.isInteger(n) && n >= HORIZONTE_PILOTO_MIN && n <= HORIZONTE_PILOTO_MAX
+}
+
+/** Los presets que ofrece el selector de Ajustes; un número libre también vale. */
+export const HORIZONTES_PILOTO_VALIDOS = [1, 3, 5, 7, 10, 30, 60] as const
 
 export const CONFIG_POR_DEFECTO: ProjectConfig = {
   identity: {
@@ -112,7 +129,7 @@ export const CONFIG_POR_DEFECTO: ProjectConfig = {
   // Una semana: ni tan corto que el plan esté trazando huecos todos los días,
   // ni tan largo que treinta días de calendario esperen a un proyecto que
   // todavía se está afinando.
-  piloto: { horizonteDias: 7 },
+  piloto: { horizonteDias: 7, finCampana: null },
 }
 
 type Profundo = Record<string, unknown>
@@ -141,12 +158,15 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
     if (typeof v === 'number' && v >= 0 && v <= 3) autonomy[k] = v
   }
 
-  // Cualquier valor que no sea uno de los tres horizontes cae al de siete
-  // días, igual que una fila vieja o escrita a mano con un número raro.
+  // Cualquier entero de 1 a 180 vale; lo que no lo sea —fila vieja, o escrita a
+  // mano con un número raro— cae al de siete días.
   const horizontePedido = num(pi, 'horizonteDias', 7)
-  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizontePedido)
-    ? horizontePedido
-    : 7
+  const horizonteDias = horizontePilotoValido(horizontePedido) ? horizontePedido : 7
+  const finCampanaBruto = pi['finCampana']
+  const finCampana =
+    typeof finCampanaBruto === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(finCampanaBruto)
+      ? finCampanaBruto
+      : null
 
   return {
     identity: {
@@ -185,7 +205,7 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
       baseIntervalSeconds: num(re, 'baseIntervalSeconds', 900),
     },
     autonomy,
-    piloto: { horizonteDias },
+    piloto: { horizonteDias, finCampana },
   }
 }
 
@@ -240,13 +260,18 @@ export const NIVELES_AUTONOMIA: { valor: number; nombre: string; explica: string
   { valor: 3, nombre: 'Actúa solo', explica: 'Lo hace sin avisar. Queda en el registro.' },
 ]
 
+/** Los presets del selector de Ajustes. Un número libre (1-180) también vale. */
 export const HORIZONTES_PILOTO: {
   valor: (typeof HORIZONTES_PILOTO_VALIDOS)[number]
   nombre: string
 }[] = [
   { valor: 1, nombre: 'Un día' },
+  { valor: 3, nombre: 'Tres días' },
+  { valor: 5, nombre: 'Cinco días' },
   { valor: 7, nombre: 'Una semana' },
+  { valor: 10, nombre: 'Diez días' },
   { valor: 30, nombre: 'Un mes' },
+  { valor: 60, nombre: 'Dos meses' },
 ]
 
 export const ACCIONES_AUTONOMIA: { clave: string; nombre: string; explica: string }[] = [

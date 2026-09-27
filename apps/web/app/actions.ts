@@ -10,9 +10,9 @@ import { db, engineDeps, latido } from '../lib/engine'
 import { ritmoDeInvestigacion } from '../lib/ritmos'
 import {
   CONFIG_POR_DEFECTO,
-  HORIZONTES_PILOTO_VALIDOS,
   aLista,
   guardarConfig,
+  horizontePilotoValido,
   type ProjectConfig,
 } from '../lib/config'
 import { encenderPiloto } from '../lib/piloto'
@@ -346,9 +346,7 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
   // concreto que el HTML podría no mandar igual en todos los navegadores.
   const pilotoAutomatico = formData.get('pilotoAutomatico') !== null
   const horizonteBruto = Number(formData.get('horizonteDias') ?? 7)
-  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizonteBruto)
-    ? (horizonteBruto as 1 | 7 | 30)
-    : 7
+  const horizonteDias = horizontePilotoValido(horizonteBruto) ? horizonteBruto : 7
 
   const config: ProjectConfig = {
     identity: {
@@ -381,7 +379,7 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
     },
     research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 3 * 3600 },
     autonomy: PRESETS[preset] ?? PRESETS['asistida']!,
-    piloto: { horizonteDias },
+    piloto: { horizonteDias, finCampana: null },
   }
 
   await guardarConfig(projectId, config, 'creación del proyecto')
