@@ -471,4 +471,38 @@ describe('aislamiento y limpieza', () => {
     expect(quedan).toContain('imagenes/reciente.jpg')
     expect(quedan).not.toContain('imagenes/huerfano.jpg')
   })
+
+  /**
+   * El incidente del 16/09/2026, tal cual: la poda de `objects` falló («relation
+   * objects does not exist») y, como todas iban en una transacción, no se aplicó
+   * ninguna. Ahora cada parte va sola: la rota se apunta y las demás siguen.
+   */
+  it('una poda que falla no se lleva a las demás, y lo dice', async () => {
+    await h.db.withSystem(async (sql) => {
+      await sql.query(
+        `insert into alert_log (project_id, clave, titulo, cuerpo, canal, created_at)
+         values ($1, 'viejo:2026-01-01', 'viejo', 'viejo', 'ntfy', now() - interval '120 days'),
+                ($1, 'reciente:hoy', 'reciente', 'reciente', 'ntfy', now())`,
+        [VACAS],
+      )
+      await sql.query(`alter table objects rename to objects_apartada`)
+    })
+    try {
+      await correr(VACAS, PODA)
+    } finally {
+      await h.db.withSystem((sql) => sql.query(`alter table objects_apartada rename to objects`))
+    }
+
+    const claves = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ clave: string }>(`select clave from alert_log order by clave`),
+    )
+    expect(claves.map((c) => c.clave)).toEqual(['reciente:hoy'])
+
+    const aviso = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ data: { fallos: { parte: string }[] } }>(
+        `select data from events where kind = 'system.prune_failed' order by at desc limit 1`,
+      ),
+    )
+    expect(aviso?.data.fallos.map((f) => f.parte)).toEqual(['objetos'])
+  })
 })

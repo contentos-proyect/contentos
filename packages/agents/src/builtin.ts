@@ -78,27 +78,49 @@ export const systemHeartbeat: StepHandler = async (ctx) => {
 }
 
 /**
- * Poda datos caducados. Es de las pocas cosas que un sistema autónomo debe
- * hacer sin que nadie se lo pida: sin esto la base crece para siempre y el
- * conocimiento envejece sin que nadie se entere.
+ * Las podas, una por una.
+ *
+ * Cada parte va en su propia transacción. Hasta el 26/09/2026 iban todas en una:
+ * el 16/09 la de `objects` falló en producción («relation objects does not
+ * exist») y con ella se deshicieron las otras tres, vuelta tras vuelta, sin que
+ * nada lo dijera más allá de la cola de fallidos.
+ *
+ * Todas borran por lotes (`limit 5000`): una base que lleva meses sin podarse
+ * no puede comerse de golpe el tiempo de una función de Vercel.
  */
-export const systemPrune: StepHandler = async (ctx) => {
-  const borrados = await ctx.db.run(async (sql) => {
-    const jobs = await sql.query<{ id: string }>(
-      `delete from jobs
-        where state in ('done', 'dead') and finished_at < now() - interval '14 days'
-       returning id`,
-    )
-    const eventos = await sql.query<{ id: string }>(
-      `delete from events
-        where severity = 'debug' and at < now() - interval '30 days'
-       returning id`,
-    )
-    const caducado = await sql.query<{ id: string }>(
-      `delete from knowledge_items
-        where expires_at is not null and expires_at < now() - interval '7 days'
-       returning id`,
-    )
+const PODAS: readonly { parte: string; sql: string }[] = [
+  {
+    parte: 'jobs',
+    sql: `delete from jobs where id in (
+             select id from jobs
+              where state in ('done', 'dead') and finished_at < now() - interval '14 days'
+              limit 5000)
+           returning id`,
+  },
+  {
+    // Lo que cuenta la historia del proyecto —su configuración, el piloto, las
+    // conversaciones con GINO— no caduca: es la memoria con la que se explica
+    // qué pasó y cuándo. El resto del registro sí: el detalle a los 30 días, lo
+    // informativo a los 90, y avisos y errores a los 180.
+    parte: 'eventos',
+    sql: `delete from events where id in (
+             select id from events
+              where kind not like 'project.%' and kind not like 'gino.%'
+                and (   (severity = 'debug' and at < now() - interval '30 days')
+                     or (severity = 'info' and at < now() - interval '90 days')
+                     or (severity in ('warn', 'error') and at < now() - interval '180 days'))
+              limit 5000)
+           returning id`,
+  },
+  {
+    parte: 'conocimiento',
+    sql: `delete from knowledge_items where id in (
+             select id from knowledge_items
+              where expires_at is not null and expires_at < now() - interval '7 days'
+              limit 5000)
+           returning id`,
+  },
+  {
     // Objetos huérfanos: bytes que ya no son de nadie.
     //
     // Es la única poda que libera ESPACIO de verdad, y en el plan gratuito de
@@ -106,20 +128,53 @@ export const systemPrune: StepHandler = async (ctx) => {
     // los que ningún activo referencia —un activo borrado deja sus bytes
     // colgando— y solo pasada una semana, para que un fallo a mitad de un paso
     // no se lleve por delante lo que el reintento iba a reutilizar.
-    const objetos = await sql.query<{ id: string }>(
-      `delete from objects o
-        where o.created_at < now() - interval '7 days'
-          and not exists (select 1 from assets a where a.storage_key = o.key)
-       returning o.id`,
-    )
-    return {
-      jobs: jobs.length,
-      eventos: eventos.length,
-      conocimiento: caducado.length,
-      objetos: objetos.length,
+    parte: 'objetos',
+    sql: `delete from objects where id in (
+             select o.id from objects o
+              where o.created_at < now() - interval '7 days'
+                and not exists (select 1 from assets a where a.storage_key = o.key)
+              limit 5000)
+           returning id`,
+  },
+  {
+    // La cola de fallidos no se reintenta sola (un ciclo programado vuelve a
+    // correr en su siguiente vuelta), así que pasado un mes solo es ruido.
+    parte: 'fallidos',
+    sql: `delete from dead_letters where id in (
+             select id from dead_letters where created_at < now() - interval '30 days' limit 5000)
+           returning id`,
+  },
+  {
+    // Lo que ya se avisó al móvil. Sirve para no repetir un aviso el mismo día;
+    // a los tres meses no evita ninguna repetición.
+    parte: 'avisos',
+    sql: `delete from alert_log where id in (
+             select id from alert_log where created_at < now() - interval '90 days' limit 5000)
+           returning id`,
+  },
+]
+
+/**
+ * Poda datos caducados. Es de las pocas cosas que un sistema autónomo debe
+ * hacer sin que nadie se lo pida: sin esto la base crece para siempre y el
+ * conocimiento envejece sin que nadie se entere.
+ *
+ * Una parte que falla no se lleva a las demás: se apunta, se sigue, y al final
+ * sale un aviso diciendo cuál fue. `runs` y `run_steps` no se podan todavía:
+ * los referencian las tablas de contenido y crecen despacio (~20 al día).
+ */
+export const systemPrune: StepHandler = async (ctx) => {
+  const borrados: Record<string, number> = {}
+  const fallos: { parte: string; motivo: string }[] = []
+  for (const { parte, sql: consulta } of PODAS) {
+    try {
+      const filas = await ctx.db.run((sql) => sql.query<{ id: string }>(consulta))
+      borrados[parte] = filas.length
+    } catch (err) {
+      fallos.push({ parte, motivo: err instanceof Error ? err.message.slice(0, 200) : String(err) })
     }
-  })
-  const total = borrados.jobs + borrados.eventos + borrados.conocimiento + borrados.objetos
+  }
+  const total = Object.values(borrados).reduce((a, b) => a + b, 0)
   if (total > 0) {
     await ctx.emit({
       kind: 'system.pruned',
@@ -128,7 +183,15 @@ export const systemPrune: StepHandler = async (ctx) => {
       data: borrados,
     })
   }
-  return borrados
+  if (fallos.length > 0) {
+    await ctx.emit({
+      kind: 'system.prune_failed',
+      severity: 'warn',
+      summary: `Limpieza incompleta: falló ${fallos.map((f) => f.parte).join(', ')}`,
+      data: { fallos },
+    })
+  }
+  return { ...borrados, fallos }
 }
 
 /**

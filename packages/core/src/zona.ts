@@ -33,7 +33,7 @@ export const ZONA_HORARIA_POR_DEFECTO = 'America/Caracas'
 export function zonaHorariaValida(zona: string): boolean {
   if (!zona) return false
   try {
-    // eslint-disable-next-line no-new -- solo se usa por el efecto de validar
+    // Solo interesa si lanza: una zona desconocida es un RangeError.
     new Intl.DateTimeFormat('en-US', { timeZone: zona })
     return true
   } catch {

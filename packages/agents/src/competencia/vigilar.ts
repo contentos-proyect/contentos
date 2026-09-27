@@ -62,6 +62,32 @@ export function createVigilarCompetencia(deps: VigilarDeps = {}): StepHandler {
       ...extra,
     })
 
+    // Sin cuentas, sin Meta o sin cuenta propia el paso termina 'succeeded'
+    // porque no es un fallo del sistema, pero antes lo hacía en silencio: en
+    // producción, cuatro éxitos seguidos y cero fotos, sin que nada lo dijera.
+    // El evento sale como mucho una vez al día por motivo, para no llenar el
+    // timeline de lo mismo en cada vuelta.
+    const omitir = async (motivo: string): Promise<string> => {
+      const repetido = await ctx.db.run((sql) =>
+        sql.maybeOne<{ id: string }>(
+          `select id from events
+            where kind = 'competencia.omitida' and data->>'motivo' = $1
+              and at > now() - interval '1 day'
+            limit 1`,
+          [motivo],
+        ),
+      )
+      if (!repetido) {
+        await ctx.emit({
+          kind: 'competencia.omitida',
+          severity: 'info',
+          summary: `Competencia omitida: ${motivo}`,
+          data: { motivo },
+        })
+      }
+      return `omitido: ${motivo}`
+    }
+
     const fila = await ctx.db.run((sql) =>
       sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
     )
@@ -72,14 +98,18 @@ export function createVigilarCompetencia(deps: VigilarDeps = {}): StepHandler {
     const cuentas = cuentasDeReferencias(referencias).slice(0, MAXIMO_CUENTAS)
     if (cuentas.length === 0) {
       return salida({
-        motivo:
+        motivo: await omitir(
           'no hay cuentas de Instagram en Ajustes → Competidores y referencias (@usuario o enlace)',
+        ),
       })
     }
 
     const credencial = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
     if (!credencial?.accessToken) {
-      return salida({ cuentas, motivo: 'Meta no está conectado: sin él no se puede preguntar' })
+      return salida({
+        cuentas,
+        motivo: await omitir('Meta no está conectado: sin él no se puede preguntar'),
+      })
     }
     const propia = await ctx.db.run((sql) =>
       sql.maybeOne<{ external_account_id: string }>(
@@ -91,8 +121,9 @@ export function createVigilarCompetencia(deps: VigilarDeps = {}): StepHandler {
     if (!propia) {
       return salida({
         cuentas,
-        motivo:
+        motivo: await omitir(
           'no hay cuenta de Instagram propia conectada: Meta solo contesta por otras cuentas a quien tiene una',
+        ),
       })
     }
 
