@@ -45,6 +45,8 @@ export type Habilidad =
   | 'costes'
   /** Si el sistema está vivo y si algo va mal. */
   | 'estado'
+  /** Qué cuentas están conectadas, desde cuándo, y si responden. */
+  | 'conexiones'
   /** Qué hay en la biblioteca: imágenes, vídeos, audio. */
   | 'biblioteca'
   // --- Hacer. Lanza trabajo de verdad. ---
@@ -462,6 +464,28 @@ const REGLAS: Regla[] = [
       'sigues vivo',
       'funcionando',
       'salud',
+    ],
+  },
+  {
+    habilidad: 'conexiones',
+    frases: [
+      'esta conectada',
+      'esta conectado',
+      'estan conectadas',
+      'estan conectados',
+      'sigue conectada',
+      'sigue conectado',
+      'cuentas conectadas',
+      'que cuentas',
+      'conexiones',
+      'conexion con',
+      'esta desconectada',
+      'esta desconectado',
+      'permiso de google',
+      'permiso de meta',
+      'permiso de instagram',
+      'funciona google',
+      'funciona instagram',
     ],
   },
   {
@@ -1086,6 +1110,7 @@ export const MENU: FichaHabilidad[] = [
   { habilidad: 'pendiente', titulo: 'Pendiente', ejemplo: 'qué falta' },
   { habilidad: 'costes', titulo: 'Costes', ejemplo: 'cuánto se ha gastado este mes' },
   { habilidad: 'estado', titulo: 'Estado', ejemplo: 'va algo mal' },
+  { habilidad: 'conexiones', titulo: 'Conexiones', ejemplo: '¿ya está conectada Google?' },
   { habilidad: 'biblioteca', titulo: 'Biblioteca', ejemplo: 'qué imágenes hay' },
   {
     habilidad: 'imagen',

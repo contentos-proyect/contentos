@@ -211,6 +211,23 @@ export async function pilotoEncendido(projectId: ProjectId): Promise<boolean> {
 }
 
 /**
+ * Si la investigación corre de verdad: la programación `investigacion`, que es
+ * lo que el motor ejecuta. La ficha también guarda `research.enabled`, y las dos
+ * se desincronizaron en producción: el 27/09/2026 la tarjeta decía «apagada»
+ * con 228 hallazgos esa semana. La pantalla tiene que enseñar lo que pasa, no lo
+ * que dice un campo que el motor no lee.
+ */
+export async function investigacionProgramada(projectId: ProjectId): Promise<boolean> {
+  const database = await db()
+  const fila = await database.withProject(projectId, (sql) =>
+    sql.maybeOne<{ enabled: boolean }>(
+      `select enabled from schedules where key = 'investigacion' limit 1`,
+    ),
+  )
+  return fila?.enabled === true
+}
+
+/**
  * Cambia el horizonte de la programación `plan` sin tocar nada más suyo.
  *
  * A propósito NO pasa por `upsertSchedule`: esa función reescribe la fila

@@ -18,6 +18,7 @@ import {
   aprobacionesPendientes,
   bibliotecaProyecto,
   canalesProyecto,
+  conexionesProyecto,
   contenidoProyecto,
   gastoProyecto,
   planProyecto,
@@ -190,6 +191,7 @@ export const DESTINOS = {
   analitica: { sub: 'analitica', texto: 'Ver la analítica' },
   aprendizaje: { sub: 'aprendizaje', texto: 'Ver los aprendizajes' },
   biblioteca: { sub: 'biblioteca', texto: 'Ver la biblioteca' },
+  conexiones: { sub: 'conexiones', texto: 'Ver las conexiones' },
 } as const
 
 export type Destino = keyof typeof DESTINOS
@@ -594,6 +596,62 @@ export async function responderLectura(
       )
     }
 
+    case 'conexiones': {
+      // «¿Ya está conectada Google?» caía en el resumen de 24 h (27/09/2026):
+      // se contestaba otra cosa. Aquí se dice cuenta por cuenta si está, desde
+      // cuándo, cuándo caduca, y si al preguntarle a la plataforma respondió.
+      const { credenciales, fallo } = await conexionesProyecto(proyecto.id)
+      const canales = await canalesProyecto(proyecto.id)
+      const falloTexto = fallo?.texto ?? ''
+      const NOMBRES: Record<string, string> = {
+        google: 'Google (YouTube y Drive)',
+        meta: 'Meta (Instagram y Facebook)',
+      }
+      const lineas: string[] = []
+      const rotas: string[] = []
+      for (const c of credenciales) {
+        const nombre = NOMBRES[c.provider] ?? c.provider
+        let linea = `${nombre}: conectada ${hace(c.desde)}.`
+        // Google renueva su acceso solo cada hora: su caducidad no es noticia.
+        // La de Meta sí, porque no se renueva sola.
+        if (c.provider !== 'google' && c.expires_at) {
+          const dias = Math.round((new Date(c.expires_at).getTime() - Date.now()) / 86_400_000)
+          linea +=
+            dias >= 0
+              ? ` El permiso caduca en ${plural(dias, 'día', 'días')}.`
+              : ' El permiso ya caducó: hay que volver a conectarla.'
+          if (dias < 0) rotas.push(nombre)
+        }
+        if (
+          c.provider === 'google' &&
+          /invalid_grant|expired or revoked|renovar el acceso a Google/i.test(falloTexto)
+        ) {
+          linea += ' Pero Google ha retirado el permiso: hay que volver a conectarla.'
+          rotas.push(nombre)
+        }
+        if (c.provider === 'meta' && /API access blocked/i.test(falloTexto)) {
+          linea +=
+            ' Pero Meta tiene la API bloqueada para la app o la cuenta de Facebook: eso se desbloquea en Meta, no aquí.'
+          rotas.push(nombre)
+        }
+        lineas.push(linea)
+      }
+      if (credenciales.length === 0) lineas.push('No hay ninguna cuenta conectada todavía.')
+      const vivos = canales.filter((c) => c.status === 'connected' && c.platform !== 'dry-run')
+      lineas.push(
+        vivos.length > 0
+          ? `Canales dados de alta: ${vivos.map((c) => `${c.platform}${c.handle ? ` ${c.handle}` : ''}`).join(', ')}.`
+          : 'Ningún canal de publicación dado de alta todavía.',
+      )
+      const titular =
+        credenciales.length === 0
+          ? 'No hay cuentas conectadas.'
+          : rotas.length === 0
+            ? `Todo conectado: ${credenciales.map((c) => NOMBRES[c.provider]?.split(' ')[0] ?? c.provider).join(' y ')}.`
+            : `Conectado, pero ${rotas.join(' y ')} no responde.`
+      return con(titular, lineas, ir('conexiones'))
+    }
+
     case 'estado': {
       const s = await systemStatus()
       const canales = await canalesProyecto(proyecto.id)
@@ -620,7 +678,7 @@ export async function responderLectura(
         s.usingLocalDb ? 'Estás sobre la base local, no la de producción.' : '',
       ].filter(Boolean)
       return con(
-        s.healthy ? 'Todo en orden.' : 'Algo no va: el latido está parado.',
+        s.healthy ? 'Todo en orden.' : 'Algo no va: hay trabajo vencido que nadie ha hecho.',
         lineas,
         AJUSTES,
       )

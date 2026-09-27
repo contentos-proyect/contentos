@@ -4,7 +4,7 @@ import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
 import { ritmoDeInvestigacion } from '../../../lib/ritmos'
 import { projectTimeline, pulsoProyecto, resumenSemana } from '../../../lib/queries'
 import { puestaEnMarcha } from '../../../lib/puesta-en-marcha'
-import { pilotoEncendido } from '../../../lib/piloto'
+import { investigacionProgramada, pilotoEncendido } from '../../../lib/piloto'
 import { Arranque } from '../../ui/arranque'
 import { encargateAction, trabajarProyectoAction } from '../../acciones'
 
@@ -20,15 +20,15 @@ export const dynamic = 'force-dynamic'
 export default async function ResumenProyecto({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto, config } = await cargarProyecto(slug)
-  const [pulso, timeline, arranque, semana, piloto] = await Promise.all([
+  const [pulso, timeline, arranque, semana, piloto, investigando] = await Promise.all([
     pulsoProyecto(proyecto.id),
     projectTimeline(proyecto.id, 15),
     puestaEnMarcha(proyecto.id, slug),
     resumenSemana(proyecto.id),
     pilotoEncendido(proyecto.id),
+    // Lo que corre de verdad, no el campo de la ficha (ver `investigacionProgramada`).
+    investigacionProgramada(proyecto.id),
   ])
-
-  const investigando = config.research.enabled
 
   return (
     <main>

@@ -179,6 +179,16 @@ export const CATALOGO: FichaCatalogo[] = [
     ejemplo: 'va algo mal',
   },
   {
+    tipo: 'conexiones',
+    titulo: 'Conexiones',
+    descripcion:
+      'PREGUNTAR si una cuenta está conectada y responde (Google, Instagram…). Para conectarla es «conectar»',
+    ambito: 'proyecto',
+    riesgo: 'leer',
+    args: {},
+    ejemplo: '¿ya está conectada Google?',
+  },
+  {
     tipo: 'biblioteca',
     titulo: 'Biblioteca',
     descripcion: 'ENSEÑAR el material que ya existe: imágenes, vídeos, audio',

@@ -117,6 +117,18 @@ describe('entenderOrden (reglas)', () => {
     expect(orden.soloLectura).toBe(false)
   })
 
+  // La pregunta real de Alberto el 27/09/2026: GINO contestó el resumen de 24 h.
+  // Preguntar si está conectada es LEER; conectarla es otra cosa.
+  it.each([
+    'ya esta conectada google?',
+    '¿Ya está conectada Google?',
+    'sigue conectado instagram?',
+  ])('"%s" pregunta por las conexiones, no conecta nada', (frase) => {
+    const orden = entenderOrden(frase, SIN_PROYECTOS)
+    expect(orden.pasos).toEqual([{ tipo: 'conexiones', args: {} }])
+    expect(orden.soloLectura).toBe(true)
+  })
+
   it('delega en entender() lo que no reconoce como orden compuesta', () => {
     const orden = entenderOrden('qué se ha publicado hoy', SIN_PROYECTOS)
     expect(orden.pasos).toEqual([{ tipo: 'publicado', args: {} }])

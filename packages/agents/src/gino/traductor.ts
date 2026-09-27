@@ -72,6 +72,8 @@ const MATIZ: Record<Habilidad, string> = {
   pendiente: 'qué está esperando a alguien: aprobaciones, fallos, cosas a medias',
   costes: 'cuánto se ha gastado',
   estado: 'si el sistema está vivo y si algo va mal',
+  conexiones:
+    'si una cuenta (Google, YouTube, Instagram, Meta) está conectada y responde; NO es conectarla',
   biblioteca: 'ENSEÑAR el material que ya existe: imágenes, vídeos, audio',
   imagen: 'DIBUJAR una imagen nueva a partir de una descripción',
   adaptar: 'recortar una imagen que YA existe a otro formato; no dibuja nada nuevo',

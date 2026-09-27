@@ -102,11 +102,25 @@ export async function systemStatus(): Promise<SystemStatus> {
   const approvals = await database.withSystem((sql) =>
     sql.one<{ n: string }>(`select count(*)::text as n from approvals where status = 'pending'`),
   )
+  // Con el reloj bajo demanda, un latido de hace una hora suele ser «no había
+  // nada que hacer», y hasta el 27/09/2026 esto decía «el latido está parado»
+  // casi siempre —GINO lo repetía—. Lo que delata un fallo es trabajo vencido
+  // sin drenar; es el mismo criterio que la sonda de `/api/worker/tick`.
+  const vencidos = await database.withSystem((sql) =>
+    sql.one<{ n: string }>(
+      `select ((select count(*) from jobs j join projects p on p.id = j.project_id
+                 where p.status = 'active' and j.state = 'ready' and j.queue <> 'heavy'
+                   and j.run_after < now() - interval '30 minutes')
+             + (select count(*) from schedules s join projects p on p.id = s.project_id
+                 where p.status = 'active' and s.enabled
+                   and s.next_run_at < now() - interval '45 minutes'))::text as n`,
+    ),
+  )
   const seconds = at ? Math.round((Date.now() - at.getTime()) / 1000) : null
   return {
     lastTickAt: at,
     secondsSinceTick: seconds,
-    healthy: seconds !== null && seconds < 600,
+    healthy: at !== null && Number(vencidos.n) === 0,
     queue,
     pendingApprovals: Number(approvals.n),
     usingLocalDb: !process.env['DATABASE_URL'],
@@ -676,6 +690,40 @@ export async function ultimosAvisos(projectId: ProjectId, limite = 5): Promise<A
       [limite],
     ),
   )
+}
+
+export interface ConexionesProyecto {
+  credenciales: {
+    provider: string
+    expires_at: string | null
+    desde: string
+  }[]
+  /** Lo último que dijo el descubrimiento de canales si falló DESPUÉS de conectar. */
+  fallo: { at: string; texto: string } | null
+}
+
+/**
+ * Qué cuentas están conectadas y si responden. Sin secretos: ni tokens ni
+ * permisos cifrados salen de aquí, solo el proveedor y sus fechas.
+ */
+export async function conexionesProyecto(projectId: ProjectId): Promise<ConexionesProyecto> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const credenciales = await sql.query<ConexionesProyecto['credenciales'][number]>(
+      `select provider, expires_at::text as expires_at,
+              coalesce(rotated_at, consented_at, created_at)::text as desde
+         from credentials order by provider`,
+    )
+    const fallo = await sql.maybeOne<{ at: string; texto: string }>(
+      `select e.at::text as at, coalesce(e.data::text, e.summary) as texto
+         from events e
+        where e.kind = 'channel.discovery_failed'
+          and e.at > coalesce((select max(at) from events where kind = 'oauth.connected'), '-infinity')
+                   - interval '1 minute'
+        order by e.at desc limit 1`,
+    )
+    return { credenciales, fallo }
+  })
 }
 
 export async function canalesProyecto(projectId: ProjectId): Promise<CanalRow[]> {
@@ -1434,6 +1482,27 @@ export async function avisos(): Promise<Aviso[]> {
               max(a.created_at) as ultimo
          from alert_log a join projects p on p.id = a.project_id
         where a.gravedad = 'error' and a.created_at > now() - interval '72 hours'
+          -- Estas tres ya se calculan en vivo más arriba: repetirlas desde el
+          -- registro de avisos las enseñaría dos veces, y la del registro no se
+          -- apaga cuando el problema se arregla.
+          and split_part(a.clave, ':', 1) not in ('piloto-apagado', 'sin-producir', 'aprobaciones')
+          -- Un permiso retirado o caducado queda RESUELTO en cuanto se vuelve a
+          -- conectar la cuenta. Sin esto, el 27/09/2026 Alberto reconectó Google
+          -- y el panel —y la mascota, en alerta— siguieron diciendo «Google ha
+          -- retirado el permiso» hasta que pasaran las 72 horas.
+          and not (split_part(a.clave, ':', 1) in ('canales', 'meta-caducado', 'google-7-dias')
+                   and exists (select 1 from events e
+                                where e.project_id = a.project_id
+                                  and e.kind = 'oauth.connected'
+                                  and e.at > a.created_at))
+          -- Y un flujo que falló (clave «ejecucion-fallida:<flujo>:<día>») deja
+          -- de ser noticia en cuanto ese mismo flujo vuelve a terminar bien.
+          and not (split_part(a.clave, ':', 1) = 'ejecucion-fallida'
+                   and exists (select 1 from runs r
+                                where r.project_id = a.project_id
+                                  and r.workflow_key = split_part(a.clave, ':', 2)
+                                  and r.status = 'succeeded'
+                                  and r.finished_at > a.created_at))
         group by p.name, p.slug, split_part(a.clave, ':', 1)`,
     ),
   )
