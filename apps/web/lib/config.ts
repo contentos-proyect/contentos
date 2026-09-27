@@ -1,5 +1,5 @@
 import 'server-only'
-import type { ProjectId } from '@contentos/core'
+import { ZONA_HORARIA_POR_DEFECTO, zonaHorariaValida, type ProjectId } from '@contentos/core'
 import { db } from './engine'
 
 /**
@@ -26,6 +26,21 @@ export interface ProjectConfig {
     audience: string
     market: string
     lang: string
+    /**
+     * Zona horaria IANA del proyecto (`Europe/Madrid`, `America/Caracas`…).
+     *
+     * Es la mitad que le faltaba a `content_plan_slots.hour` (RETOMAR §14,
+     * E1): esa hora se guarda «en la zona del proyecto», y sin saber cuál es
+     * esa zona no hay forma de convertirla en el instante real que se manda a
+     * `publications.scheduled_for`. `packages/agents` no puede importar de
+     * aquí —los paquetes no dependen de la web—, así que lee la MISMA columna
+     * (`project_config.config->'identity'->>'zonaHoraria'`) con su propio
+     * código y el mismo valor por defecto (`zonaHorariaDelProyecto` en
+     * `packages/agents/src/config-proyecto.ts`). Cambiar el defecto aquí sin
+     * cambiarlo allí volvería a desincronizar lo que la pantalla promete de lo
+     * que el motor ejecuta.
+     */
+    zonaHoraria: string
   }
   brand: {
     logoUrl: string
@@ -58,7 +73,23 @@ export interface ProjectConfig {
    * inútil y uno que publica sin mirar.
    */
   autonomy: Record<string, number>
+  /**
+   * El piloto automático.
+   *
+   * `horizonteDias` es cuántos días trata de cubrir el plan cuando el sistema
+   * trabaja solo: uno, siete o treinta. No decide SI el piloto está encendido
+   * —eso lo dice la programación `plan` (`lib/piloto.ts`)— solo con qué
+   * horizonte trabaja la próxima vez que trace uno nuevo. Cambiarlo no toca el
+   * plan vigente: `plan.draft` es idempotente y no reescribe uno que ya cubre
+   * hoy (ver el comentario de `createPlanDraft`).
+   */
+  piloto: {
+    horizonteDias: number
+  }
 }
+
+/** Los únicos horizontes que el piloto entiende. Cualquier otro cae al de siete días. */
+export const HORIZONTES_PILOTO_VALIDOS = [1, 7, 30] as const
 
 export const CONFIG_POR_DEFECTO: ProjectConfig = {
   identity: {
@@ -69,6 +100,7 @@ export const CONFIG_POR_DEFECTO: ProjectConfig = {
     audience: '',
     market: '',
     lang: 'es',
+    zonaHoraria: ZONA_HORARIA_POR_DEFECTO,
   },
   brand: { logoUrl: '', colors: [], visualStyle: '', tone: '' },
   content: { topics: [], bannedTopics: [], references: [] },
@@ -77,6 +109,10 @@ export const CONFIG_POR_DEFECTO: ProjectConfig = {
   // Leer va solo; escribir va solo; publicar pide permiso. Es el reparto que
   // deja al sistema trabajar de noche sin poder meter la pata en público.
   autonomy: { READ: 3, WRITE: 3, PUBLISH: 1 },
+  // Una semana: ni tan corto que el plan esté trazando huecos todos los días,
+  // ni tan largo que treinta días de calendario esperen a un proyecto que
+  // todavía se está afinando.
+  piloto: { horizonteDias: 7 },
 }
 
 type Profundo = Record<string, unknown>
@@ -98,11 +134,19 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
   const vo = sec('voice')
   const re = sec('research')
   const au = sec('autonomy')
+  const pi = sec('piloto')
 
   const autonomy: Record<string, number> = { ...CONFIG_POR_DEFECTO.autonomy }
   for (const [k, v] of Object.entries(au)) {
     if (typeof v === 'number' && v >= 0 && v <= 3) autonomy[k] = v
   }
+
+  // Cualquier valor que no sea uno de los tres horizontes cae al de siete
+  // días, igual que una fila vieja o escrita a mano con un número raro.
+  const horizontePedido = num(pi, 'horizonteDias', 7)
+  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizontePedido)
+    ? horizontePedido
+    : 7
 
   return {
     identity: {
@@ -113,6 +157,12 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
       audience: txt(id, 'audience'),
       market: txt(id, 'market'),
       lang: txt(id, 'lang', 'es'),
+      // Cualquier texto que no sea una zona IANA de verdad —vacío, «Lima»,
+      // una fila vieja de antes de que existiera este campo— cae al defecto.
+      // Lo valida `Intl.DateTimeFormat`, no una lista propia (ver `zona.ts`).
+      zonaHoraria: zonaHorariaValida(txt(id, 'zonaHoraria'))
+        ? txt(id, 'zonaHoraria')
+        : ZONA_HORARIA_POR_DEFECTO,
     },
     brand: {
       logoUrl: txt(br, 'logoUrl'),
@@ -135,6 +185,7 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
       baseIntervalSeconds: num(re, 'baseIntervalSeconds', 900),
     },
     autonomy,
+    piloto: { horizonteDias },
   }
 }
 
@@ -187,6 +238,15 @@ export const NIVELES_AUTONOMIA: { valor: number; nombre: string; explica: string
   { valor: 1, nombre: 'Pide permiso', explica: 'Lo prepara entero y espera tu visto bueno.' },
   { valor: 2, nombre: 'Actúa y avisa', explica: 'Lo hace solo y te lo cuenta después.' },
   { valor: 3, nombre: 'Actúa solo', explica: 'Lo hace sin avisar. Queda en el registro.' },
+]
+
+export const HORIZONTES_PILOTO: {
+  valor: (typeof HORIZONTES_PILOTO_VALIDOS)[number]
+  nombre: string
+}[] = [
+  { valor: 1, nombre: 'Un día' },
+  { valor: 7, nombre: 'Una semana' },
+  { valor: 30, nombre: 'Un mes' },
 ]
 
 export const ACCIONES_AUTONOMIA: { clave: string; nombre: string; explica: string }[] = [

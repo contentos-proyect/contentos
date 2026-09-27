@@ -48,6 +48,24 @@ export interface StepContext {
   spend(entry: CostEntry): Promise<void>
   logger: Logger
   signal: AbortSignal
+  /**
+   * Aplaza este intento hasta un instante concreto, sin marcarlo como fallo ni
+   * como terminado.
+   *
+   * Pensado para un paso que hoy no tiene nada que hacer pero sabe EXACTAMENTE
+   * cuándo sí lo tendrá —el caso que lo trajo es `publish.send` con envíos en
+   * `scheduled_for` futuro (RETOMAR §14, E1)—. Sin esto solo había dos finales:
+   * terminar como si hubiera acabado, y entonces nada vuelve a mirar el paso
+   * cuando llegue la hora; o fallar, que gasta el único intento que un paso
+   * irreversible tiene a propósito (`retries: 0`) y lo manda a la cola de
+   * fallidos por no haber hecho nada malo.
+   *
+   * Llamarlo NO interrumpe el handler —sigue corriendo hasta que su promesa
+   * se resuelve— y lo que devuelva no se guarda: el motor reencola el MISMO
+   * paso para ese instante en vez de darlo por terminado. Llamarlo varias
+   * veces se queda con la fecha más próxima.
+   */
+  deferUntil(cuando: Date): void
 }
 
 export type StepHandler = (ctx: StepContext) => Promise<JsonValue>

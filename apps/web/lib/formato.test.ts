@@ -13,21 +13,23 @@ import { AVISO_HORA, horaDelHueco } from './formato'
  * «09:00» y el motor publicaba cuando llegaba la aprobación.
  *
  * No publicaba a destiempo —eso nunca pasó—, pero la pantalla prometía algo que
- * el motor no hace, que para quien mira es lo mismo. Estas pruebas fijan las dos
- * mitades del arreglo: que la hora se diga como previsión, y que los dos sitios
- * que la enseñan pasen por aquí en vez de formatearla a mano otra vez.
+ * el motor no hace, que para quien mira es lo mismo. Desde el 26/09/2026 la hora
+ * SÍ se honra (`publications.scheduled_for` en la zona del proyecto), así que ya
+ * puede decirse como hora de salida; lo que sigue fijado es que nunca vaya a
+ * secas, que el aviso recuerde que la aprobación también cuenta, y que los dos
+ * sitios que la enseñan pasen por aquí en vez de formatearla a mano otra vez.
  */
 
 const AQUI = dirname(fileURLToPath(import.meta.url))
 
 describe('la hora de un hueco', () => {
-  it('se dice como una previsión, no como una hora de salida', () => {
-    expect(horaDelHueco(9)).toBe('prevista 09:00')
+  it('se dice como la hora de salida que ya es', () => {
+    expect(horaDelHueco(9)).toBe('sale a las 09:00')
   })
 
   it('rellena con cero y aguanta los dos extremos del día', () => {
-    expect(horaDelHueco(0)).toBe('prevista 00:00')
-    expect(horaDelHueco(23)).toBe('prevista 23:00')
+    expect(horaDelHueco(0)).toBe('sale a las 00:00')
+    expect(horaDelHueco(23)).toBe('sale a las 23:00')
   })
 
   it('un hueco sin hora lo dice, en vez de enseñar un hueco vacío', () => {
@@ -37,12 +39,12 @@ describe('la hora de un hueco', () => {
   /**
    * Lo que de verdad falló: un «09:00» solo. Cualquier forma futura de esta
    * función vale mientras la hora venga acompañada de la palabra que la
-   * convierte en una previsión.
+   * explica qué significa.
    */
   it('nunca devuelve una hora a secas', () => {
     for (const h of [0, 7, 12, 23]) {
       expect(horaDelHueco(h)).not.toMatch(/^\d{2}:\d{2}$/)
-      expect(horaDelHueco(h)).toContain('prevista')
+      expect(horaDelHueco(h)).toContain('sale a las')
     }
   })
 

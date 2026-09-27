@@ -1,4 +1,5 @@
 export * from './builtin'
+export * from './config-proyecto'
 export * from './competencia/instagram'
 export * from './salidas'
 export * from './research/scheduling'

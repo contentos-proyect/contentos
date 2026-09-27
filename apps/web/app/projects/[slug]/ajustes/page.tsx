@@ -8,7 +8,7 @@ import {
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { estiloAprendido, trabajosEnEspera } from '../../../../lib/queries'
-import { ACCIONES_AUTONOMIA, NIVELES_AUTONOMIA } from '../../../../lib/config'
+import { ACCIONES_AUTONOMIA, HORIZONTES_PILOTO, NIVELES_AUTONOMIA } from '../../../../lib/config'
 
 export const dynamic = 'force-dynamic'
 
@@ -104,6 +104,33 @@ export default async function Ajustes({ params }: ParamsProyecto) {
               <option value="alemán">Alemán</option>
             </select>
           </div>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="zonaHoraria">Zona horaria</label>
+          <input
+            id="zonaHoraria"
+            name="zonaHoraria"
+            type="text"
+            list="zonas-horarias"
+            defaultValue={config.identity.zonaHoraria}
+          />
+          <datalist id="zonas-horarias">
+            <option value="America/Caracas" />
+            <option value="America/Mexico_City" />
+            <option value="America/Bogota" />
+            <option value="America/Lima" />
+            <option value="America/Santiago" />
+            <option value="America/Argentina/Buenos_Aires" />
+            <option value="Europe/Madrid" />
+            <option value="Europe/London" />
+            <option value="UTC" />
+          </datalist>
+          <p className="ayuda">
+            La hora de cada hueco del plan (la del calendario) se entiende en esta zona. Un
+            identificador que no reconozca, como &quot;Lima&quot; en vez de
+            &quot;America/Lima&quot;, se ignora y se queda con la que ya había.
+          </p>
         </div>
 
         <h2 style={{ fontSize: 15, margin: '26px 0 14px' }}>Marca y voz</h2>
@@ -244,6 +271,25 @@ export default async function Ajustes({ params }: ParamsProyecto) {
             </select>
           </div>
         ))}
+
+        <div className="campo">
+          <label htmlFor="piloto.horizonteDias">Horizonte del plan</label>
+          <select
+            id="piloto.horizonteDias"
+            name="piloto.horizonteDias"
+            defaultValue={String(config.piloto.horizonteDias)}
+          >
+            {HORIZONTES_PILOTO.map((h) => (
+              <option key={h.valor} value={h.valor}>
+                {h.nombre}
+              </option>
+            ))}
+          </select>
+          <p className="ayuda">
+            Cuánto trata de cubrir el plan cuando el piloto automático está encendido. Cambiarlo no
+            toca el plan que ya está en marcha, solo el que trace la próxima vez.
+          </p>
+        </div>
 
         <div className="campo">
           <label htmlFor="motivo">Motivo del cambio</label>

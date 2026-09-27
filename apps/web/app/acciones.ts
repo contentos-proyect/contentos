@@ -1,7 +1,13 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { asProjectId, type JsonObject, type ProjectId, type WorkflowSpec } from '@contentos/core'
+import {
+  asProjectId,
+  zonaHorariaValida,
+  type JsonObject,
+  type ProjectId,
+  type WorkflowSpec,
+} from '@contentos/core'
 import {
   cancelRejectedStep,
   createRun,
@@ -16,13 +22,12 @@ import {
 } from '@contentos/engine'
 import {
   cancelarEnviosDeEjecucion,
-  ALERTS_WORKFLOW,
-  COMPETITORS_WORKFLOW,
   CONTENT_WORKFLOW,
   CHANNELS_WORKFLOW,
   DRIVE_WORKFLOW,
   entender,
   esAccion,
+  horizonteDeEncargo,
   IMAGE_CARD_WORKFLOW,
   IMAGE_FORMAT_WORKFLOW,
   IMAGE_WORKFLOW,
@@ -33,6 +38,7 @@ import {
   MEDIA_STYLE_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   nombreDeLienzo,
+  normalizarFrase,
   PLAN_WORKFLOW,
   PUBLISH_WORKFLOW,
   suficiente,
@@ -46,10 +52,16 @@ import { guardarObjeto, huellaDe } from '@contentos/db'
 import { formatoDe, medirImagen } from '@contentos/media'
 import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido, modelRouter } from '../lib/engine'
-import { aLista, guardarConfig, leerConfig, type ProjectConfig } from '../lib/config'
+import {
+  aLista,
+  guardarConfig,
+  HORIZONTES_PILOTO_VALIDOS,
+  leerConfig,
+  type ProjectConfig,
+} from '../lib/config'
 import { aTurno, describirAccion, noEntiendo, responderLectura, type Respuesta } from '../lib/gino'
 import { hace } from '../lib/formato'
-import { RITMO_AVISOS_S, ritmoDeInvestigacion } from '../lib/ritmos'
+import { actualizarHorizontePlan, encenderPiloto } from '../lib/piloto'
 import { findProjectBySlug, ultimaImagenOriginal, ultimoGuionMontable } from '../lib/queries'
 import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
 
@@ -104,135 +116,6 @@ export async function encargateAction(formData: FormData): Promise<void> {
   const slug = String(formData.get('slug') ?? '')
   await encenderPiloto(projectId, 'user:alberto')
   revalidatePath(`/projects/${slug}`, 'layout')
-}
-
-/**
- * Enciende el piloto automático. Lo comparten el botón «encárgate» y GINO,
- * para que pedirlo con una frase y pulsarlo sean exactamente lo mismo.
- *
- * El plan y el aprendizaje ya NO dependen de que haya fuentes activas. Antes sí,
- * y con la única fuente del proyecto apagada, pulsar «encárgate» programaba el
- * mantenimiento y nada más: el plan no arrancaba nunca y nadie se enteraba. El
- * plan trabaja con la ficha de la marca y con lo ya investigado; las fuentes lo
- * alimentan, no lo habilitan. Lo único que sigue esperando a las fuentes es la
- * investigación, que sin ellas no tiene dónde mirar.
- */
-async function encenderPiloto(
-  projectId: ProjectId,
-  actor: string,
-): Promise<{ hayFuentes: boolean }> {
-  const database = await db()
-  const config = await leerConfig(projectId)
-
-  const fuentes = await database.withProject(projectId, (sql) =>
-    sql.one<{ n: string }>(`select count(*)::text as n from sources where enabled`),
-  )
-  const hayFuentes = Number(fuentes.n) > 0
-
-  // Con suelo: la configuración por defecto pide 900 s, y a ese ritmo el reloj
-  // agotaría sus 48 llamadas diarias a media tarde (`lib/ritmos`).
-  const intervalo = ritmoDeInvestigacion(config.research.baseIntervalSeconds)
-
-  await upsertSchedule(database, {
-    projectId,
-    key: 'mantenimiento',
-    workflowKey: MAINTENANCE_WORKFLOW.key,
-    intervalSeconds: 6 * 3600,
-    jitterSeconds: 60,
-    priority: 8,
-  })
-  // Los avisos al móvil: lo que se rompe o caduca, en dos horas y no en seis.
-  // Cada hora serían 24 despertares más al día para el reloj, que tiene 48.
-  await upsertSchedule(database, {
-    projectId,
-    key: 'avisos',
-    workflowKey: ALERTS_WORKFLOW.key,
-    intervalSeconds: RITMO_AVISOS_S,
-    jitterSeconds: 120,
-    priority: 2,
-  })
-  // La competencia, una vez al día. Sin cuentas en Ajustes o sin Meta, la
-  // vuelta sale gratis y dice por qué no miró.
-  await upsertSchedule(database, {
-    projectId,
-    key: 'competencia',
-    workflowKey: COMPETITORS_WORKFLOW.key,
-    intervalSeconds: 24 * 3600,
-    jitterSeconds: 1800,
-    priority: 7,
-  })
-
-  if (hayFuentes) {
-    await upsertSchedule(database, {
-      projectId,
-      key: 'investigacion',
-      workflowKey: RESEARCH_WORKFLOW.key,
-      intervalSeconds: intervalo,
-      jitterSeconds: Math.min(60, Math.round(intervalo / 10)),
-      priority: 5,
-    })
-  }
-  {
-    // El ciclo del PLAN es quien dirige la generación en modo autónomo: traza
-    // los treinta días, saca el hueco que toca, escribe su guion y sus textos, y
-    // lo deja atado al calendario con su porqué. Dos veces al día basta: en
-    // treinta días hay trece huecos, así que la mayoría de vueltas no tendrán
-    // nada que hacer y saldrán gratis.
-    await upsertSchedule(database, {
-      projectId,
-      key: 'plan',
-      workflowKey: PLAN_WORKFLOW.key,
-      intervalSeconds: 12 * 3600,
-      jitterSeconds: 600,
-      priority: 6,
-    })
-    // Y el redactor suelto se apaga, porque escribiría UNA PIEZA MÁS por vuelta
-    // sobre los mismos hallazgos: el mismo gasto de modelo para algo que no
-    // cuelga de ningún hueco ni tiene fecha. Se queda encendible a mano desde
-    // Agentes, para quien quiera ideas fuera del plan.
-    await upsertSchedule(database, {
-      projectId,
-      key: 'contenido',
-      workflowKey: CONTENT_WORKFLOW.key,
-      intervalSeconds: 6 * 3600,
-      jitterSeconds: 600,
-      priority: 6,
-      enabled: false,
-    })
-    // Medir y aprender cierra el circuito: el analista es también quien adapta
-    // el plan cuando lo medido contradice lo que el plan suponía. Sin esto, el
-    // plan de los próximos treinta días sería el mismo que el de hace un mes.
-    await upsertSchedule(database, {
-      projectId,
-      key: 'aprendizaje',
-      workflowKey: LEARNING_WORKFLOW.key,
-      intervalSeconds: 24 * 3600,
-      jitterSeconds: 1800,
-      priority: 7,
-    })
-  }
-
-  await database.withProject(projectId, async (sql) => {
-    await sql.query(
-      `insert into events (project_id, kind, severity, actor, summary, data)
-       values ($1, 'project.autopilot', 'info', $4, $2, $3)`,
-      [
-        projectId,
-        hayFuentes
-          ? 'Modo autónomo activado: investigación, plan de treinta días y análisis en marcha'
-          : 'Modo autónomo activado: plan de treinta días y análisis en marcha; la investigación espera a que haya fuentes',
-        JSON.stringify({ hayFuentes, intervalo }),
-        actor,
-      ],
-    )
-  })
-
-  await guardarConfig(
-    projectId,
-    { ...config, research: { ...config.research, enabled: hayFuentes } },
-    'modo autónomo activado',
-  )
-  return { hayFuentes }
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +245,14 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
     if (Number.isFinite(v) && v >= 0 && v <= 3) autonomy[clave] = v
   }
 
+  // Cualquier valor que no sea uno de los tres horizontes se ignora y se
+  // queda con el que ya había: un <select> con esas tres opciones no debería
+  // mandar nunca otra cosa, pero el formulario es HTML y HTML se puede tocar.
+  const horizontePedido = Number(formData.get('piloto.horizonteDias'))
+  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizontePedido)
+    ? horizontePedido
+    : anterior.piloto.horizonteDias
+
   const config: ProjectConfig = {
     identity: {
       name: txt('name') || anterior.identity.name,
@@ -371,6 +262,12 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
       audience: txt('audience'),
       market: txt('market'),
       lang: txt('lang') || 'español',
+      // Igual que en `normalizarConfig`: una zona que `Intl` no reconoce se
+      // ignora y se queda con la que ya había, en vez de guardar algo que
+      // `instanteUtc` no podría convertir.
+      zonaHoraria: zonaHorariaValida(txt('zonaHoraria'))
+        ? txt('zonaHoraria')
+        : anterior.identity.zonaHoraria,
     },
     brand: {
       logoUrl: txt('logoUrl'),
@@ -390,9 +287,19 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
     },
     research: anterior.research,
     autonomy,
+    piloto: { horizonteDias },
   }
 
   await guardarConfig(projectId, config, txt('motivo') || 'cambio manual desde la interfaz')
+
+  // Si el piloto ya estaba encendido, la próxima vuelta del plan tiene que usar
+  // el horizonte nuevo sin esperar a que alguien vuelva a decir «encárgate»: la
+  // programación 'plan' viaja con su propio payload y guardar la ficha no la
+  // toca por sí solo. Si el piloto nunca se encendió no hay fila que
+  // actualizar y esto no hace nada — no es su trabajo encenderlo.
+  if (horizonteDias !== anterior.piloto.horizonteDias) {
+    await actualizarHorizontePlan(projectId, horizonteDias)
+  }
 
   const database = await db()
   await database.withProject(projectId, (sql) =>
@@ -1259,7 +1166,7 @@ async function ejecutarGino(
   // ciclo de cada habilidad nueva en vez de dejarla muda.
   if (!esAccion(intencion.habilidad)) return ['Eso no es un encargo, es una pregunta.']
 
-  if (intencion.habilidad === 'encargarse') return await encargarseDeLaSemana(projectId)
+  if (intencion.habilidad === 'encargarse') return await encargarseDeLaSemana(projectId, texto)
 
   const spec = ESPECIFICACIONES[intencion.habilidad]
   if (!spec) return ['No sé hacer eso todavía.']
@@ -1425,9 +1332,25 @@ const CON_PUBLICADOR = new Set(['youtube', 'instagram'])
  * lo que no tiene publicador se queda preparado. Un «hecho» a secas le haría
  * esperar a Alberto publicaciones que no van a llegar.
  */
-async function encargarseDeLaSemana(projectId: ProjectId): Promise<string[]> {
+async function encargarseDeLaSemana(projectId: ProjectId, texto: string): Promise<string[]> {
   const database = await db()
-  const { hayFuentes } = await encenderPiloto(projectId, 'gino')
+  // «Encárgate de hoy», «...de la semana», «...del mes»: la única palabra que
+  // mira es el horizonte, y solo si aparece de verdad en lo que se escribió —es
+  // menú cerrado, igual que el resto de GINO (`horizonteDeEncargo`)—. Si no
+  // aparece ninguna, se respeta el horizonte que el proyecto ya tuviera.
+  const horizontePedido = horizonteDeEncargo(normalizarFrase(texto))
+  const { hayFuentes, horizonteDias } = await encenderPiloto(
+    projectId,
+    'gino',
+    horizontePedido ?? undefined,
+  )
+  const NOMBRE_DE_HORIZONTE: Record<number, string> = {
+    1: 'de hoy',
+    7: 'de la semana',
+    30: 'del mes',
+  }
+  const horizonteTexto =
+    NOMBRE_DE_HORIZONTE[horizonteDias] ?? `de los próximos ${horizonteDias} días`
 
   await createRun(database, {
     projectId,
@@ -1447,8 +1370,8 @@ async function encargarseDeLaSemana(projectId: ProjectId): Promise<string[]> {
 
   const lineas = [
     hayFuentes
-      ? 'Piloto automático encendido: investigación, plan de treinta días y análisis de lo publicado, cada uno a su ritmo.'
-      : 'Piloto automático encendido: plan de treinta días y análisis de lo publicado. La investigación espera a que actives alguna fuente.',
+      ? `Piloto automático encendido: investigación, plan ${horizonteTexto} y análisis de lo publicado, cada uno a su ritmo.`
+      : `Piloto automático encendido: plan ${horizonteTexto} y análisis de lo publicado. La investigación espera a que actives alguna fuente.`,
   ]
 
   if (canales.length === 0) {
@@ -1463,6 +1386,11 @@ async function encargarseDeLaSemana(projectId: ProjectId): Promise<string[]> {
     projectId,
     spec: PLAN_WORKFLOW,
     trigger: { type: 'manual', detail: { origin: 'gino' } },
+    // El horizonte de este run también viene de aquí, y no solo del que quede
+    // programado para el reloj: sin esto, pedir «encárgate de hoy» encendería
+    // el horizonte correcto para MAÑANA y trazaría un mes entero ahora mismo,
+    // que es justo lo contrario de lo que se pidió.
+    input: { days: horizonteDias },
     idempotencyKey: `gino:encargarse:${Date.now()}`,
   })
   await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 15_000 }))
@@ -1471,7 +1399,7 @@ async function encargarseDeLaSemana(projectId: ProjectId): Promise<string[]> {
     (c) => `${NOMBRE_DE_RED[c.platform] ?? c.platform}${c.handle ? ` ${c.handle}` : ''}`,
   )
   lineas.push(
-    `He arrancado el plan ya, para ${redes.join(' y ')}: traza el mes, saca la pieza que toca y le escribe guion, textos y etiquetas.`,
+    `He arrancado el plan ya, para ${redes.join(' y ')}: traza el plan ${horizonteTexto}, saca la pieza que toca y le escribe guion, textos y etiquetas.`,
     // Lo dice el nivel de PUBLISH que eligió en Ajustes, que desde ahora es el
     // que aplica el motor: afirmar «nada sale sin tu visto bueno» con el nivel
     // en 2 sería prometer una puerta que no está.

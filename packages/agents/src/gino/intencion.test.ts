@@ -7,6 +7,7 @@ import {
   extraerLienzos,
   extraerPrompt,
   extraerTitular,
+  horizonteDeEncargo,
   leerVentana,
   lienzosDelRotulo,
   MENU,
@@ -449,6 +450,31 @@ describe('ventanas de tiempo', () => {
 
   it('un numero absurdo se recorta en vez de pedir un año de historial', () => {
     expect(leerVentana(normalizarFrase('en los ultimos 99999 dias')).horas).toBe(365 * 24)
+  })
+})
+
+describe('el horizonte de un «encárgate»', () => {
+  const casos: [string, 1 | 7 | 30 | null][] = [
+    ['encargate de hoy', 1],
+    ['encargate de manana', 1],
+    ['encargate de la semana', 7],
+    ['haz el contenido de esta semana y publicalo', 7],
+    ['encargate del mes', 30],
+    ['organiza el contenido del mes que viene', 30],
+    // Sin ninguna de las tres palabras, no se inventa un horizonte: quien
+    // llama se queda con el que el proyecto ya tuviera configurado.
+    ['encargate de todo', null],
+    ['encargate', null],
+  ]
+
+  for (const [frase, horizonte] of casos) {
+    it(`«${frase}» → ${horizonte === null ? 'sin cambio' : `${horizonte} día(s)`}`, () => {
+      expect(horizonteDeEncargo(normalizarFrase(frase))).toBe(horizonte)
+    })
+  }
+
+  it('mes gana a semana si por lo que sea aparecen las dos', () => {
+    expect(horizonteDeEncargo(normalizarFrase('el mes que viene, no esta semana'))).toBe(30)
   })
 })
 

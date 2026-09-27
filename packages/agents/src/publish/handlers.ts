@@ -1,4 +1,5 @@
 import type { StepHandler } from '@contentos/engine'
+import { instanteUtc } from '@contentos/core'
 import {
   componerDescripcion,
   decidirReintento,
@@ -6,6 +7,7 @@ import {
   type Publisher,
 } from '@contentos/publish'
 import { aspectoParaPlataforma } from '@contentos/video'
+import { zonaHorariaDelProyecto } from '../config-proyecto'
 import { marcarHuecoProgramado, marcarHuecoPublicado } from '../plan/huecos'
 import { cancelarEnviosHuerfanos } from './cancelar'
 import { leerId } from '../salidas'
@@ -145,6 +147,29 @@ export const publishPlan: StepHandler = async (ctx) => {
   // vez por plataforma para obtener exactamente la misma respuesta.
   const renders = await archivosDelGuion(ctx, guion.id)
 
+  // Si esta pieza sale de un hueco del plan, ese hueco trae SU hora —«hora del
+  // día en la zona del proyecto», migración `0015`— y aquí es donde por fin se
+  // convierte en el instante real que hace que un envío SALGA a su hora
+  // (RETOMAR §14, E1). Se busca por el mismo criterio que `marcarHuecoProgramado`
+  // más abajo (`script_id` + `status = 'scripted'`): antes de esta consulta era
+  // el único paso que sabía relacionar un guion con el hueco de donde salió.
+  const hueco = await ctx.db.run((sql) =>
+    sql.maybeOne<{ slot_on: string; hour: number | null }>(
+      `select slot_on::text as slot_on, hour from content_plan_slots
+        where script_id = $1 and status = 'scripted' limit 1`,
+      [guion.id],
+    ),
+  )
+  let scheduledFor: Date | null = null
+  if (hueco && hueco.hour !== null) {
+    const zona = await zonaHorariaDelProyecto(ctx)
+    const instante = instanteUtc(hueco.slot_on, hueco.hour, zona)
+    // Si la hora ya pasó —el plan se quedó atrás, o tardó en aprobarse— no se
+    // programa para el pasado: se deja en null, que es exactamente "sale en
+    // cuanto se apruebe", el mismo comportamiento que una pieza sin plan detrás.
+    scheduledFor = instante.getTime() > Date.now() ? instante : null
+  }
+
   let creadas = 0
   let conVideo = 0
   for (const canal of canales) {
@@ -170,8 +195,9 @@ export const publishPlan: StepHandler = async (ctx) => {
       sql.maybeOne<{ id: string }>(
         `insert into publications
            (project_id, channel_id, script_id, render_id, media_path, platform, title,
-            description, hashtags, visibility, idempotency_key, state, run_id, asset_ids)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12,$13::uuid[])
+            description, hashtags, visibility, idempotency_key, state, run_id, asset_ids,
+            scheduled_for)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'planned',$12,$13::uuid[],$14)
          on conflict (project_id, idempotency_key) do nothing
          returning id`,
         [
@@ -193,6 +219,7 @@ export const publishPlan: StepHandler = async (ctx) => {
           // pantalla existe para evitar.
           ctx.scope.runId,
           imagenes,
+          scheduledFor,
         ],
       ),
     )
@@ -323,6 +350,36 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
       ),
     )
     if (pendientes.length === 0) {
+      // "Nada pendiente" puede ser mentira: puede haber envíos aprobables
+      // esperando una hora futura (`scheduled_for`), y hasta ahora nada volvía
+      // a mirar este paso cuando esa hora llegaba —la pieza se quedaba
+      // esperando para siempre en cuanto la aprobación la soltaba aquí
+      // (RETOMAR §14, E1)—. Se busca el más próximo y se aplaza el TRABAJO
+      // hasta entonces con `ctx.deferUntil`: nada se marca como terminado, y no
+      // hace falta ningún bucle de espera activa porque `run_after` es
+      // exactamente lo que ya vigila el reloj de producción.
+      const proximo = await ctx.db.run((sql) =>
+        sql.maybeOne<{ scheduled_for: Date }>(
+          `select p.scheduled_for
+             from publications p
+            where p.state in ('planned', 'approved', 'publishing')
+              and p.scheduled_for is not null and p.scheduled_for > now()
+              and not exists (
+                select 1 from runs r where r.id = p.run_id and r.status = 'cancelled'
+              )
+            order by p.scheduled_for
+            limit 1`,
+        ),
+      )
+      if (proximo) {
+        ctx.deferUntil(proximo.scheduled_for)
+        return {
+          enviadas: 0,
+          revisar: 0,
+          fallos: [] as string[],
+          motivo: `nada que enviar todavía: lo próximo sale a las ${proximo.scheduled_for.toISOString()}`,
+        }
+      }
       return { enviadas: 0, revisar: 0, fallos: [] as string[], motivo: 'nada pendiente' }
     }
 

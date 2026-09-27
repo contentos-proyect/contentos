@@ -192,11 +192,13 @@ async function ejecutar(
   projectId: ProjectId,
   spec: WorkflowSpec,
   r: RouterFalso = router,
+  input?: JsonObject,
 ): Promise<void> {
   await createRun(h.db, {
     projectId,
     spec,
     trigger: { type: 'manual', detail: { origin: 'user' } },
+    ...(input ? { input } : {}),
     idempotencyKey: `${spec.key}:${projectId}:${secuencia++}`,
   })
   for (let i = 0; i < 12; i++) {
@@ -493,6 +495,34 @@ describe('plan.draft', () => {
     // Y no gastó ni una llamada en volver a decidir lo ya decidido.
     expect(router.peticiones).toHaveLength(1)
     expect(await planes(VACAS)).toHaveLength(1)
+  }, 90_000)
+
+  /**
+   * El horizonte del piloto (Ajustes → «Horizonte del plan») llega a
+   * `plan.draft` por la ENTRADA del run, no por el `with` del paso: es como
+   * viaja el payload de la programación 'plan' (`packages/engine/src/scheduler.ts`
+   * y `apps/web/lib/piloto.ts`). Sin esto, el horizonte elegido nunca llegaría
+   * al dibujo del calendario.
+   */
+  it('la entrada del run manda sobre el horizonte fijo del workflow', async () => {
+    await sembrar(VACAS, 'Un hallazgo')
+    router.siempre({ slots: [] })
+
+    // `PLAN_DE_30` trae `days: 30` en `with`; la entrada pide 7.
+    await ejecutar(VACAS, SOLO('plan.draft', PLAN_DE_30), router, { days: 7 })
+    const resultado = await salida<{ huecos: number }>(VACAS, 'plan.draft')
+    // 3 piezas por semana en 7 días: una semana entera, no el mes de `with`.
+    expect(resultado.huecos).toBe(3)
+  }, 90_000)
+
+  /** Una ejecución manual —sin entrada— sigue trazando el mes de siempre. */
+  it('sin entrada, sigue trazando el horizonte fijo del workflow (30 días)', async () => {
+    await sembrar(VACAS, 'Un hallazgo')
+    router.siempre({ slots: [] })
+
+    await ejecutar(VACAS, SOLO('plan.draft', PLAN_DE_30))
+    const resultado = await salida<{ huecos: number }>(VACAS, 'plan.draft')
+    expect(resultado.huecos).toBe(13)
   }, 90_000)
 
   /**

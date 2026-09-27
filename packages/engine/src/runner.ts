@@ -33,7 +33,7 @@ import {
   type CostEntry,
   type StepContext,
 } from './context'
-import { ack, enqueue, fail, type LeasedJob } from './queue'
+import { ack, deferJob, enqueue, fail, type LeasedJob } from './queue'
 
 export interface EngineDeps {
   db: Db
@@ -213,6 +213,8 @@ export type ExecuteOutcome =
   | { kind: 'retry'; error: ContentOsError }
   | { kind: 'awaiting_approval'; reason: string }
   | { kind: 'skipped'; reason: string }
+  /** Ver `StepContext.deferUntil`: ni éxito ni fallo, una cita para más tarde. */
+  | { kind: 'deferred'; until: Date }
 
 /**
  * Ejecuta un paso. Tres fases con una razón de ser:
@@ -425,6 +427,11 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   const started = Date.now()
   const sdb = scopedDb(db, job.projectId)
 
+  // Se queda con la fecha más próxima si el handler llama a `deferUntil` más
+  // de una vez: aplazar "hasta lo primero que toque" es lo único que tiene
+  // sentido cuando hay varias citas pendientes.
+  let diferidoHasta: Date | null = null
+
   const ctx: StepContext = {
     scope,
     db: sdb,
@@ -435,6 +442,9 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
     spend: (entry: CostEntry) => sdb.run((sql) => recordCost(sql, scope, entry, specStep.uses)),
     logger: logger.child({ runId, stepKey }),
     signal: controller.signal,
+    deferUntil: (cuando) => {
+      if (!diferidoHasta || cuando < diferidoHasta) diferidoHasta = cuando
+    },
   }
 
   let output: JsonValue
@@ -479,6 +489,18 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   }
   clearTimeout(timer)
 
+  // El paso pidió una cita, no terminó. Vuelve a 'ready' —no a 'succeeded'— y
+  // ni su salida ni el grafo del run se tocan: a ojos del run este paso sigue
+  // sin acabar, que es justo lo que es. Ver `StepContext.deferUntil`.
+  if (diferidoHasta) {
+    await db.withProject(job.projectId, async (sql) => {
+      await sql.query(`update run_steps set status = 'ready', lease_until = null where id = $1`, [
+        stepId,
+      ])
+    })
+    return { kind: 'deferred', until: diferidoHasta }
+  }
+
   // ---- Fase C ----
   await db.withProject(job.projectId, async (sql) => {
     await sql.query(
@@ -500,6 +522,8 @@ export async function processJob(deps: EngineDeps, job: LeasedJob): Promise<Exec
     await fail(deps.db, job, outcome.error)
   } else if (outcome.kind === 'failed') {
     await fail(deps.db, job, outcome.error)
+  } else if (outcome.kind === 'deferred') {
+    await deferJob(deps.db, job, outcome.until)
   } else {
     await ack(deps.db, job)
   }

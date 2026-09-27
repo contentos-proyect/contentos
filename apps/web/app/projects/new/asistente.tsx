@@ -137,6 +137,32 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
             </select>
           </div>
         </div>
+
+        <div className="campo">
+          <label htmlFor="zonaHoraria">Zona horaria</label>
+          <input
+            id="zonaHoraria"
+            name="zonaHoraria"
+            type="text"
+            list="zonas-horarias"
+            defaultValue="America/Caracas"
+          />
+          <datalist id="zonas-horarias">
+            <option value="America/Caracas" />
+            <option value="America/Mexico_City" />
+            <option value="America/Bogota" />
+            <option value="America/Lima" />
+            <option value="America/Santiago" />
+            <option value="America/Argentina/Buenos_Aires" />
+            <option value="Europe/Madrid" />
+            <option value="Europe/London" />
+            <option value="UTC" />
+          </datalist>
+          <p className="ayuda">
+            La hora de cada hueco del plan se entiende en esta zona. Se puede cambiar después, en
+            los ajustes del proyecto.
+          </p>
+        </div>
       </div>
 
       {/* ---- 2. Marca ---- */}
@@ -261,6 +287,29 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
             Funciona con el navegador cerrado y con el ordenador apagado. Puedes activarla después,
             cuando añadas fuentes.
           </p>
+        </div>
+
+        <div className="campo">
+          <label className="opcion">
+            <input type="checkbox" name="pilotoAutomatico" defaultChecked />
+            <span>
+              <b>Que trabaje solo desde ya (piloto automático)</b>
+              <small>
+                Traza el plan, saca la pieza que toca y la deja lista. Publicar sigue pidiendo
+                permiso salvo que elijas «Automática» arriba.
+              </small>
+            </span>
+          </label>
+        </div>
+
+        <div className="campo">
+          <label htmlFor="horizonteDias">Horizonte del plan</label>
+          <select id="horizonteDias" name="horizonteDias" defaultValue="7">
+            <option value="1">Un día</option>
+            <option value="7">Una semana</option>
+            <option value="30">Un mes</option>
+          </select>
+          <p className="ayuda">Se puede cambiar después, en los ajustes del proyecto.</p>
         </div>
       </div>
 

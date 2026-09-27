@@ -27,6 +27,10 @@ function buildRegistry(): HandlerRegistry {
     return { done: true }
   })
   r.register('demo.echo', async (ctx) => ({ echo: ctx.params['value'] ?? null }))
+  // A diferencia de `demo.echo`, este lee la ENTRADA del run, no el `with` del
+  // paso: es lo que necesita la prueba de que el payload de una programación
+  // llega hasta ahí (`scheduler.ts` lo copia a `trigger.input`).
+  r.register('demo.echoInput', async (ctx) => ({ echo: ctx.input['value'] ?? null }))
   r.register('demo.sum', async (ctx) => {
     const values = Object.values(ctx.outputs).map((o) =>
       typeof o === 'object' && o !== null && 'n' in o ? Number((o as { n: number }).n) : 0,
@@ -653,5 +657,39 @@ describe('programación', () => {
     const d = deps()
     const [uno, dos] = await Promise.all([tick(d, { batch: 1 }), tick(d, { batch: 1 })])
     expect([uno!.scheduling, dos!.scheduling].filter(Boolean)).toHaveLength(1)
+  })
+
+  /**
+   * El `payload` de una programación es lo que le permite a `apps/web/lib/piloto.ts`
+   * decirle al ciclo del plan con qué horizonte trabajar: el motor lo copia al
+   * `input` del run, y de ahí lo lee cada paso como `ctx.input` (no `ctx.params`,
+   * que es del `with` fijo del workflow). Sin este cableado, cambiar el
+   * horizonte en Ajustes no llegaría nunca a `plan.draft`.
+   */
+  it('el payload de la programación llega a ctx.input de cada paso', async () => {
+    const spec = parseWorkflowSpec({
+      key: 'programado-con-payload',
+      version: 1,
+      steps: [{ key: 'a', uses: 'demo.echoInput' }],
+    })
+    await registerWorkflow(h.db, spec)
+    await upsertSchedule(h.db, {
+      projectId: A,
+      key: 'con-payload',
+      workflowKey: 'programado-con-payload',
+      intervalSeconds: 3600,
+      payload: { value: 'del horizonte' },
+    })
+
+    const report = await tick(deps(), { batch: 5 })
+    expect(report.runsCreated).toBeGreaterThanOrEqual(1)
+
+    const run = await h.db.withProject(A, (sql) =>
+      sql.one<{ id: string }>(`select id from runs where workflow_key = $1`, [
+        'programado-con-payload',
+      ]),
+    )
+    const pasos = await stepStatuses(run.id as RunId)
+    expect(pasos[0]?.output).toEqual({ echo: 'del horizonte' })
   })
 })

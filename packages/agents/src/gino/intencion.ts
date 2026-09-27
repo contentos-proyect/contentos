@@ -272,6 +272,26 @@ export function leerVentana(normalizado: string): Ventana {
   return VENTANA_POR_DEFECTO
 }
 
+/**
+ * El horizonte que pide un «encárgate», en días.
+ *
+ * Vive aparte de `leerVentana` a propósito: esa lee «cuánto hace falta mirar
+ * hacia atrás» para una PREGUNTA, y aquí hace falta lo contrario —cuánto plan
+ * trazar hacia delante— con un vocabulario más corto y unos huecos distintos
+ * («del mes» no dispara `leerVentana`, que solo reconoce «este mes»). Sigue
+ * siendo menú cerrado: no hay modelo de por medio y no se inventa nada, solo
+ * se busca una de tres palabras que ya estaban en la frase.
+ *
+ * `null` cuando no aparece ninguna: quien llama se queda con el horizonte que
+ * el proyecto ya tuviera configurado, en vez de forzar uno.
+ */
+export function horizonteDeEncargo(normalizado: string): 1 | 7 | 30 | null {
+  if (/\bmes\b/.test(normalizado)) return 30
+  if (/\bsemana\b/.test(normalizado)) return 7
+  if (/\b(hoy|manana)\b/.test(normalizado)) return 1
+  return null
+}
+
 // ---------------------------------------------------------------------------
 // Reglas
 // ---------------------------------------------------------------------------

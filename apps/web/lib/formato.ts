@@ -53,24 +53,25 @@ export function euros(cents: number): string {
 }
 
 /**
- * La hora de un hueco del plan es una PREVISIÓN, no una programación.
+ * La hora de un hueco del plan, dicha con lo que de verdad pasa.
  *
- * `content_plan_slots.hour` existe desde que existe el plan, y la migración
- * `0015` la describe como «hora del día en la zona del proyecto». Esa conversión
- * no existe en ninguna parte: no hay columna con la zona horaria del proyecto, y
- * nadie rellena el `scheduledFor` del envío, que es lo único que una plataforma
- * podría honrar (YouTube lo hace; ver `packages/publish/src/youtube.ts`). La
- * pieza sale cuando se aprueba, no a la hora del hueco.
+ * `content_plan_slots.hour` (migración `0015`) es «hora del día en la zona del
+ * proyecto», y durante un tiempo esa conversión no existía en ningún sitio: no
+ * había columna con la zona horaria del proyecto, y nadie rellenaba el
+ * `scheduledFor` del envío. La pieza salía en cuanto se aprobaba, nunca a la
+ * hora que decía el calendario, así que un «09:00» a secas prometía una salida
+ * que nadie había programado (RETOMAR §14, E1).
  *
- * Así que la hora se dice con la palabra que la convierte en lo que es. Un
- * «09:00» a secas promete una salida a las nueve, y eso deja a alguien esperando
- * sentado a que ocurra algo que nadie ha programado. El plan sigue diciendo a
- * qué hora conviene publicar —esa es su recomendación, y vale— pero quien la
- * ejecuta es la aprobación.
+ * Ya se arregló: `packages/core` sabe convertir esa hora a un instante real en
+ * la zona del proyecto (`instanteUtc`), y `publish.plan` lo escribe en
+ * `publications.scheduled_for` al crear el envío. Lo que sigue siendo verdad
+ * —y sigue mereciendo decirse— es que la hora no se salta la aprobación: hace
+ * falta las dos cosas, el permiso Y que llegue la hora, en cualquier orden.
  */
 export function horaDelHueco(hour: number | null): string {
-  return hour === null ? 'sin hora' : `prevista ${String(hour).padStart(2, '0')}:00`
+  return hour === null ? 'sin hora' : `sale a las ${String(hour).padStart(2, '0')}:00`
 }
 
 /** Se dice una vez por pantalla o respuesta, y solo si hay alguna hora que aclarar. */
-export const AVISO_HORA = 'La hora es la que aconseja el plan: la pieza sale cuando la apruebas.'
+export const AVISO_HORA =
+  'Esa hora es la del proyecto: la pieza espera a que llegue, y solo sale si ya la apruebas.'

@@ -243,6 +243,38 @@ export async function reapExpiredJobs(db: Db): Promise<number> {
   return rows.length
 }
 
+/**
+ * Deja el trabajo listo para su instante exacto, sin gastar un intento y sin
+ * tocar el paso como si hubiera terminado.
+ *
+ * Hasta ahora un paso que no tenía nada que hacer solo podía `ack()` —contar
+ * como acabado, y entonces nada vuelve a mirarlo cuando de verdad llegue el
+ * momento— o `fail()` —contar como intento fallido, que para un paso con
+ * `retries: 0` (como `publish.send`, a propósito: reintentar sin querer una
+ * acción irreversible es la forma más rápida de publicar dos veces) lo manda
+ * derecho a la cola de fallidos por no haber hecho nada malo—.
+ *
+ * Por eso esto NO pasa por `fail()`: no cuenta contra `max_attempts` ni deja
+ * fila en `dead_letters`. Solo mueve `run_after` al futuro y devuelve el
+ * trabajo a `ready` — la MISMA columna que ya vigila `app.reloj_hay_trabajo()`
+ * (`jobs where state = 'ready' and run_after <= now()`), así que el reloj de
+ * producción despierta a la web exactamente cuando toca, sin bucles de espera
+ * activa y sin que haya que enseñarle nada nuevo (packages/db/migrations/0014).
+ */
+export async function deferJob(db: Db, job: LeasedJob, runAfter: Date): Promise<void> {
+  await db.withProject(job.projectId, (sql) =>
+    sql.query(
+      `update jobs
+          set state = 'ready', run_after = $2, lease_until = null, locked_by = null,
+              -- Se descuenta el intento que claim() sumó al reclamarlo: aplazar
+              -- no es intentar y fallar, es darse cuenta de que todavía no tocaba.
+              attempts = greatest(attempts - 1, 0)
+        where id = $1`,
+      [job.id, runAfter],
+    ),
+  )
+}
+
 export interface QueueStats {
   ready: number
   running: number

@@ -51,6 +51,8 @@ export interface TickReport {
   failed: number
   retried: number
   awaitingApproval: number
+  /** Pasos que pidieron una cita en vez de terminar. Ver `StepContext.deferUntil`. */
+  deferred: number
   durationMs: number
   heavyDispatch?: DispatchReport
 }
@@ -86,6 +88,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
     failed: 0,
     retried: 0,
     awaitingApproval: 0,
+    deferred: 0,
     durationMs: 0,
   }
 
@@ -168,6 +171,9 @@ async function runOne(deps: EngineDeps, job: LeasedJob, report: TickReport): Pro
       break
     case 'awaiting_approval':
       report.awaitingApproval++
+      break
+    case 'deferred':
+      report.deferred++
       break
     case 'skipped':
       break

@@ -2,13 +2,20 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { asProjectId } from '@contentos/core'
+import { asProjectId, zonaHorariaValida } from '@contentos/core'
 import { resumeApprovedStep, tick, upsertSchedule } from '@contentos/engine'
 import { MAINTENANCE_WORKFLOW, RESEARCH_WORKFLOW, addSource } from '@contentos/agents'
 import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido } from '../lib/engine'
 import { ritmoDeInvestigacion } from '../lib/ritmos'
-import { CONFIG_POR_DEFECTO, aLista, guardarConfig, type ProjectConfig } from '../lib/config'
+import {
+  CONFIG_POR_DEFECTO,
+  HORIZONTES_PILOTO_VALIDOS,
+  aLista,
+  guardarConfig,
+  type ProjectConfig,
+} from '../lib/config'
+import { encenderPiloto } from '../lib/piloto'
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -334,6 +341,14 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
   const txt = (k: string) => String(formData.get(k) ?? '').trim()
   const intervalo = Number(formData.get('researchInterval') ?? 0)
   const preset = String(formData.get('preset') ?? 'asistida')
+  // El checkbox no manda nada cuando está desmarcado: es la única forma segura
+  // de distinguirlo de "no vino en el formulario" sin depender de un valor
+  // concreto que el HTML podría no mandar igual en todos los navegadores.
+  const pilotoAutomatico = formData.get('pilotoAutomatico') !== null
+  const horizonteBruto = Number(formData.get('horizonteDias') ?? 7)
+  const horizonteDias = (HORIZONTES_PILOTO_VALIDOS as readonly number[]).includes(horizonteBruto)
+    ? (horizonteBruto as 1 | 7 | 30)
+    : 7
 
   const config: ProjectConfig = {
     identity: {
@@ -344,6 +359,9 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
       audience: txt('audience'),
       market: txt('market'),
       lang: txt('lang') || 'español',
+      zonaHoraria: zonaHorariaValida(txt('zonaHoraria'))
+        ? txt('zonaHoraria')
+        : CONFIG_POR_DEFECTO.identity.zonaHoraria,
     },
     brand: {
       logoUrl: txt('logoUrl'),
@@ -363,6 +381,7 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
     },
     research: { enabled: intervalo > 0, baseIntervalSeconds: intervalo || 3 * 3600 },
     autonomy: PRESETS[preset] ?? PRESETS['asistida']!,
+    piloto: { horizonteDias },
   }
 
   await guardarConfig(projectId, config, 'creación del proyecto')
@@ -385,7 +404,9 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
   })
 
   // Mantenimiento desde el minuto cero: da señal de vida por proyecto aunque
-  // no haya nada más configurado.
+  // no haya nada más configurado. `encenderPiloto` lo vuelve a programar más
+  // abajo si el piloto queda encendido, y hacerlo dos veces no es un problema:
+  // `upsertSchedule` es un upsert.
   await upsertSchedule(database, {
     projectId,
     key: 'mantenimiento',
@@ -395,7 +416,14 @@ export async function crearProyectoCompleto(formData: FormData): Promise<void> {
     priority: 8,
   })
 
-  if (intervalo > 0) {
+  if (pilotoAutomatico) {
+    // La misma función que el botón «encárgate» y que GINO: plan, avisos,
+    // competencia y aprendizaje arrancan ya, con el horizonte elegido en el
+    // asistente. La investigación queda gobernada por si hay fuentes —un
+    // proyecto recién creado normalmente no tiene ninguna todavía— así que el
+    // intervalo del asistente no se usa aquí: no tendría nada que investigar.
+    await encenderPiloto(projectId, 'user:alberto', horizonteDias)
+  } else if (intervalo > 0) {
     await upsertSchedule(database, {
       projectId,
       key: 'investigacion',

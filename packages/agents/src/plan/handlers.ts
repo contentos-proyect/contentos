@@ -1,6 +1,7 @@
-import type { JsonObject, ProjectId } from '@contentos/core'
+import { fechaLocalDeHoy, type JsonObject, type ProjectId } from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
+import { zonaHorariaDelProyecto } from '../config-proyecto'
 import { envolver, pareceUuid, temasVetados } from '../content/guardrails'
 import {
   FORMATOS,
@@ -100,11 +101,21 @@ interface FilaHueco {
   note: string | null
 }
 
+/**
+ * El «hoy» del plan, en la zona horaria DEL PROYECTO, no en la de la sesión de
+ * Postgres.
+ *
+ * Antes preguntaba `current_date`, y esa fecha es la de la sesión de la base,
+ * no la del negocio de Alberto: en PGlite local hereda la del sistema
+ * operativo, y en Supabase es UTC (RETOMAR §14, E1b). Con eso, el «hoy» del
+ * plan cambiaba de día a medianoche UTC —diecinueve horas de Caracas, por
+ * ejemplo—, no a medianoche de Caracas. `plan.draft` decidía si ya había plan
+ * vigente y `plan.advance`/`plan.adapt` decidían qué hueco tocaba HOY con la
+ * fecha equivocada.
+ */
 const hoyEn = async (ctx: Parameters<StepHandler>[0]): Promise<string> => {
-  const fila = await ctx.db.run((sql) =>
-    sql.one<{ hoy: string }>(`select current_date::text as hoy`),
-  )
-  return fila.hoy
+  const zona = await zonaHorariaDelProyecto(ctx)
+  return fechaLocalDeHoy(zona)
 }
 
 const planVigente = (ctx: Parameters<StepHandler>[0]): Promise<FilaPlan | null> =>
@@ -171,7 +182,17 @@ const VACIO_PLAN = (motivo: string) => ({
 
 export function createPlanDraft(deps: PlanDeps): StepHandler {
   return async (ctx) => {
-    const dias = Math.min(Math.max(Math.round(Number(ctx.params['days'] ?? 30)) || 30, 1), 120)
+    // La entrada del run manda sobre el `with` fijo del workflow: `PLAN_WORKFLOW`
+    // trae `days: 30` en `with` para que una ejecución manual (un botón, GINO)
+    // sin entrada siga trazando el mes de siempre, y es la programación 'plan'
+    // la que llega con `{ days: horizonteDias }` en su payload —convertido en
+    // `ctx.input`— cuando Alberto elige «un día» o «una semana» en Ajustes
+    // (`apps/web/lib/piloto.ts`). Sin esto, el `with` estático ganaría siempre
+    // y el horizonte elegido nunca llegaría a `plan.draft`.
+    const dias = Math.min(
+      Math.max(Math.round(Number(ctx.input['days'] ?? ctx.params['days'] ?? 30)) || 30, 1),
+      120,
+    )
     const cadencia = await cadenciaDelProyecto(ctx, ctx.params['cadence'])
     const hoy = await hoyEn(ctx)
 
@@ -476,16 +497,19 @@ export const planAdvance: StepHandler = async (ctx) => {
     Math.max(Math.round(Number(ctx.params['aheadDays'] ?? 0)) || 0, 0),
     14,
   )
+  // `current_date` era la fecha de la sesión de Postgres, no la del proyecto
+  // (RETOMAR §14, E1b): se pasa el «hoy» ya calculado en su zona horaria.
+  const hoy = await hoyEn(ctx)
   const hueco = await ctx.db.run((sql) =>
     sql.maybeOne<FilaHueco>(
       `select id, slot_on::text as slot_on, hour, platform, format, theme, porque,
               topics, evidence, status, idea_id, script_id, publication_id,
               moved_from::text as moved_from, note
          from content_plan_slots
-        where plan_id = $1 and status = 'planned' and slot_on <= current_date + $2::int
+        where plan_id = $1 and status = 'planned' and slot_on <= $3::date + $2::int
         order by slot_on, hour nulls last, created_at
         limit 1`,
-      [plan.id, antelacion],
+      [plan.id, antelacion, hoy],
     ),
   )
   if (!hueco) return AVANCE({ motivo: 'no hay ningún hueco pendiente para hoy' })
