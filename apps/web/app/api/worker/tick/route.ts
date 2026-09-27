@@ -60,22 +60,39 @@ export async function POST(request: Request): Promise<NextResponse> {
 export async function GET(): Promise<NextResponse> {
   try {
     const database = await db()
+    // Con el reloj bajo demanda, un latido viejo suele ser «no había nada que
+    // hacer»: el reloj solo despierta a la web cuando hay trabajo. Hasta el
+    // 27/09/2026 esto decía `healthy: false` a la hora de silencio con todo en
+    // orden. Lo que sí delata un fallo es trabajo vencido sin drenar: trabajos
+    // listos o programaciones de proyectos activos que llevan esperando más de
+    // lo que el reloj tarda en recogerlos (15 min entre llamadas, con margen).
+    // El carril pesado no cuenta: lo drena GitHub Actions, no este reloj.
     const row = await database.withSystem((sql) =>
-      sql.maybeOne<{ at: string }>(`select at from system_heartbeat where key = 'tick'`),
+      sql.one<{ at: string | null; vencidos: string }>(
+        `select (select at from system_heartbeat where key = 'tick') as at,
+                ((select count(*) from jobs j join projects p on p.id = j.project_id
+                   where p.status = 'active' and j.state = 'ready' and j.queue <> 'heavy'
+                     and j.run_after < now() - interval '30 minutes')
+               + (select count(*) from schedules s join projects p on p.id = s.project_id
+                   where p.status = 'active' and s.enabled
+                     and s.next_run_at < now() - interval '45 minutes'))::text as vencidos`,
+      ),
     )
-    const lastTick = row ? new Date(row.at) : null
+    const lastTick = row.at ? new Date(row.at) : null
     const ageS = lastTick ? Math.round((Date.now() - lastTick.getTime()) / 1000) : null
+    const vencidos = Number(row.vencidos)
     return NextResponse.json({
       ok: true,
       lastTick,
       ageSeconds: ageS,
-      // Con el reloj bajo demanda, un latido viejo puede ser «no había nada
-      // que hacer». Lo que sí delata un fallo es trabajo vencido sin drenar.
-      healthy: ageS !== null && ageS < 600,
+      vencidos,
+      healthy: lastTick !== null && vencidos === 0,
     })
   } catch (err) {
+    console.error('[sonda]', err)
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      // El motivo va al registro, no a una ruta pública sin sesión.
+      { ok: false, error: 'la base no responde' },
       { status: 503 },
     )
   }
