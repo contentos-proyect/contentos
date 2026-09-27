@@ -155,10 +155,17 @@ export class OpenAiCompatProvider implements ModelProvider {
           return this.complete(req, true)
         }
       }
+      // El proveedor aceptó la petición pero su modelo no supo devolver el JSON
+      // pedido (Groq: «json_validate_failed»). Es un fallo de ESTE modelo con
+      // ESTA salida, no de la petición: otro proveedor sí puede atenderla. Como
+      // «terminal» cortaba la cadena del router y mataba el paso entero (los
+      // textos del primer plan en producción, 27/09/2026).
+      const jsonFallido =
+        res.status === 400 && /json_validate_failed|failed to validate json/i.test(detalle)
       throw new ContentOsError(`${this.name}: respuesta ${res.status} ${detalle.slice(0, 200)}`, {
         // Un modelo que no existe es cosa del proveedor, no de la petición:
         // el siguiente proveedor sí puede atenderla.
-        class: res.status >= 500 || modeloInexistente ? 'retryable' : 'terminal',
+        class: res.status >= 500 || modeloInexistente || jsonFallido ? 'retryable' : 'terminal',
         provider: this.name,
         status: res.status,
       })

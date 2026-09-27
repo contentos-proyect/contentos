@@ -53,16 +53,20 @@ export function buildProviders(env: EnvLike = process.env): ModelProvider[] {
 
   // 3 · Groq. Muy rápido, nivel gratuito, sin tarjeta.
   //
-  // ⚠️ 'llama-3.3-70b-versatile' fue retirado por Groq el 16/09/2026 (404 en
-  // cada llamada desde entonces). Groq recomienda migrar a 'openai/gpt-oss-120b'
-  // como sustituto de igual categoría (ver console.groq.com/docs/deprecations).
+  // El 26/09/2026 se cambió el modelo por defecto a 'openai/gpt-oss-120b' dando
+  // por retirado a 'llama-3.3-70b-versatile' por un 404 del 16/09. Era falso:
+  // producción no tiene GROQ_MODEL y ese mismo día hizo 51 peticiones con él y
+  // dos errores. Y gpt-oss, que razona antes de contestar, devolvió JSON vacío
+  // («json_validate_failed») y tumbó los textos del primer plan. Se vuelve al que
+  // funciona; si algún día desaparece de verdad, `descubrirModelo` del adaptador
+  // ya elige otro solo al ver el 404.
   if (env['GROQ_API_KEY']) {
     providers.push(
       new OpenAiCompatProvider({
         name: 'groq',
         baseUrl: 'https://api.groq.com/openai/v1',
         apiKey: env['GROQ_API_KEY'],
-        model: env['GROQ_MODEL'] ?? 'openai/gpt-oss-120b',
+        model: env['GROQ_MODEL'] ?? 'llama-3.3-70b-versatile',
         free: true,
         tiers: ['fast', 'balanced'],
         dailyLimit: Number(env['GROQ_DAILY_LIMIT'] ?? 1000),
