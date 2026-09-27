@@ -51,9 +51,25 @@ beforeEach(async () => {
   eventos = []
   mandados = []
   await h.db.withSystem(async (s) => {
-    for (const t of ['alert_log', 'runs', 'credentials', 'events', 'jobs', 'approvals']) {
+    for (const t of [
+      'alert_log',
+      'runs',
+      'credentials',
+      'events',
+      'jobs',
+      'approvals',
+      'schedules',
+      'content_ideas',
+      'scripts',
+      'publications',
+      'channels',
+    ]) {
       await s.query(`delete from ${t}`)
     }
+    // Cada prueba parte de un proyecto recién creado: el piloto-apagado solo
+    // avisa pasado un día, así que sin este reset una prueba anterior podría
+    // dejarlo "viejo" para las siguientes.
+    await s.query(`update projects set created_at = now() where id = $1`, [P])
   })
 })
 
@@ -174,6 +190,41 @@ describe('los avisos', () => {
     expect(r.nuevos).toHaveLength(1)
     expect(r.motivo).toMatch(/AVISOS_NTFY_TOPIC/)
     expect(eventos).toEqual(['alert.raised'])
+  })
+
+  it('el piloto apagado en un proyecto de más de un día avisa una vez al día', async () => {
+    await h.db.withSystem((s) =>
+      s.query(`update projects set created_at = $1 where id = $2`, [hace(48), P]),
+    )
+
+    const r = await revisar()
+    expect(r.nuevos).toEqual([`piloto-apagado:2026-09-23`])
+
+    // La misma vuelta no repite el aviso.
+    mandados = []
+    const otra = await revisar()
+    expect(otra.nuevos).toEqual([])
+  })
+
+  it('el piloto encendido sin nada nuevo en tres días avisa con los días exactos', async () => {
+    await h.db.withSystem((s) =>
+      s.query(`update projects set created_at = $1 where id = $2`, [hace(48), P]),
+    )
+    await sql(
+      `insert into schedules (project_id, key, workflow_key, interval_s, enabled)
+       values ($1, 'plan', 'plan.cycle', 3600, true)`,
+      [P],
+    )
+    await sql(
+      `insert into content_ideas (project_id, title, created_at) values ($1, 'vieja', $2)`,
+      [P, hace(5 * 24)],
+    )
+
+    const r = await revisar()
+    expect(r.nuevos).toEqual(['sin-producir:2026-09-23'])
+    expect(mandados[0]!.titulo).toBe('5 días sin contenido nuevo')
+    // Con el piloto encendido no avisa de que está apagado.
+    expect(r.nuevos).not.toContain('piloto-apagado:2026-09-23')
   })
 
   it('los recordatorios esperan a la mañana; los fallos no', async () => {

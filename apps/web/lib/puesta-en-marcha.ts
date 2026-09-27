@@ -51,12 +51,32 @@ export async function puestaEnMarcha(projectId: ProjectId, slug: string): Promis
         (select count(*) from knowledge_items)::text                  as hallazgos,
         (select count(*) from content_ideas)::text                    as ideas,
         (select count(*) from scripts where status <> 'rejected')::text as guiones,
+        (select count(*) from scripts)::text                          as guiones_totales,
         (select count(*) from channels where status = 'connected')::text as canales,
         (select count(*) from schedules where enabled)::text          as horarios,
         (select count(*) from publications)::text                     as publicaciones
     `),
   )
   const n = (k: string) => Number(conteos[k] ?? 0)
+
+  // La misma señal que ya usa `revisar.ts` para el aviso al móvil: el último
+  // suceso de descubrimiento de canales. Si el más reciente fue un fallo con
+  // el patrón de Google y no hubo una conexión posterior, el canal sigue
+  // roto aunque la fila de `channels` quedara marcada como conectada en su
+  // día. Sin esto, «Elige dónde publica» se daba por hecho para siempre.
+  const ultimoDescubrimiento = await database.withProject(projectId, (sql) =>
+    sql.maybeOne<{ kind: string; data: { fallos?: string[] } | null }>(`
+      select kind, data from events
+       where kind in ('channel.discovery_failed', 'channel.connected')
+       order by at desc
+       limit 1
+    `),
+  )
+  const canalGoogleRevocado =
+    ultimoDescubrimiento?.kind === 'channel.discovery_failed' &&
+    /renovar el acceso a Google|invalid_grant|expired or revoked/i.test(
+      (ultimoDescubrimiento.data?.fallos ?? []).join('\n'),
+    )
 
   const p = (x: Omit<Paso, 'href'> & { href?: string }): Paso => ({
     ...x,
@@ -108,7 +128,9 @@ export async function puestaEnMarcha(projectId: ProjectId, slug: string): Promis
       clave: 'contenido',
       titulo: 'Que escriba la primera pieza',
       porQue:
-        'Cada cifra del guion queda atada a un hallazgo. Si algo no está respaldado, no sale.',
+        n('guiones') === 0 && n('guiones_totales') > 0
+          ? 'Ya escribió, pero todos los guiones quedaron rechazados. Revísalos: puede que falte contexto en la ficha del proyecto.'
+          : 'Cada cifra del guion queda atada a un hallazgo. Si algo no está respaldado, no sale.',
       hecho: n('guiones') > 0,
       href: `/projects/${slug}/contenido`,
       cta: 'Crear contenido',
@@ -117,11 +139,12 @@ export async function puestaEnMarcha(projectId: ProjectId, slug: string): Promis
     p({
       clave: 'canal',
       titulo: 'Elige dónde publica',
-      porQue:
-        'Puedes empezar con el canal de ensayo, que recorre todo el circuito sin mandar nada. Las cuentas reales necesitan que las autorices tú.',
-      hecho: n('canales') > 0,
+      porQue: canalGoogleRevocado
+        ? 'Google retiró el permiso: aunque hay una cuenta conectada, ya no puede publicar ni leer nada hasta que la reconectes.'
+        : 'Puedes empezar con el canal de ensayo, que recorre todo el circuito sin mandar nada. Las cuentas reales necesitan que las autorices tú.',
+      hecho: n('canales') > 0 && !canalGoogleRevocado,
       href: `/projects/${slug}/conexiones`,
-      cta: 'Conectar un destino',
+      cta: canalGoogleRevocado ? 'Reconectar la cuenta' : 'Conectar un destino',
       icono: 'enchufe',
       externo: true,
     }),

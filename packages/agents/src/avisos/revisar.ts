@@ -87,6 +87,7 @@ export async function avisosPendientes(
   sql: Sql,
   ahora: Date,
   pagina: (ruta: string) => string,
+  projectId?: string,
 ): Promise<Aviso[]> {
   const avisos: Aviso[] = []
 
@@ -259,6 +260,60 @@ export async function avisosPendientes(
     }
   }
 
+  // 7 · El piloto sigue apagado. Un proyecto recién creado tarda su primer
+  // ciclo de mantenimiento en programarse: por eso solo cuenta si ya lleva un
+  // día vivo. Una vez al día, no cada dos horas, porque no cambia entre vueltas.
+  let pilotoEncendido = false
+  if (projectId) {
+    const [proyecto] = await sql.query<{ status: string; created_at: Date }>(
+      `select status, created_at from projects where id = $1`,
+      [projectId],
+    )
+    const [plan] = await sql.query<{ enabled: boolean }>(
+      `select enabled from schedules where key = 'plan' limit 1`,
+    )
+    pilotoEncendido = plan?.enabled === true
+    if (
+      proyecto &&
+      proyecto.status === 'active' &&
+      !pilotoEncendido &&
+      ahora.getTime() - new Date(proyecto.created_at).getTime() > DIA
+    ) {
+      avisos.push({
+        clave: `piloto-apagado:${dia(ahora)}`,
+        gravedad: 'warn',
+        titulo: 'El piloto automático está apagado',
+        cuerpo: 'Investiga pero no produce nada nuevo. Enciéndelo desde el proyecto.',
+        enlace: pagina(''),
+      })
+    }
+
+    // 8 · Piloto encendido pero sin nada nuevo en tres días: ideas, guiones o
+    // envíos. Es la misma marca de agua que el panel, para que el móvil y la
+    // web cuenten la misma historia.
+    if (pilotoEncendido) {
+      const [ultimo] = await sql.query<{ ultimo: Date | null }>(
+        `select greatest(
+                  coalesce((select max(created_at) from content_ideas), 'epoch'),
+                  coalesce((select max(created_at) from scripts), 'epoch'),
+                  coalesce((select max(created_at) from publications), 'epoch')
+                ) as ultimo`,
+      )
+      const marca = ultimo?.ultimo ? new Date(ultimo.ultimo).getTime() : 0
+      const sinProducir = ahora.getTime() - marca
+      if (sinProducir > 3 * DIA) {
+        const dias = Math.floor(sinProducir / DIA)
+        avisos.push({
+          clave: `sin-producir:${dia(ahora)}`,
+          gravedad: 'warn',
+          titulo: `${dias} ${dias === 1 ? 'día' : 'días'} sin contenido nuevo`,
+          cuerpo: 'El piloto está encendido pero no ha producido ideas ni guiones en ese tiempo.',
+          enlace: pagina(''),
+        })
+      }
+    }
+  }
+
   return avisos
 }
 
@@ -292,7 +347,7 @@ export function createRevisarAvisos(deps: AvisosDeps = {}): StepHandler {
         ctx.scope.projectId,
       ])
       const raiz = `${base}/projects/${p?.slug ?? ''}`
-      return avisosPendientes(sql, ahora, (ruta) => `${raiz}${ruta}`)
+      return avisosPendientes(sql, ahora, (ruta) => `${raiz}${ruta}`, ctx.scope.projectId)
     })
 
     const nuevos: string[] = []

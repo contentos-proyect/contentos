@@ -6,7 +6,7 @@ import {
   type ModelProvider,
   type ModelTier,
 } from '@contentos/core'
-import { ModelRouter, extraerJson } from './router'
+import { ModelRouter, extraerJson, sanearMensajeDeError } from './router'
 import { MemoryUsageStore } from './usage'
 import { buildProviders, createRouter } from './factory'
 
@@ -162,6 +162,75 @@ describe('cuotas diarias', () => {
     const u = await usage.usedToday('a')
     expect(u.requests).toBe(1)
     expect(u.errors).toBe(1)
+  })
+})
+
+describe('motivo del fallo', () => {
+  /** Sin esto, provider_usage.last_error se queda en NULL para siempre. */
+  it('un fallo deja registrado el motivo, y un éxito posterior no lo borra', async () => {
+    const usage = new MemoryUsageStore()
+    const falla = new FakeProvider('a', true, ['fast'], 'rate_limited', 5)
+    const router = new ModelRouter({ providers: [falla], usage })
+
+    await expect(router.complete(req())).rejects.toThrow()
+    const trasFallo = await usage.usedToday('a')
+    expect(trasFallo.lastError).toMatch(/a \(?.*cuota/i)
+
+    // Segunda vez con un proveedor sano: el registro de éxito no debe tocar
+    // lastError, porque no informa de ningún motivo nuevo.
+    const sano = new ModelRouter({ providers: [new FakeProvider('a', true)], usage })
+    await sano.complete(req())
+    const trasExito = await usage.usedToday('a')
+    expect(trasExito.lastError).toBe(trasFallo.lastError)
+  })
+
+  it('sanearMensajeDeError quita secretos y acota a 300 caracteres', () => {
+    const conClave = new ContentOsError('fallo con api_key=sk-abcdef1234567890secreto', {
+      class: 'retryable',
+      status: 500,
+    })
+    const saneado = sanearMensajeDeError('openai', conClave)
+    expect(saneado).not.toContain('sk-abcdef1234567890secreto')
+    expect(saneado.length).toBeLessThanOrEqual(300)
+
+    const largo = new ContentOsError('palabra corriente repetida. '.repeat(20), {
+      class: 'retryable',
+    })
+    expect(sanearMensajeDeError('p', largo).length).toBe(300)
+  })
+})
+
+describe('proveedores que fallan mucho quedan de último recurso', () => {
+  it('con errors >= 5 y ratio >= 70%, pasa al final aunque sea gratis y llegue antes', async () => {
+    const usage = new MemoryUsageStore()
+    // 7 peticiones, 6 errores: 6/7 ≈ 0,857 >= 0,7 y errors >= 5.
+    for (let i = 0; i < 6; i++) await usage.record('falla-mucho', { requests: 1, errors: 1 })
+    await usage.record('falla-mucho', { requests: 1 })
+
+    const router = new ModelRouter({
+      providers: [
+        new FakeProvider('falla-mucho', true, ['fast']),
+        new FakeProvider('sano', true, ['fast']),
+      ],
+      usage,
+    })
+    expect((await router.candidatos('fast')).map((p) => p.name)).toEqual(['sano', 'falla-mucho'])
+  })
+
+  it('no relega si el ratio de errores es bajo, aunque haya errores', async () => {
+    const usage = new MemoryUsageStore()
+    // 10 peticiones, 5 errores: ratio 0,5 < 0,7, no se relega.
+    for (let i = 0; i < 5; i++) await usage.record('con-fallos', { requests: 1, errors: 1 })
+    for (let i = 0; i < 5; i++) await usage.record('con-fallos', { requests: 1 })
+
+    const router = new ModelRouter({
+      providers: [
+        new FakeProvider('con-fallos', true, ['fast']),
+        new FakeProvider('sano', true, ['fast']),
+      ],
+      usage,
+    })
+    expect((await router.candidatos('fast')).map((p) => p.name)).toEqual(['con-fallos', 'sano'])
   })
 })
 

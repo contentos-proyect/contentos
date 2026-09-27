@@ -452,7 +452,9 @@ describe('drive.sync', () => {
     // Y con el techo subido, el mismo archivo entra sin que nadie lo toque.
     await correr(SYNC, { maxMb: 10 })
     expect(await activos()).toHaveLength(1)
-  })
+    // Sola tarda ~2,5 s; con toda la batería en paralelo pasaba de los 5 s por
+    // defecto y tumbaba la ejecución entera sin que nada estuviera mal.
+  }, 20_000)
 
   it('los documentos nativos de Google se saltan con su motivo', async () => {
     drive.archivos.push({

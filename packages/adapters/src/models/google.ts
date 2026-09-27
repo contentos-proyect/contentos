@@ -109,7 +109,9 @@ export class GoogleAiStudioProvider implements ModelProvider {
       })
     }
     // 404 es un modelo retirado: fallo de configuración de este proveedor, no de
-    // la petición. Tratado como «terminal», el enrutador no probaría el siguiente.
+    // la petición. Se marca «needs_auth» (no «terminal») precisamente para que
+    // el router SÍ pruebe el siguiente proveedor: un «terminal» aquí detendría
+    // toda la cadena por un problema que es solo de este proveedor.
     if (res.status === 400 || res.status === 403 || res.status === 404) {
       const detalle = ((await res.json().catch(() => ({}))) as GeminiResponse).error?.message
       throw new ContentOsError(

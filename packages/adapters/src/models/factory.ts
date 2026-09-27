@@ -52,13 +52,17 @@ export function buildProviders(env: EnvLike = process.env): ModelProvider[] {
   }
 
   // 3 · Groq. Muy rápido, nivel gratuito, sin tarjeta.
+  //
+  // ⚠️ 'llama-3.3-70b-versatile' fue retirado por Groq el 16/09/2026 (404 en
+  // cada llamada desde entonces). Groq recomienda migrar a 'openai/gpt-oss-120b'
+  // como sustituto de igual categoría (ver console.groq.com/docs/deprecations).
   if (env['GROQ_API_KEY']) {
     providers.push(
       new OpenAiCompatProvider({
         name: 'groq',
         baseUrl: 'https://api.groq.com/openai/v1',
         apiKey: env['GROQ_API_KEY'],
-        model: env['GROQ_MODEL'] ?? 'llama-3.3-70b-versatile',
+        model: env['GROQ_MODEL'] ?? 'openai/gpt-oss-120b',
         free: true,
         tiers: ['fast', 'balanced'],
         dailyLimit: Number(env['GROQ_DAILY_LIMIT'] ?? 1000),

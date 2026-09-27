@@ -2,8 +2,9 @@ import { BotonEnviar } from '../../ui/boton-enviar'
 import { Cabecera, Kpi, cadaCuanto, euros, hace } from '../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../lib/proyecto'
 import { ritmoDeInvestigacion } from '../../../lib/ritmos'
-import { projectTimeline, pulsoProyecto } from '../../../lib/queries'
+import { projectTimeline, pulsoProyecto, resumenSemana } from '../../../lib/queries'
 import { puestaEnMarcha } from '../../../lib/puesta-en-marcha'
+import { pilotoEncendido } from '../../../lib/piloto'
 import { Arranque } from '../../ui/arranque'
 import { encargateAction, trabajarProyectoAction } from '../../acciones'
 
@@ -19,10 +20,12 @@ export const dynamic = 'force-dynamic'
 export default async function ResumenProyecto({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto, config } = await cargarProyecto(slug)
-  const [pulso, timeline, arranque] = await Promise.all([
+  const [pulso, timeline, arranque, semana, piloto] = await Promise.all([
     pulsoProyecto(proyecto.id),
     projectTimeline(proyecto.id, 15),
     puestaEnMarcha(proyecto.id, slug),
+    resumenSemana(proyecto.id),
+    pilotoEncendido(proyecto.id),
   ])
 
   const investigando = config.research.enabled
@@ -47,6 +50,22 @@ export default async function ResumenProyecto({ params }: ParamsProyecto) {
           </>
         }
       />
+
+      {!piloto && (
+        <div className="aviso warn between">
+          <div>
+            <b>El piloto automático está apagado.</b>
+            <p>
+              Investiga si tiene fuentes, pero no planifica ni escribe nada nuevo por su cuenta.
+            </p>
+          </div>
+          <form action={encargateAction}>
+            <input type="hidden" name="projectId" value={proyecto.id} />
+            <input type="hidden" name="slug" value={slug} />
+            <BotonEnviar className="principal">Encender el piloto</BotonEnviar>
+          </form>
+        </div>
+      )}
 
       <Arranque estado={arranque} />
 
@@ -105,6 +124,23 @@ export default async function ResumenProyecto({ params }: ParamsProyecto) {
                 : `Límite: ${proyecto.limitCents > 0 ? euros(proyecto.limitCents) : 'sin fijar'}.`}
             </p>
           </div>
+        </div>
+      </section>
+
+      <section className="seccion">
+        <h2>Esta semana</h2>
+        <div className="kpis">
+          <Kpi n={semana.hallazgos} et="hallazgos" />
+          <Kpi n={semana.ideas} et="ideas" />
+          <Kpi n={semana.guiones} et="guiones" />
+          <Kpi n={semana.piezas} et="piezas" />
+          <Kpi n={semana.publicados} et="publicados" />
+          <Kpi
+            n={semana.aprobacionesPendientes}
+            et="aprobaciones pendientes"
+            alerta={semana.aprobacionesPendientes > 0}
+          />
+          <Kpi n={semana.errores} et="errores" alerta={semana.errores > 0} />
         </div>
       </section>
 

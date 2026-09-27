@@ -101,3 +101,43 @@ describe('el día del contador de cuota', () => {
     }
   })
 })
+
+/**
+ * Antes de esto, provider_usage.last_error nunca se escribía: ProviderUsage no
+ * llevaba el campo, así que aunque un proveedor fallara el 90% de sus
+ * llamadas cada día, no había forma de saber por qué sin ir a los logs.
+ */
+describe('motivo del último fallo', () => {
+  let h: TestHarness
+
+  beforeAll(async () => {
+    h = await createTestDb()
+  })
+
+  afterAll(async () => {
+    await h.close()
+  })
+
+  it('se guarda al fallar, y un éxito posterior no lo borra', async () => {
+    const store = new DbUsageStore(h.db)
+
+    await store.record('google-ai-studio', { requests: 1, errors: 1, lastError: 'primer motivo' })
+    expect((await store.usedToday('google-ai-studio')).lastError).toBe('primer motivo')
+
+    await store.record('google-ai-studio', { requests: 1, errors: 1, lastError: 'segundo motivo' })
+    expect((await store.usedToday('google-ai-studio')).lastError).toBe('segundo motivo')
+
+    // Un registro de éxito no informa de ningún error nuevo: no debe borrar
+    // el motivo del último fallo, que es justo lo que se quiere consultar.
+    await store.record('google-ai-studio', { requests: 1 })
+    expect((await store.usedToday('google-ai-studio')).lastError).toBe('segundo motivo')
+  })
+
+  it('el snapshot del panel también lo expone', async () => {
+    const store = new DbUsageStore(h.db)
+    await store.record('groq-con-fallo', { requests: 1, errors: 1, lastError: 'motivo del panel' })
+
+    const fila = (await store.todaySnapshot()).find((r) => r.provider === 'groq-con-fallo')
+    expect(fila?.lastError).toBe('motivo del panel')
+  })
+})

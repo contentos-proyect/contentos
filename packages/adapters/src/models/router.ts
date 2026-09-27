@@ -57,27 +57,40 @@ export class ModelRouter {
 
   /** Proveedores utilizables ahora mismo, en el orden en que se probarán. */
   async candidatos(tier: ModelTier): Promise<ModelProvider[]> {
-    const utilizables: ModelProvider[] = []
+    const utilizables: { provider: ModelProvider; degradado: boolean }[] = []
     for (const p of this.providers) {
       if (!p.isConfigured()) continue
       if (!p.free && !this.allowPaid) continue
+      const usado = await this.usage.usedToday(p.name)
       const limite = p.remainingToday?.() ?? null
-      if (limite !== null) {
-        const usado = await this.usage.usedToday(p.name)
-        if (usado.requests >= limite) continue
-      }
-      utilizables.push(p)
+      if (limite !== null && usado.requests >= limite) continue
+      // Un proveedor que hoy falla casi siempre (>=5 errores y >=70% de sus
+      // peticiones) se relega al final: no se descarta del todo porque puede
+      // recuperarse, pero probarlo primero solo malgasta los reintentos de
+      // cadena en un fallo que ya sabemos casi seguro.
+      const degradado = usado.errors >= 5 && usado.errors / usado.requests >= 0.7
+      utilizables.push({ provider: p, degradado })
     }
 
     // Gratis primero siempre; dentro de cada grupo, los que cubren el nivel
-    // pedido antes que los que solo llegan por degradación.
+    // pedido antes que los que solo llegan por degradación, y entre esos, los
+    // que no están fallando hoy antes que los que sí.
     const orden = DEGRADACION[tier]
-    return utilizables.sort((a, b) => {
-      if (a.free !== b.free) return a.free ? -1 : 1
-      const ra = Math.min(...a.tiers.map((t) => orden.indexOf(t)).filter((i) => i >= 0), 99)
-      const rb = Math.min(...b.tiers.map((t) => orden.indexOf(t)).filter((i) => i >= 0), 99)
-      return ra - rb
-    })
+    return utilizables
+      .sort((a, b) => {
+        if (a.provider.free !== b.provider.free) return a.provider.free ? -1 : 1
+        if (a.degradado !== b.degradado) return a.degradado ? 1 : -1
+        const ra = Math.min(
+          ...a.provider.tiers.map((t) => orden.indexOf(t)).filter((i) => i >= 0),
+          99,
+        )
+        const rb = Math.min(
+          ...b.provider.tiers.map((t) => orden.indexOf(t)).filter((i) => i >= 0),
+          99,
+        )
+        return ra - rb
+      })
+      .map((u) => u.provider)
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
@@ -112,7 +125,11 @@ export class ModelRouter {
           err instanceof ContentOsError
             ? err
             : new ContentOsError(String(err), { class: 'retryable' })
-        await this.usage.record(provider.name, { requests: 1, errors: 1 })
+        await this.usage.record(provider.name, {
+          requests: 1,
+          errors: 1,
+          lastError: sanearMensajeDeError(provider.name, error),
+        })
         ultimo = error
         this.logger?.log('warn', `Proveedor ${provider.name} falló, probando el siguiente`, {
           provider: provider.name,
@@ -171,6 +188,31 @@ export class ModelRouter {
     }
     return partes.filter(Boolean).join(' · ')
   }
+}
+
+/**
+ * Reduce un error de proveedor a un motivo legible y seguro de persistir.
+ *
+ * Sin esto, `provider_usage.last_error` se queda para siempre en NULL y nadie
+ * se entera de que un proveedor lleva días fallando el 90% de sus llamadas
+ * hasta que alguien va a mirar los logs uno a uno. El mensaje se acota a 300
+ * caracteres y se le quita cualquier cosa con pinta de secreto (claves de
+ * API, cabeceras de autenticación) antes de guardarlo, porque esta tabla es
+ * de sistema y la puede leer cualquier panel de diagnóstico.
+ */
+export function sanearMensajeDeError(provider: string, error: ContentOsError): string {
+  const cruda = `${provider}${error.status ? ` (${error.status})` : ''} [${error.class}]: ${error.message}`
+  const sinSecretos = cruda
+    .replace(/\b(api[_-]?key|authorization)\s*[:=]\s*\S+/gi, '$1=[oculto]')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [oculto]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-[oculto]')
+    .replace(/\bAIza[A-Za-z0-9_-]{10,}/g, 'AIza[oculto]')
+    .replace(/\bgsk_[A-Za-z0-9_-]{8,}/g, 'gsk_[oculto]')
+    // Cualquier otro token largo (20+ caracteres alfanuméricos seguidos) que
+    // no haya caído en los patrones anteriores: mejor de más que dejar pasar
+    // una clave con un prefijo que no habíamos previsto.
+    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, '[token-oculto]')
+  return sinSecretos.slice(0, 300)
 }
 
 /** Extrae el primer objeto o array JSON equilibrado del texto. */

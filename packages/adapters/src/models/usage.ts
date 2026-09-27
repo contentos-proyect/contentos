@@ -10,6 +10,12 @@ export interface ProviderUsage {
   inputTokens: number
   outputTokens: number
   errors: number
+  /**
+   * Motivo del último fallo, ya saneado (sin secretos) y acotado a 300
+   * caracteres. `undefined` cuando no ha habido ninguno hoy, o cuando quien
+   * registra el uso no informa de errores.
+   */
+  lastError?: string
 }
 
 export interface ProviderUsageStore {
@@ -43,6 +49,9 @@ export class MemoryUsageStore implements ProviderUsageStore {
       inputTokens: current.inputTokens + (usage.inputTokens ?? 0),
       outputTokens: current.outputTokens + (usage.outputTokens ?? 0),
       errors: current.errors + (usage.errors ?? 0),
+      // Se conserva el último no nulo: un registro sin error no debe borrar
+      // el motivo del fallo anterior, que es justo lo que se quiere consultar.
+      lastError: usage.lastError ?? current.lastError,
     })
   }
 }

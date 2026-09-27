@@ -1306,6 +1306,93 @@ export async function avisos(): Promise<Aviso[]> {
     })
   }
 
+  // Piloto apagado en un proyecto que ya lleva un día vivo: mientras tanto
+  // investiga pero no produce, y sin este aviso el panel se queda callado
+  // aunque lleve semanas así. `left join` porque un proyecto sin programación
+  // 'plan' está tan apagado como uno con la fila puesta en `enabled = false`.
+  const pilotoApagado = await database.withSystem((sql) =>
+    sql.query<{ proyecto: string; slug: string }>(
+      `select p.name as proyecto, p.slug
+         from projects p
+         left join schedules s on s.project_id = p.id and s.key = 'plan'
+        where p.status = 'active'
+          and p.created_at < now() - interval '24 hours'
+          and coalesce(s.enabled, false) = false`,
+    ),
+  )
+  for (const f of pilotoApagado) {
+    salida.push({
+      clave: `piloto-apagado:${f.slug}`,
+      gravedad: 'warn',
+      titulo: 'El piloto automático está apagado',
+      detalle: `En ${f.proyecto}. Investiga pero no produce nada nuevo.`,
+      href: `/projects/${f.slug}`,
+      cuando: null,
+    })
+  }
+
+  // Piloto encendido pero sin nada nuevo en tres días: ni ideas, ni guiones,
+  // ni envíos. Es la misma marca de agua que usan los avisos al móvil, para
+  // que las dos pantallas cuenten la misma historia.
+  const sinProducir = await database.withSystem((sql) =>
+    sql.query<{ proyecto: string; slug: string; dias: string }>(
+      `with ultimos as (
+         select p.name as proyecto, p.slug,
+                greatest(
+                  coalesce((select max(created_at) from content_ideas where project_id = p.id), 'epoch'::timestamptz),
+                  coalesce((select max(created_at) from scripts where project_id = p.id), 'epoch'::timestamptz),
+                  coalesce((select max(created_at) from publications where project_id = p.id), 'epoch'::timestamptz)
+                ) as ultimo
+           from projects p
+           join schedules s on s.project_id = p.id and s.key = 'plan' and s.enabled
+          where p.status = 'active'
+       )
+       select proyecto, slug, floor(extract(epoch from (now() - ultimo)) / 86400)::text as dias
+         from ultimos
+        where now() - ultimo > interval '3 days'`,
+    ),
+  )
+  for (const f of sinProducir) {
+    salida.push({
+      clave: `sin-producir:${f.slug}`,
+      gravedad: 'warn',
+      titulo: `${f.dias} días sin contenido nuevo`,
+      detalle: `En ${f.proyecto}. El piloto está encendido pero no ha producido nada en ese tiempo.`,
+      href: `/projects/${f.slug}`,
+      cuando: null,
+    })
+  }
+
+  // Alertas abiertas del sistema: las mismas que ya salieron al móvil por
+  // ntfy (`alert_log`), agrupadas por tipo de clave para no repetir la misma
+  // avería en cada vuelta de `system.alerts`.
+  const alertasAbiertas = await database.withSystem((sql) =>
+    sql.query<{
+      proyecto: string
+      slug: string
+      tipo: string
+      titulo: string
+      ultimo: string
+    }>(
+      `select p.name as proyecto, p.slug, split_part(a.clave, ':', 1) as tipo,
+              (array_agg(a.titulo order by a.created_at desc))[1] as titulo,
+              max(a.created_at) as ultimo
+         from alert_log a join projects p on p.id = a.project_id
+        where a.gravedad = 'error' and a.created_at > now() - interval '72 hours'
+        group by p.name, p.slug, split_part(a.clave, ':', 1)`,
+    ),
+  )
+  for (const f of alertasAbiertas) {
+    salida.push({
+      clave: `alerta:${f.slug}:${f.tipo}`,
+      gravedad: 'error',
+      titulo: f.titulo,
+      detalle: `En ${f.proyecto}.`,
+      href: `/projects/${f.slug}`,
+      cuando: f.ultimo,
+    })
+  }
+
   // Errores de las últimas 24 h, agrupados. Sin agrupar, un fallo repetido
   // llenaría la pantalla y taparía todo lo demás.
   const errores = await database.withSystem((sql) =>
@@ -1344,4 +1431,115 @@ export async function avisos(): Promise<Aviso[]> {
   }
 
   return salida
+}
+
+export interface ResumenSemana {
+  hallazgos: number
+  ideas: number
+  guiones: number
+  piezas: number
+  publicados: number
+  aprobacionesPendientes: number
+  errores: number
+}
+
+/**
+ * «Esta semana», en un bloque y una sola consulta. No es un informe: es lo
+ * mínimo para saber, de un vistazo, si el proyecto avanzó o se quedó quieto
+ * sin tener que abrir Investigación, Contenido y Publicaciones por separado.
+ */
+export async function resumenSemana(projectId: ProjectId): Promise<ResumenSemana> {
+  const database = await db()
+  return database.withProject(projectId, async (sql) => {
+    const f = await sql.one<Record<string, string>>(`
+      select
+        (select count(*) from knowledge_items where observed_at > now() - interval '7 days')::text as hallazgos,
+        (select count(*) from content_ideas where created_at > now() - interval '7 days')::text as ideas,
+        (select count(*) from scripts where created_at > now() - interval '7 days')::text as guiones,
+        (select count(*) from assets where created_at > now() - interval '7 days')::text as piezas,
+        (select count(*) from publications
+          where state = 'published' and published_at > now() - interval '7 days')::text as publicados,
+        (select count(*) from approvals where status = 'pending')::text as pendientes,
+        (select count(*) from events where severity = 'error' and at > now() - interval '7 days')::text as errores
+    `)
+    return {
+      hallazgos: Number(f['hallazgos']),
+      ideas: Number(f['ideas']),
+      guiones: Number(f['guiones']),
+      piezas: Number(f['piezas']),
+      publicados: Number(f['publicados']),
+      aprobacionesPendientes: Number(f['pendientes']),
+      errores: Number(f['errores']),
+    }
+  })
+}
+
+export interface EstadoGeneral {
+  animo: 'bien' | 'trabajando' | 'dormido' | 'alerta' | 'celebrando'
+  motivo: string
+  proyecto?: string
+}
+
+/**
+ * El estado de ánimo de GINO, resumido de TODOS los proyectos.
+ *
+ * Sin interfaz todavía a propósito: es la función que un día alimentará a la
+ * mascota, y separarla ahora de cualquier pantalla es lo que permite
+ * construir esa pantalla después sin tocar la lógica. El orden de las
+ * comprobaciones es el de prioridad: una avería manda sobre "hay trabajo en
+ * marcha", que manda sobre "hubo una publicación", etc.
+ */
+export async function estadoGeneral(): Promise<EstadoGeneral> {
+  const database = await db()
+
+  const listaAvisos = await avisos()
+  const grave = listaAvisos.find(
+    (a) =>
+      a.clave.startsWith('piloto-apagado:') ||
+      a.clave.startsWith('sin-producir:') ||
+      a.clave.startsWith('alerta:') ||
+      a.clave === 'atascados',
+  )
+  if (grave) {
+    const proyecto = grave.detalle.match(/^En ([^.]+)\./)?.[1]
+    return { animo: 'alerta', motivo: grave.titulo, ...(proyecto ? { proyecto } : {}) }
+  }
+
+  const trabajo = await database.withSystem((sql) =>
+    sql.one<{ n: string }>(
+      `select count(*)::text as n from jobs where state in ('running', 'ready')`,
+    ),
+  )
+  if (Number(trabajo.n) > 0) {
+    return { animo: 'trabajando', motivo: `${trabajo.n} trabajos en marcha` }
+  }
+
+  const publicado = await database.withSystem((sql) =>
+    sql.maybeOne<{ proyecto: string; titulo: string }>(
+      `select p.name as proyecto, pub.title as titulo
+         from publications pub join projects p on p.id = pub.project_id
+        where pub.state = 'published' and pub.published_at > now() - interval '24 hours'
+        order by pub.published_at desc
+        limit 1`,
+    ),
+  )
+  if (publicado) {
+    return {
+      animo: 'celebrando',
+      motivo: `Publicó «${publicado.titulo}»`,
+      proyecto: publicado.proyecto,
+    }
+  }
+
+  const activos = await database.withSystem((sql) =>
+    sql.one<{ n: string; total: string }>(
+      `select count(*) filter (where status = 'active')::text as n, count(*)::text as total
+         from projects`,
+    ),
+  )
+  if (Number(activos.total) > 0 && Number(activos.n) === 0) {
+    return { animo: 'dormido', motivo: 'No hay ningún proyecto activo.' }
+  }
+
+  return { animo: 'bien', motivo: 'Todo en orden.' }
 }
