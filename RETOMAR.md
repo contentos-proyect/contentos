@@ -795,6 +795,17 @@ según qué:
 > Google Cloud a «En producción»; (2) Alberto: desbloquear Meta y conectar
 > Instagram; (3) ampliar `ejecutar()` de GINO al resto del catálogo; (4) Reels
 > (vídeo alojado con URL firmada) cuando el carril pesado tenga `DATABASE_URL`.
+>
+> **Noche del 27/09:** contraseña de la base rotada (Vercel y el secreto
+> `DATABASE_URL` de GitHub, ya puestos). El carril pesado **nunca había
+> arrancado**: `node` a secas no resuelve los imports sin extensión de los
+> paquetes; ahora va con `tsx` y renderizó su primer vídeo (Remotion, 9:16,
+> 110 s de máquina). En GitHub faltan `CONTENTOS_KEK` y las claves de modelos:
+> el render no las necesita, la transcripción sí (`GROQ_API_KEY`). Además: si
+> cae la cadena entera de proveedores, la cola espera 5 min
+> (`ESPERA_SI_CAE_LA_CADENA_MS`), y un guion bloqueado tiene UNA segunda
+> oportunidad con el fallo concreto (el modelo escribía «verano 2025» con el
+> prompt ya fechado).
 
 > **Actualizado el 23/09/2026.** Construido y en producción (migración 0023):
 >
