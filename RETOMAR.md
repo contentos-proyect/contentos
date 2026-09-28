@@ -796,6 +796,21 @@ según qué:
 > Instagram; (3) ampliar `ejecutar()` de GINO al resto del catálogo; (4) Reels
 > (vídeo alojado con URL firmada) cuando el carril pesado tenga `DATABASE_URL`.
 >
+> **28/09 — publicar (commit 785c8a8):** Reels de Instagram (contenedor
+> apuntado antes de esperar; si Instagram sigue procesando, `publish.send` se
+> aplaza con `ctx.deferUntil` y el siguiente latido pregunta por el mismo
+> contenedor), publicador de páginas de Facebook (rastro `fb:enviando:` antes
+> de la llamada: respuesta perdida = revisión humana, nunca doble envío),
+> `publish.send` en el carril NORMAL (el corredor de GitHub no tiene KEK, claves
+> de apps ni `PUBLISH_LIVE`), aprobaciones con vídeo y aviso de modo ensayo,
+> GINO `publicar_estado` y saludo con pendientes. Vídeos en `objects`
+> (migración 0026) y `/api/media` con Range y transmisión por tramos.
+> **Falta:** TikTok (publicador; el OAuth ya está en `lib/oauth.ts`), voz en
+> off + música + subtítulos, vídeos a Cloudflare R2 (hoy 8 MB/fila y 500 MB de
+> base), bandeja de comentarios, aprobar desde el móvil, adjuntos en GINO.
+> **De Alberto:** `PUBLISH_LIVE`, desbloquear Meta, Google a producción, rotar
+> la contraseña de la base y el token de GitHub (pegados en el chat).
+>
 > **Noche del 27/09:** contraseña de la base rotada (Vercel y el secreto
 > `DATABASE_URL` de GitHub, ya puestos). El carril pesado **nunca había
 > arrancado**: `node` a secas no resuelve los imports sin extensión de los
