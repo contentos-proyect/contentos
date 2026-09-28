@@ -297,11 +297,15 @@ export async function avisosPendientes(
     // envíos. Es la misma marca de agua que el panel, para que el móvil y la
     // web cuenten la misma historia.
     if (pilotoEncendido) {
+      // El encendido del piloto (la programación 'plan') cuenta como punto de
+      // partida: sin él, un proyecto recién creado que aún no había producido
+      // nada medía desde 1970 y avisaba de «20724 días sin contenido nuevo».
       const [ultimo] = await sql.query<{ ultimo: Date | null }>(
         `select greatest(
                   coalesce((select max(created_at) from content_ideas), 'epoch'),
                   coalesce((select max(created_at) from scripts), 'epoch'),
-                  coalesce((select max(created_at) from publications), 'epoch')
+                  coalesce((select max(created_at) from publications), 'epoch'),
+                  coalesce((select created_at from schedules where key = 'plan'), 'epoch')
                 ) as ultimo`,
       )
       const marca = ultimo?.ultimo ? new Date(ultimo.ultimo).getTime() : 0

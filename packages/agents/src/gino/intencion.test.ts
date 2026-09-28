@@ -122,6 +122,10 @@ describe('leer', () => {
     ['buenas', 'saludo'],
     ['hey', 'saludo'],
     ['buenos dias', 'saludo'],
+    // La pregunta de Alberto del 28/09/2026, tal cual.
+    ['ya puede publicar directamente en tiktok, fb, instagram etc?', 'publicar_estado'],
+    ['que falta para publicar en instagram', 'publicar_estado'],
+    ['¿puedo publicar en TikTok?', 'publicar_estado'],
   ]
 
   for (const [frase, esperada] of casos) {

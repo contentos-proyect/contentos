@@ -78,6 +78,8 @@ const MATIZ: Record<Habilidad, string> = {
   videos:
     'PREGUNTAR dónde ver el vídeo ya generado: cuántos hay, formato, gancho; no es "biblioteca"',
   saludo: 'un simple hola, sin pedir nada más',
+  publicar_estado:
+    'PREGUNTAR si ya puede publicar solo en cada red y qué falta; NO es publicar ni programar',
   imagen: 'DIBUJAR una imagen nueva a partir de una descripción',
   adaptar: 'recortar una imagen que YA existe a otro formato; no dibuja nada nuevo',
   rotular: 'escribir un texto ENCIMA de una imagen que ya existe',

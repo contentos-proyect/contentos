@@ -208,6 +208,16 @@ export const CATALOGO: FichaCatalogo[] = [
     ejemplo: 'dónde puedo ver el vídeo generado',
   },
   {
+    tipo: 'publicar_estado',
+    titulo: 'Publicar solo',
+    descripcion:
+      'PREGUNTAR si ya se puede publicar solo en cada red (YouTube, Instagram, Facebook, TikTok) y qué falta. No publica nada',
+    ambito: 'proyecto',
+    riesgo: 'leer',
+    args: {},
+    ejemplo: '¿qué falta para publicar en Instagram?',
+  },
+  {
     tipo: 'saludo',
     titulo: 'Saludo',
     descripcion: 'un simple hola, sin pedir nada más',

@@ -2,7 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { cifrar, type ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { StepContext } from '@contentos/engine'
-import { canalesDeInstagram, canalesDeYoutube, createDescubrirCanales } from './canales'
+import {
+  canalesDeFacebook,
+  canalesDeInstagram,
+  canalesDeYoutube,
+  createDescubrirCanales,
+} from './canales'
 
 let h: TestHarness
 let P: ProjectId
@@ -115,6 +120,22 @@ describe('leer lo que contesta cada plataforma', () => {
     respuestas[YT] = { status: 403, body: { error: 'forbidden' } }
     await expect(canalesDeYoutube('t', buscar)).rejects.toThrow(/403/)
   })
+
+  it('Facebook: una página por item, sin mirar si tiene Instagram detrás', async () => {
+    respuestas[META] = {
+      status: 200,
+      body: {
+        data: [
+          { id: 'PAGE1', name: 'La Tienda', instagram_business_account: { id: '178' } },
+          { id: 'PAGE2', name: 'Solo página' },
+        ],
+      },
+    }
+    expect(await canalesDeFacebook('t', buscar)).toEqual([
+      { platform: 'facebook', externalId: 'PAGE1', handle: null, nombre: 'La Tienda' },
+      { platform: 'facebook', externalId: 'PAGE2', handle: null, nombre: 'Solo página' },
+    ])
+  })
 })
 
 describe('channels.discover', () => {
@@ -125,36 +146,43 @@ describe('channels.discover', () => {
     expect(pedidas).toEqual([])
   })
 
-  it('da de alta YouTube e Instagram de las cuentas conectadas, una vez', async () => {
+  it('da de alta YouTube, Instagram y la página de Facebook de las cuentas conectadas, una vez', async () => {
     await conectar('google', 'token-google')
     await conectar('meta', 'token-meta')
     respuestas[YT] = { status: 200, body: { items: [{ id: 'UC1', snippet: { title: 'Kids' } }] } }
     respuestas[META] = {
       status: 200,
       body: {
-        data: [{ name: 'Pag', instagram_business_account: { id: '178', username: 'tienda' } }],
+        data: [
+          {
+            id: 'PAGE1',
+            name: 'Pag',
+            instagram_business_account: { id: '178', username: 'tienda' },
+          },
+        ],
       },
     }
 
     const r = (await descubrir()) as { nuevos: string[]; fallos: string[] }
-    expect(r.nuevos).toHaveLength(2)
+    expect(r.nuevos).toHaveLength(3)
     expect(r.fallos).toEqual([])
     expect(await canales()).toEqual([
+      { platform: 'facebook', external_account_id: 'PAGE1', handle: null, status: 'connected' },
       { platform: 'instagram', external_account_id: '178', handle: '@tienda', status: 'connected' },
       { platform: 'youtube', external_account_id: 'UC1', handle: null, status: 'connected' },
     ])
-    expect(emitidos.filter((k) => k === 'channel.connected')).toHaveLength(2)
+    expect(emitidos.filter((k) => k === 'channel.connected')).toHaveLength(3)
 
     // La segunda vuelta —el mantenimiento— no duplica ni vuelve a anunciar.
     emitidos = []
     const otra = (await descubrir()) as { nuevos: string[]; encontrados: string[] }
     expect(otra.nuevos).toEqual([])
-    expect(otra.encontrados).toHaveLength(2)
-    expect(await canales()).toHaveLength(2)
+    expect(otra.encontrados).toHaveLength(3)
+    expect(await canales()).toHaveLength(3)
     expect(emitidos).toEqual([])
   })
 
-  it('si Meta falla, YouTube se da de alta igual y el fallo queda contado', async () => {
+  it('si Meta falla, YouTube se da de alta igual y los fallos de Instagram y Facebook quedan contados', async () => {
     await conectar('google', 'token-google')
     await conectar('meta', 'token-meta')
     respuestas[YT] = { status: 200, body: { items: [{ id: 'UC1' }] } }
@@ -163,6 +191,7 @@ describe('channels.discover', () => {
     const r = (await descubrir()) as { nuevos: string[]; fallos: string[] }
     expect(r.nuevos).toEqual(['youtube UC1'])
     expect(r.fallos[0]).toMatch(/^instagram: respondió 400/)
+    expect(r.fallos[1]).toMatch(/^facebook: respondió 400/)
     expect(emitidos).toContain('channel.discovery_failed')
   })
 

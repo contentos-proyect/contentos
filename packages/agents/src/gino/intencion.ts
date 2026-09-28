@@ -59,6 +59,13 @@ export type Habilidad =
   | 'videos'
   /** Un saludo suelto: no pide nada, solo dice hola. */
   | 'saludo'
+  /**
+   * Si ya se puede publicar solo en cada red y qué falta: publicador, claves de
+   * la app, cuenta conectada, pestillo `PUBLISH_LIVE` y nivel de autonomía.
+   * Es la pregunta que hizo Alberto el 28/09/2026 («¿ya puede publicar
+   * directamente en tiktok, fb, instagram?») y no tenía respuesta.
+   */
+  | 'publicar_estado'
   // --- Hacer. Lanza trabajo de verdad. ---
   /** Generar una imagen. */
   | 'imagen'
@@ -532,6 +539,24 @@ const REGLAS: Regla[] = [
       'el video que hiciste',
       'el video que has hecho',
       'mis videos',
+    ],
+  },
+  {
+    habilidad: 'publicar_estado',
+    // Preguntas, no órdenes: «publica a las 3pm» es una campaña y no casa con
+    // ninguna de estas; «qué se ha publicado» es `publicado`.
+    frases: [
+      'ya puede publicar',
+      'puede publicar',
+      'puedes publicar',
+      'puedo publicar',
+      'publicar directamente',
+      'publica solo',
+      'publicar solo',
+      'publicar de verdad',
+      'que falta para publicar',
+      'falta para publicar',
+      'listo para publicar',
     ],
   },
   {
@@ -1157,6 +1182,11 @@ export const MENU: FichaHabilidad[] = [
   { habilidad: 'conexiones', titulo: 'Conexiones', ejemplo: '¿ya está conectada Google?' },
   { habilidad: 'biblioteca', titulo: 'Biblioteca', ejemplo: 'qué imágenes hay' },
   { habilidad: 'videos', titulo: 'Vídeos', ejemplo: 'dónde puedo ver el vídeo generado' },
+  {
+    habilidad: 'publicar_estado',
+    titulo: 'Publicar solo',
+    ejemplo: '¿qué falta para publicar en Instagram?',
+  },
   {
     habilidad: 'imagen',
     titulo: 'Generar imagen',

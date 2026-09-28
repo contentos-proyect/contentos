@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { asProjectId, leerKek, medioValido } from '@contentos/core'
-import { leerObjeto, leerObjetoParcial, medidaDeObjeto } from '@contentos/db'
+import { asProjectId, leerKek, medioValido, type ProjectId } from '@contentos/core'
+import { leerObjetoParcial, medidaDeObjeto } from '@contentos/db'
 import { db } from '../../../../lib/engine'
-import { resolverRango } from '../../../../lib/rango'
+import { resolverRango, TOPE_RANGO_BYTES } from '../../../../lib/rango'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,8 +20,21 @@ export const dynamic = 'force-dynamic'
  * También sirve `Range` (RFC 7233, un solo tramo): el `<video>` del navegador
  * lo pide para poder buscar por la barra, y Safari directamente no reproduce
  * nada si la primera respuesta no es 206. El recorte a 4 MB (`lib/rango.ts`)
- * es el límite de respuesta de las funciones de Vercel, no un capricho: sin
- * él, pedir 'bytes=0-' en un vídeo de 6 MB tiraría la función entera.
+ * es el límite de respuesta de las funciones de Vercel para una respuesta NO
+ * transmitida, no un capricho: sin él, pedir 'bytes=0-' en un vídeo de 6 MB
+ * tiraría la función entera.
+ *
+ * Meta, en cambio, descarga el vídeo de un Reel o de una página SIN `Range`:
+ * pide la URL entera de una vez. Ese límite de 4,5 MB es del payload de la
+ * respuesta, y la documentación de Vercel confirma que una función que
+ * TRANSMITE su respuesta —no la arma entera en memoria y la devuelve de una
+ * vez— no está sujeta a él (sí sigue estándolo el cuerpo de la petición, lo
+ * que aquí no aplica: esto es una descarga, no una subida). Por eso la rama
+ * sin `Range` no trae el objeto entero a un `Buffer` y lo devuelve: arma un
+ * `ReadableStream` que lo va leyendo de la base en tramos del mismo tamaño que
+ * un `Range` (`TOPE_RANGO_BYTES`) y los va encolando, así que un vídeo de
+ * hasta 8 MB —el techo de la tabla `objects`, migración 0016— llega entero sin
+ * que la función tenga que sostenerlo de golpe.
  */
 export async function GET(
   request: Request,
@@ -51,18 +64,19 @@ export async function GET(
 
   const database = await db()
 
-  // Sin Range: el comportamiento de siempre, objeto entero. Con Range hace
-  // falta el tamaño total ANTES de decidir nada —el 416 y el recorte a 4 MB
-  // dependen de él— así que se pide aparte y sin el cuerpo.
+  // El tamaño total hace falta ANTES de decidir nada, con Range o sin él: sin
+  // Range es el `Content-Length` de la transmisión; con Range, el 416 y el
+  // recorte a 4 MB dependen de él. Se pide aparte y sin el cuerpo.
+  const medida = await database.withProject(projectId, (sql) => medidaDeObjeto(sql, firmado.key))
+  if (!medida) return noEsta()
+
   const rangoHeader = request.headers.get('range')
   if (!rangoHeader) {
-    const objeto = await database.withProject(projectId, (sql) => leerObjeto(sql, firmado.key))
-    if (!objeto) return noEsta()
-    return new NextResponse(Buffer.from(objeto.body), {
+    return new NextResponse(flujoDelObjeto(database, projectId, firmado.key, medida.bytes), {
       status: 200,
       headers: {
-        'Content-Type': objeto.mimeType,
-        'Content-Length': String(objeto.bytes),
+        'Content-Type': medida.mimeType,
+        'Content-Length': String(medida.bytes),
         // El <video> del navegador solo pide Range si anuncia antes que se
         // admite; sin esta cabecera, Safari ni lo intenta.
         'Accept-Ranges': 'bytes',
@@ -73,9 +87,6 @@ export async function GET(
       },
     })
   }
-
-  const medida = await database.withProject(projectId, (sql) => medidaDeObjeto(sql, firmado.key))
-  if (!medida) return noEsta()
 
   const rango = resolverRango(rangoHeader, medida.bytes)
   // `rango` solo es `null` sin cabecera Range, y aquí ya se sabe que la hay:
@@ -106,6 +117,42 @@ export async function GET(
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
+    },
+  })
+}
+
+/**
+ * Lee un objeto de la base en tramos de `TOPE_RANGO_BYTES` y los va
+ * encolando, para que la respuesta salga TRANSMITIDA en vez de como un
+ * `Buffer` entero armado en memoria (el porqué está en la documentación de la
+ * ruta, arriba).
+ */
+function flujoDelObjeto(
+  database: Awaited<ReturnType<typeof db>>,
+  projectId: ProjectId,
+  key: string,
+  bytes: number,
+): ReadableStream<Uint8Array> {
+  let leido = 0
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (leido >= bytes) {
+        controller.close()
+        return
+      }
+      const longitud = Math.min(TOPE_RANGO_BYTES, bytes - leido)
+      const trozo = await database.withProject(projectId, (sql) =>
+        leerObjetoParcial(sql, key, leido, longitud),
+      )
+      if (!trozo) {
+        // El objeto desapareció entre medirlo y leerlo: mejor cortar el flujo
+        // con un error que mandar menos bytes de los que dijo `Content-Length`
+        // sin que quien lo descarga se entere de que salió mal.
+        controller.error(new Error(`el objeto ${key} desapareció durante la transmisión`))
+        return
+      }
+      controller.enqueue(Buffer.from(trozo.body))
+      leido += longitud
     },
   })
 }

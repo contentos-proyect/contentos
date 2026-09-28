@@ -47,10 +47,13 @@ export const CADENCIA_POR_DEFECTO: Cadencia = {
  */
 export const FORMATO_POR_CANAL: Record<string, string> = {
   youtube: 'long',
-  // Carrusel y no reel: es el formato de Instagram que el sistema puede hacer
-  // de punta a punta sin el carril de vídeo —diseños sobre las fotos de la
-  // marca— y el que más se guarda y se comparte en el muro. El reel vuelve
-  // cuando haya quien lo renderice y publicador que lo suba.
+  // Carrusel y no reel como formato POR DEFECTO del hueco: sigue siendo lo que
+  // el sistema puede hacer de punta a punta sin el carril de vídeo —diseños
+  // sobre las fotos de la marca— y lo que más se guarda y se comparte en el
+  // muro. Ya hay publicador para el Reel (`InstagramPublisher.publishReel`):
+  // cuando el guion trae un vídeo renderizado, `elegirArchivo` (`publish/
+  // handlers.ts`) lo elige igual y sale como Reel sin que este formato por
+  // defecto tenga que cambiar.
   instagram: 'carousel',
   tiktok: 'short',
   facebook: 'post',

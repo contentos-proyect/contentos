@@ -823,10 +823,17 @@ export const PUBLISH_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       uses: 'publish.send',
       needs: ['plan'],
       capability: 'PUBLISH',
-      // Subir un vídeo dura minutos: no cabe en una función serverless.
-      lane: 'heavy',
+      // En el carril normal (Vercel), NO en el pesado. Antes iba al pesado
+      // «porque subir un vídeo dura minutos», pero el corredor de GitHub
+      // Actions no tiene CONTENTOS_KEK (no descifra los tokens de YouTube ni
+      // Meta), ni las claves de las apps, ni CONTENTOS_URL, ni el pestillo
+      // PUBLISH_LIVE: todo envío habría salido simulado o fallado. Los vídeos
+      // caben en 8 MB (tabla `objects`), subirlos a YouTube son segundos dentro
+      // de los 300 s del latido, y lo que tarda de verdad —Instagram procesando
+      // un Reel— no se espera: el paso se aplaza (`ctx.deferUntil`) y el
+      // siguiente latido pregunta por el mismo contenedor.
       priority: 6,
-      timeoutS: 1800,
+      timeoutS: 240,
       retries: 0,
     },
   ],

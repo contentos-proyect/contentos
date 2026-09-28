@@ -22,15 +22,12 @@ import { accesoGoogle, PROVEEDOR_GOOGLE } from '../google/acceso'
  * - No da de baja canales que la plataforma ya no devuelve. Una respuesta vacía
  *   por un permiso a medias no es lo mismo que una cuenta borrada, y marcar
  *   como revocado lo que solo no se pudo leer pararía envíos que iban bien.
- * - No crea páginas de Facebook. Hoy no hay adaptador ni permiso para publicar
- *   en ellas, y un canal conectado hace que el plan le reserve huecos: serían
- *   piezas escritas para un sitio al que nunca van a llegar.
  * - Un proveedor que falla no tumba al otro. Cada uno se intenta aparte y su
  *   fallo se cuenta en la salida, que es lo que lee quien lo lanzó.
  */
 
 export interface CanalDescubierto {
-  platform: 'youtube' | 'instagram'
+  platform: 'youtube' | 'instagram' | 'facebook'
   externalId: string
   handle: string | null
   nombre: string | null
@@ -120,6 +117,34 @@ export async function canalesDeInstagram(
 }
 
 /**
+ * Las páginas de Facebook que gestiona la cuenta de Meta conectada. Mismo
+ * `/me/accounts` que `canalesDeInstagram` — una llamada aparte y no la misma
+ * porque cada `Fuente` de la tabla de abajo se intenta y se cuenta por su
+ * cuenta, y una página sin Instagram detrás sigue siendo un destino válido
+ * para publicar.
+ */
+export async function canalesDeFacebook(
+  token: string,
+  buscar: Buscar = fetch,
+  signal?: AbortSignal,
+): Promise<CanalDescubierto[]> {
+  const cuerpo = (await pedir(
+    buscar,
+    `${GRAPH}/me/accounts?fields=id,name&limit=50`,
+    token,
+    signal,
+  )) as { data?: { id?: string; name?: string }[] }
+  return (cuerpo.data ?? [])
+    .filter((p): p is { id: string; name?: string } => Boolean(p.id))
+    .map((p) => ({
+      platform: 'facebook' as const,
+      externalId: p.id,
+      handle: null,
+      nombre: p.name ?? null,
+    }))
+}
+
+/**
  * Por qué Meta dice que no. Un «API access blocked» no distingue entre un
  * token caducado, un permiso que falta o una app que Meta ha frenado, y cada
  * cosa se arregla en un sitio distinto. Se le pregunta a `debug_token` con la
@@ -205,6 +230,14 @@ const FUENTES: readonly Fuente[] = [
     listar: canalesDeInstagram,
     diagnosticar: diagnosticoDeMeta,
   },
+  {
+    provider: 'meta',
+    plataforma: 'facebook',
+    token: async (ctx) =>
+      (await leerCredencial(ctx.db, ctx.scope.projectId, 'meta'))?.accessToken ?? null,
+    listar: canalesDeFacebook,
+    diagnosticar: diagnosticoDeMeta,
+  },
 ]
 
 export interface DescubrirDeps {
@@ -242,7 +275,9 @@ export function createDescubrirCanales(deps: DescubrirDeps = {}): StepHandler {
         fallos.push(
           fuente.plataforma === 'instagram'
             ? 'instagram: la cuenta de Meta no tiene ninguna cuenta profesional de Instagram vinculada a una página'
-            : 'youtube: la cuenta de Google no tiene canal de YouTube',
+            : fuente.plataforma === 'facebook'
+              ? 'facebook: la cuenta de Meta no administra ninguna página'
+              : 'youtube: la cuenta de Google no tiene canal de YouTube',
         )
         continue
       }

@@ -11,6 +11,7 @@ import {
 } from '@contentos/agents'
 import { AVISO_HORA, euros, hace, horaDelHueco } from './formato'
 import { hrefProyecto } from './modules'
+import { leerConfig } from './config'
 import {
   absenceDigest,
   analiticaProyecto,
@@ -741,6 +742,93 @@ export async function responderLectura(
       )
     }
 
+    case 'publicar_estado': {
+      // «¿Ya puede publicar directamente en TikTok, Facebook, Instagram?»
+      // (28/09/2026). Red por red, lo que de verdad decide si sale algo:
+      // que exista publicador, que la app tenga sus claves, que la cuenta
+      // esté conectada y como canal, y encima de todo el pestillo y el nivel.
+      const { credenciales, fallo } = await conexionesProyecto(proyecto.id)
+      const canales = await canalesProyecto(proyecto.id)
+      const config = await leerConfig(proyecto.id)
+      const enVivo = process.env['PUBLISH_LIVE'] === 'true'
+      const nivel = config.autonomy['PUBLISH'] ?? 1
+      const metaBloqueada = /API access blocked/i.test(fallo?.texto ?? '')
+      const conectado = (p: string) => credenciales.some((c) => c.provider === p)
+      const canal = (p: string) =>
+        canales.find((c) => c.platform === p && c.status === 'connected') ?? null
+
+      const REDES = [
+        {
+          red: 'YouTube',
+          platform: 'youtube',
+          proveedor: 'google',
+          env: 'GOOGLE_CLIENT_ID',
+          publicador: true,
+        },
+        {
+          red: 'Instagram',
+          platform: 'instagram',
+          proveedor: 'meta',
+          env: 'META_APP_ID',
+          publicador: true,
+        },
+        {
+          red: 'Facebook',
+          platform: 'facebook',
+          proveedor: 'meta',
+          env: 'META_APP_ID',
+          publicador: true,
+        },
+        {
+          red: 'TikTok',
+          platform: 'tiktok',
+          proveedor: 'tiktok',
+          env: 'TIKTOK_CLIENT_KEY',
+          publicador: false,
+        },
+      ] as const
+
+      const listas: string[] = []
+      const lineas = REDES.map((r) => {
+        const falta: string[] = []
+        if (!r.publicador) falta.push('que ContentOS sepa publicar ahí (en camino)')
+        if (!process.env[r.env]) falta.push('las claves de la app')
+        if (!conectado(r.proveedor)) falta.push('conectar la cuenta')
+        else if (r.proveedor === 'meta' && metaBloqueada)
+          falta.push('que Meta desbloquee la API de la app')
+        else if (!canal(r.platform)) falta.push('que aparezca la cuenta como canal')
+        if (falta.length === 0) {
+          listas.push(r.red)
+          const c = canal(r.platform)
+          return `${r.red}: lista${c?.handle ? ` (${c.handle})` : ''}.`
+        }
+        return `${r.red}: necesita ${falta.length > 1 ? `${falta.slice(0, -1).join(', ')} y ${falta.at(-1)}` : falta[0]}.`
+      })
+
+      lineas.push(
+        enVivo
+          ? 'Publicar de verdad está ACTIVADO.'
+          : 'Publicar de verdad está APAGADO (PUBLISH_LIVE): todo lo que apruebes se simula.',
+      )
+      lineas.push(
+        nivel >= 3
+          ? 'Nivel de publicar 3: publica solo, sin preguntarte.'
+          : nivel >= 1
+            ? `Nivel de publicar ${nivel}: cada pieza espera tu aprobación.`
+            : 'Nivel de publicar 0: no publica nada.',
+      )
+
+      const titular =
+        listas.length === 0
+          ? 'Todavía no puede publicar en ninguna red.'
+          : !enVivo
+            ? `Listo en ${listas.join(' y ')}, pero en modo ensayo: nada sale de verdad aún.`
+            : nivel >= 3
+              ? `Publica solo en ${listas.join(' y ')}.`
+              : `Publica en ${listas.join(' y ')} cuando apruebas cada pieza.`
+      return con(titular, lineas, ir('conexiones'))
+    }
+
     case 'videos': {
       // Pregunta puntual, no el recuento de la biblioteca: «disponible» es la
       // misma condición que usa el publicador (`status = 'done' and object_key
@@ -771,12 +859,30 @@ export async function responderLectura(
       // Cuatro sugerencias copiables, no la lista entera: un saludo es la
       // primera frase de alguien que no sabe qué preguntar, y una lista de
       // veinte habilidades ahí encima intimida más que ayuda.
-      return con('Hola. Dime qué necesitas y te lo cuento con lo que hay en la base.', [
+      const sugerencias = [
         `Prueba: «${MENU.find((m) => m.habilidad === 'resumen')?.ejemplo}».`,
-        `O: «${MENU.find((m) => m.habilidad === 'publicado')?.ejemplo}».`,
+        `O: «${MENU.find((m) => m.habilidad === 'publicar_estado')?.ejemplo}».`,
         `O: «${MENU.find((m) => m.habilidad === 'videos')?.ejemplo}».`,
         `Y si quieres que haga algo: «${MENU.find((m) => m.habilidad === 'imagen')?.ejemplo}».`,
-      ])
+      ]
+      // Lo primero que hay que saber al llegar: si algo está parado esperándote.
+      // Un saludo que no lo dice deja una pieza lista caducando en la bandeja.
+      const esperando = (await aprobacionesPendientes()).filter((a) => a.projectId === proyecto.id)
+      if (esperando.length > 0) {
+        return con(
+          `Hola. Tienes ${plural(esperando.length, 'cosa esperando', 'cosas esperando')} tu aprobación.`,
+          [
+            `${plural(
+              esperando.reduce((n, a) => n + a.envios.length, 0),
+              'publicación lista',
+              'publicaciones listas',
+            )} para salir en cuanto digas que sí.`,
+            ...sugerencias.slice(0, 2),
+          ],
+          { href: '/aprobaciones', texto: 'Ver las aprobaciones' },
+        )
+      }
+      return con('Hola. Dime qué necesitas y te lo cuento con lo que hay en la base.', sugerencias)
     }
 
     default:

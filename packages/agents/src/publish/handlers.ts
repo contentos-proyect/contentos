@@ -1,5 +1,5 @@
 import type { StepHandler } from '@contentos/engine'
-import { instanteUtc } from '@contentos/core'
+import { ContentOsError, instanteUtc } from '@contentos/core'
 import {
   componerDescripcion,
   decidirReintento,
@@ -64,6 +64,12 @@ interface FilaPublicacion {
   scheduled_for: Date | null
   asset_ids: string[]
 }
+
+/** El prefijo con el que `publish.plan` marca un vídeo guardado como objeto. */
+const PREFIJO_OBJETO = 'objeto:'
+
+/** A quién hay que firmarle la URL del vídeo en vez de dejarle subir bytes. */
+const PLATAFORMAS_CON_URL_DE_VIDEO = new Set(['instagram', 'facebook'])
 
 function buscarPublisher(
   ctx: Parameters<StepHandler>[0],
@@ -378,15 +384,23 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
         return {
           enviadas: 0,
           revisar: 0,
+          procesando: 0,
           fallos: [] as string[],
           motivo: `nada que enviar todavía: lo próximo sale a las ${proximo.scheduled_for.toISOString()}`,
         }
       }
-      return { enviadas: 0, revisar: 0, fallos: [] as string[], motivo: 'nada pendiente' }
+      return {
+        enviadas: 0,
+        revisar: 0,
+        procesando: 0,
+        fallos: [] as string[],
+        motivo: 'nada pendiente',
+      }
     }
 
     let enviadas = 0
     let revisar = 0
+    let procesando = 0
     const fallos: string[] = []
 
     for (const pub of pendientes) {
@@ -394,14 +408,24 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
       const resultado = await enviarUna(ctx, deps, pub)
       if (resultado === 'enviada') enviadas++
       else if (resultado === 'revisar') revisar++
+      else if (resultado === 'procesando') procesando++
       else fallos.push(resultado)
     }
 
-    return { enviadas, revisar, fallos, motivo: null }
+    // Algo quedó a medio procesar en la plataforma: el paso se aplaza en vez
+    // de terminar, igual que con `scheduled_for`. Sin esto, con `retries: 0`,
+    // el Reel se quedaba «publicando» hasta que el mantenimiento lo recogiera
+    // horas después. El reloj vuelve a mirar en su siguiente latido.
+    if (procesando > 0) ctx.deferUntil(new Date(Date.now() + ESPERA_PROCESADO_MS))
+
+    return { enviadas, revisar, procesando, fallos, motivo: null }
   }
 }
 
-type Desenlace = 'enviada' | 'revisar' | string
+/** Cuánto aplazar el envío mientras la plataforma procesa un vídeo. */
+const ESPERA_PROCESADO_MS = 3 * 60_000
+
+type Desenlace = 'enviada' | 'revisar' | 'procesando' | string
 
 async function enviarUna(
   ctx: Parameters<StepHandler>[0],
@@ -493,6 +517,20 @@ async function enviarUna(
     imagenes = firmadas
   }
 
+  // El vídeo, firmado igual, para la plataforma que no acepta que se le suba
+  // sino que lo va a buscar ella (Reels de Instagram, vídeo de Facebook).
+  // YouTube no entra aquí: a esa sube los bytes con `ArchivoLocal`, y firmarle
+  // una URL que nunca usa sería trabajo tirado.
+  let videoUrl: string | undefined
+  if (
+    pub.media_path?.startsWith(PREFIJO_OBJETO) &&
+    PLATAFORMAS_CON_URL_DE_VIDEO.has(pub.platform)
+  ) {
+    const firmada = videoUrlFirmada(ctx, deps, pub.media_path)
+    if (!firmada.ok) return await marcarFallo(ctx, pub, firmada.motivo)
+    videoUrl = firmada.url
+  }
+
   try {
     const res = await publisher.publish({
       idempotencyKey: pub.idempotency_key,
@@ -501,6 +539,7 @@ async function enviarUna(
       hashtags: pub.hashtags,
       mediaPath: pub.media_path,
       ...(imagenes.length > 0 ? { imagenes } : {}),
+      ...(videoUrl ? { videoUrl } : {}),
       visibility: pub.visibility,
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     })
@@ -522,6 +561,17 @@ async function enviarUna(
         JSON.stringify({ motivo: msg }),
       ]),
     )
+    // La plataforma sigue procesando lo que ya se le mandó (un Reel tarda
+    // minutos). No es un fallo: es «vuelve luego», y quien vuelva preguntará
+    // por el mismo contenedor, que ya está apuntado en la memoria de subida.
+    if (
+      err instanceof ContentOsError &&
+      err.class === 'retryable' &&
+      err.retryAfterMs !== null &&
+      err.detail?.['contenedor']
+    ) {
+      return 'procesando'
+    }
     return msg
   }
 }
@@ -647,6 +697,31 @@ export function createPublishReconcile(deps: PublishDeps): StepHandler {
     }
     return { revisadas: colgadas.length, cerradas, aRevisar, descartados }
   }
+}
+
+/**
+ * La URL firmada del vídeo de `media_path`, para la plataforma que lo
+ * descarga en vez de que se le suba. Mismo `deps.urlDeMedio` que las
+ * imágenes, misma caducidad de una hora, firmada aquí y no al planificar por
+ * el mismo motivo: un envío aprobado al día siguiente no puede apuntar a una
+ * URL que ya caducó.
+ */
+function videoUrlFirmada(
+  ctx: Parameters<StepHandler>[0],
+  deps: PublishDeps,
+  mediaPath: string,
+): { ok: true; url: string } | { ok: false; motivo: string } {
+  if (!deps.urlDeMedio)
+    return { ok: false, motivo: 'este proceso no sabe firmar URLs de la biblioteca' }
+  const key = mediaPath.slice(PREFIJO_OBJETO.length)
+  const url = deps.urlDeMedio(ctx.scope.projectId, key)
+  if (!url) {
+    return {
+      ok: false,
+      motivo: 'no se pudo firmar la URL del vídeo (falta CONTENTOS_URL o la clave maestra)',
+    }
+  }
+  return { ok: true, url }
 }
 
 /**

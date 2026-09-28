@@ -80,7 +80,11 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     // propio botón: pedir un permiso que la app no tiene añadido hace que
     // Facebook rechace el diálogo entero con «Invalid Scopes».
     scopes: ['instagram_basic', 'pages_show_list', 'pages_read_engagement', 'business_management'],
-    publicar: ['instagram_content_publish'],
+    // `pages_manage_posts` es el de publicar EN LA PÁGINA (vídeo y foto de
+    // Facebook); va aquí y no en `scopes` por el mismo motivo que
+    // `instagram_content_publish`: pedirlo sin tenerlo añadido en la app tira
+    // abajo el diálogo entero con «Invalid Scopes».
+    publicar: ['instagram_content_publish', 'pages_manage_posts'],
     envId: 'META_APP_ID',
     envSecret: 'META_APP_SECRET',
     comoObtener: [

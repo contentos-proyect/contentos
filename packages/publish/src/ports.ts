@@ -42,6 +42,15 @@ export interface PublishRequest {
    * (`core/medios.ts`): Instagram no acepta subidas, pide dónde ir a buscarlas.
    */
   imagenes?: readonly string[]
+  /**
+   * La URL pública y firmada del vídeo de `mediaPath`, para la plataforma que
+   * tampoco acepta que se le suba un vídeo y solo sabe ir a buscarlo (Reels de
+   * Instagram, vídeo de Facebook). YouTube no la usa: a esa sube los bytes
+   * directamente con `ArchivoLocal`. `null` cuando no se pudo firmar —falta
+   * `CONTENTOS_URL` o la clave maestra— para que el publicador lo diga en vez
+   * de intentar descargar de una URL que no existe.
+   */
+  videoUrl?: string | null
   /** Publicación programada. `null` = ahora. */
   scheduledFor?: Date | null
   /**

@@ -28,8 +28,13 @@ import type { MemoriaDeSubida } from './youtube'
  *   qué id — hay que preguntar a una persona; si dice otra cosa, no salió.
  * - `ig:media:<id>` → publicado, y se sabe cuál es.
  *
- * Por ahora imagen y carrusel. Los reels necesitan que Instagram descargue un
- * vídeo, y un vídeo no cabe en la respuesta de una función de Vercel.
+ * Imagen, carrusel y Reels. El Reel es el caso que rompe el resto del diseño:
+ * Instagram tarda MINUTOS en descargar y procesar un vídeo, y el envío corre
+ * dentro del latido de Vercel. Por eso el contenedor se apunta en memoria
+ * ANTES de esperar nada, se espera solo un rato (`esperaReelMs`), y si no
+ * terminó el error es reintentable: `publish.send` aplaza el paso y el
+ * siguiente latido pregunta por el MISMO contenedor —nunca crea uno nuevo, que
+ * sería pedirle a Instagram que descargue el vídeo otra vez—.
  */
 
 export interface InstagramOptions {
@@ -42,6 +47,19 @@ export interface InstagramOptions {
   /** Cuánto esperar a que Instagram termine de descargar las imágenes. */
   esperaMaxMs?: number
   pausaMs?: number
+  /**
+   * Cuánto esperar, COMO MUCHO, a que un Reel termine de procesarse dentro de
+   * esta llamada. Un minuto: `publish.send` corre dentro del latido de Vercel
+   * (300 s para TODO lo que haga ese latido). Si no terminó, el error
+   * reintentable lleva `retryAfterMs` y el contenedor, `publish.send` lo toma
+   * por «procesando» y aplaza el paso: el siguiente latido pregunta por el
+   * MISMO contenedor. El procesado real suele tardar de 30 s a pocos minutos.
+   */
+  esperaReelMs?: number
+  /** Pausa entre preguntas por el estado del Reel. */
+  pausaReelMs?: number
+  /** Cuánto esperar antes de que el motor vuelva a preguntar por el Reel. */
+  reintentoReelMs?: number
   version?: string
 }
 
@@ -58,42 +76,36 @@ interface ErrorGraph {
   error_user_msg?: string
 }
 
-/** Clasifica un error de Graph por lo que hay que hacer con él, no por su texto. */
-function clasificar(status: number, e: ErrorGraph | undefined): ContentOsError {
+/**
+ * Clasifica un error de Graph por lo que hay que hacer con él, no por su
+ * texto. Instagram y Facebook comparten la misma API y los mismos códigos —
+ * los dos son Graph—, así que `facebook.ts` reutiliza esta función con su
+ * propio nombre de proveedor en vez de duplicarla.
+ */
+export function clasificarGraph(
+  status: number,
+  e: ErrorGraph | undefined,
+  provider: string,
+): ContentOsError {
   const code = e?.code ?? 0
   const motivo = e?.error_user_msg || e?.message || `respondió ${status}`
+  const nombre = provider === 'facebook' ? 'Facebook' : 'Instagram'
   const detail = { status, code, subcode: e?.error_subcode ?? null, type: e?.type ?? null }
   // 190: token caducado o revocado. 10 y 200: falta un permiso. Ninguno se
   // arregla reintentando: hay que volver a conectar la cuenta.
   if (code === 190 || code === 10 || code === 200 || status === 401 || status === 403) {
-    return new ContentOsError(`Instagram: ${motivo}`, {
-      class: 'needs_auth',
-      provider: 'instagram',
-      detail,
-    })
+    return new ContentOsError(`${nombre}: ${motivo}`, { class: 'needs_auth', provider, detail })
   }
   // 4, 17, 32 y 613: techos de uso. Instagram además limita a 100 publicaciones
   // por API al día y por cuenta.
   if ([4, 17, 32, 613].includes(code) || status === 429) {
-    return new ContentOsError(`Instagram: ${motivo}`, {
-      class: 'rate_limited',
-      provider: 'instagram',
-      detail,
-    })
+    return new ContentOsError(`${nombre}: ${motivo}`, { class: 'rate_limited', provider, detail })
   }
   if (status >= 500 || code === 1 || code === 2) {
-    return new ContentOsError(`Instagram: ${motivo}`, {
-      class: 'retryable',
-      provider: 'instagram',
-      detail,
-    })
+    return new ContentOsError(`${nombre}: ${motivo}`, { class: 'retryable', provider, detail })
   }
   // El resto es la petición: una imagen que no cumple, un pie demasiado largo.
-  return new ContentOsError(`Instagram: ${motivo}`, {
-    class: 'terminal',
-    provider: 'instagram',
-    detail,
-  })
+  return new ContentOsError(`${nombre}: ${motivo}`, { class: 'terminal', provider, detail })
 }
 
 /** El pie: el texto y, detrás, las etiquetas que quepan. */
@@ -143,7 +155,7 @@ export class InstagramPublisher implements Publisher {
       ...(signal ? { signal } : {}),
     })
     const json = (await res.json().catch(() => ({}))) as { error?: ErrorGraph } & T
-    if (!res.ok || json.error) throw clasificar(res.status, json.error)
+    if (!res.ok || json.error) throw clasificarGraph(res.status, json.error, 'instagram')
     return json
   }
 
@@ -169,10 +181,22 @@ export class InstagramPublisher implements Publisher {
     }
   }
 
-  /** Espera a que Instagram haya descargado el contenedor. */
-  private async listo(id: string, signal?: AbortSignal): Promise<void> {
-    const limite = Date.now() + (this.opts.esperaMaxMs ?? 60_000)
-    const pausa = this.opts.pausaMs ?? 2_000
+  /**
+   * Espera a que Instagram haya descargado el contenedor.
+   *
+   * El Reel pasa su propia espera y su propia pausa: una imagen se prepara en
+   * segundos; un vídeo, en minutos, y preguntar cada 2 s durante minutos sería
+   * gastar cuota de Graph en algo que no va a cambiar tan rápido.
+   */
+  private async listo(
+    id: string,
+    signal?: AbortSignal,
+    esperaMaxMsOverride?: number,
+    retryAfterMsOverride?: number,
+    pausaMsOverride?: number,
+  ): Promise<void> {
+    const limite = Date.now() + (esperaMaxMsOverride ?? this.opts.esperaMaxMs ?? 60_000)
+    const pausa = pausaMsOverride ?? this.opts.pausaMs ?? 2_000
     for (;;) {
       const { status_code } = await this.llamar<{ status_code?: string }>(
         'GET',
@@ -183,14 +207,19 @@ export class InstagramPublisher implements Publisher {
       if (status_code === 'FINISHED' || status_code === 'PUBLISHED' || !status_code) return
       if (status_code === 'ERROR' || status_code === 'EXPIRED') {
         throw new ContentOsError(
-          `Instagram no pudo preparar la imagen (${status_code}). Suele ser una URL que no pudo descargar o un formato que no admite.`,
+          `Instagram no pudo preparar la publicación (${status_code}). Suele ser una URL que no pudo descargar o un formato que no admite.`,
           { class: 'terminal', provider: 'instagram', detail: { contenedor: id, status_code } },
         )
       }
       if (Date.now() > limite) {
+        // Sin `retryAfterMsOverride` —el caso de siempre, una imagen— el motor
+        // decide cuánto esperar. Con él —un Reel— se le dice cuánto, porque el
+        // procesado real tarda minutos y reintentar cada pocos segundos sería
+        // machacar la API de Graph preguntando por algo que no va a cambiar.
         throw new ContentOsError('Instagram tardó demasiado en preparar la publicación', {
           class: 'retryable',
           provider: 'instagram',
+          retryAfterMs: retryAfterMsOverride ?? null,
           detail: { contenedor: id, status_code },
         })
       }
@@ -198,15 +227,83 @@ export class InstagramPublisher implements Publisher {
     }
   }
 
-  async publish(req: PublishRequest): Promise<PublishResult> {
-    const imagenes = [...(req.imagenes ?? [])]
-    if (imagenes.length === 0) {
+  /**
+   * El Reel: un contenedor de vídeo, que Instagram tarda MINUTOS en descargar
+   * y procesar. La función no se queda esperando ese rato: espera un poco
+   * (`esperaReelMs`, corto a propósito) por si ya hubiera terminado, y si no,
+   * lanza un error reintentable con `retryAfterMs` para que sea el motor quien
+   * decida cuándo volver a preguntar.
+   *
+   * El contenedor se reutiliza entre reintentos. Si `memoria` ya tiene uno
+   * apuntado para esta marca de idempotencia, es ESE al que se pregunta —
+   * crear uno nuevo sería pedirle a Instagram que descargue el vídeo otra vez,
+   * y el vídeo no es pequeño—.
+   */
+  private async publishReel(req: PublishRequest): Promise<PublishResult> {
+    if (!req.videoUrl) {
       throw new ContentOsError(
-        req.mediaPath
-          ? 'Instagram: los reels todavía no se publican desde ContentOS; solo imagen y carrusel'
-          : 'Instagram: este envío no tiene ninguna imagen',
+        'Instagram: falta la URL firmada del vídeo (no se pudo firmar: revisa CONTENTOS_URL y la clave maestra del proyecto)',
         { class: 'terminal', provider: 'instagram' },
       )
+    }
+
+    const ig = this.opts.igUserId
+    const pie = pieDeInstagram(req)
+
+    const previo = await this.opts.memoria?.recuperar(req.idempotencyKey)
+    const [, tipoPrevio, idPrevio] = previo ? previo.uri.split(':') : []
+
+    let contenedor: string
+    if (tipoPrevio === 'contenedor' && idPrevio) {
+      contenedor = idPrevio
+    } else {
+      contenedor = (
+        await this.llamar<{ id: string }>(
+          'POST',
+          `${ig}/media`,
+          { media_type: 'REELS', video_url: req.videoUrl, caption: pie, share_to_feed: 'true' },
+          req.signal,
+        )
+      ).id
+      // Apuntado ANTES de esperar: si el proceso muere aquí, el siguiente
+      // intento sabe que este contenedor ya existe y pregunta por ÉL.
+      await this.opts.memoria?.recordar(req.idempotencyKey, {
+        uri: `ig:contenedor:${contenedor}`,
+        bytes: 0,
+      })
+    }
+
+    await this.listo(
+      contenedor,
+      req.signal,
+      this.opts.esperaReelMs ?? 60_000,
+      this.opts.reintentoReelMs ?? 3 * 60_000,
+      this.opts.pausaReelMs ?? this.opts.pausaMs ?? 5_000,
+    )
+
+    const { id } = await this.llamar<{ id: string }>(
+      'POST',
+      `${ig}/media_publish`,
+      { creation_id: contenedor },
+      req.signal,
+    )
+    await this.opts.memoria?.recordar(req.idempotencyKey, { uri: `ig:media:${id}`, bytes: 1 })
+
+    const permalink = await this.enlace(id)
+    return { externalId: id, url: permalink, visibility: 'public' }
+  }
+
+  async publish(req: PublishRequest): Promise<PublishResult> {
+    // Un vídeo manda al Reel antes de mirar imágenes: una pieza con vídeo no
+    // trae imágenes a la vez, y `mediaPath` es la señal de que la hay.
+    if (req.mediaPath) return await this.publishReel(req)
+
+    const imagenes = [...(req.imagenes ?? [])]
+    if (imagenes.length === 0) {
+      throw new ContentOsError('Instagram: este envío no tiene ninguna imagen ni vídeo', {
+        class: 'terminal',
+        provider: 'instagram',
+      })
     }
     if (imagenes.length > MAX_CARRUSEL) imagenes.length = MAX_CARRUSEL
 

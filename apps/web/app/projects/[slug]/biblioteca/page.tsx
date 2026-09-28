@@ -4,6 +4,9 @@ import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { bibliotecaProyecto, videosDelProyecto } from '../../../../lib/queries'
 import { tamano, TOPE_BYTES } from '../../../../lib/subida'
+// Lleva el slug porque la ruta resuelve el objeto DENTRO de ese proyecto: la
+// clave sola no abre nada, ni siquiera sabiéndola.
+import { urlObjeto } from '../../../../lib/url-objeto'
 import {
   adaptarImagenAction,
   generarImagenAction,
@@ -63,19 +66,6 @@ function formatosHechos(variantes: string | null): Set<string> {
 /** Lo que se lee en la etiqueta de una derivada. */
 function etiquetaDeVariante(variante: string): string {
   return esRotulo(variante) ? `rótulo ${variante.slice(ROTULO.length)}` : soloFormato(variante)
-}
-
-/**
- * URL del archivo dentro del proyecto.
- *
- * Lleva el slug porque la ruta resuelve el objeto DENTRO de ese proyecto: la
- * clave sola no abre nada, ni siquiera sabiéndola.
- */
-function urlObjeto(slug: string, key: string): string {
-  return `/api/proyectos/${encodeURIComponent(slug)}/objetos/${key
-    .split('/')
-    .map((t) => encodeURIComponent(t))
-    .join('/')}`
 }
 
 function duracion(ms: number | null): string {

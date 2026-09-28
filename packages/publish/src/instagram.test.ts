@@ -134,12 +134,9 @@ describe('InstagramPublisher', () => {
     expect(creados[3]!.campos['caption']).toContain('#modainfantil')
   })
 
-  it('sin imágenes no inventa nada, y dice que los reels todavía no', async () => {
+  it('sin imágenes ni vídeo no inventa nada', async () => {
     const { f } = graphFalso()
-    await expect(publicador(f).publish({ ...pedido })).rejects.toThrow(/ninguna imagen/)
-    await expect(publicador(f).publish({ ...pedido, mediaPath: '/tmp/v.mp4' })).rejects.toThrow(
-      /reels/,
-    )
+    await expect(publicador(f).publish({ ...pedido })).rejects.toThrow(/ninguna imagen ni vídeo/)
   })
 
   it('un token caducado es «vuelve a conectar», no un reintento', async () => {
@@ -166,6 +163,82 @@ describe('InstagramPublisher', () => {
       externalAccountId: 'IG1',
       handle: '@tienda',
       displayName: 'Tienda',
+    })
+  })
+})
+
+describe('Reels', () => {
+  it('sin videoUrl no intenta descargar nada', async () => {
+    const { f } = graphFalso()
+    await expect(
+      publicador(f).publish({ ...pedido, mediaPath: 'objeto:x.mp4' }),
+    ).rejects.toMatchObject({ class: 'terminal' })
+  })
+
+  it('contenedor de vídeo, espera y publicación, apuntando cada paso', async () => {
+    const { f, llamadas } = graphFalso()
+    const mem = memoria()
+    const r = await publicador(f, mem).publish({
+      ...pedido,
+      mediaPath: 'objeto:reel.mp4',
+      videoUrl: 'https://c.test/reel.mp4',
+    })
+
+    expect(r).toEqual({
+      externalId: 'M1',
+      url: 'https://www.instagram.com/p/xyz/',
+      visibility: 'public',
+    })
+    const creacion = llamadas.find((l) => l.metodo === 'POST' && l.ruta === 'IG1/media')
+    expect(creacion?.campos).toMatchObject({
+      media_type: 'REELS',
+      video_url: 'https://c.test/reel.mp4',
+      share_to_feed: 'true',
+    })
+    expect(llamadas.find((l) => l.ruta === 'IG1/media_publish')?.campos).toEqual({
+      creation_id: 'c1',
+    })
+    expect(mem.apuntes.map((a) => a.uri)).toEqual(['ig:contenedor:c1', 'ig:media:M1'])
+  })
+
+  it('si Instagram tarda en procesar el vídeo, no bloquea: aplaza con un error reintentable', async () => {
+    const { f, llamadas } = graphFalso({ estado: 'IN_PROGRESS' })
+    const mem = memoria()
+    const publicadorReel = new InstagramPublisher({
+      igUserId: 'IG1',
+      acceso: async () => 'tok',
+      fetch: f,
+      pausaMs: 1,
+      esperaReelMs: 10,
+      reintentoReelMs: 12_345,
+      memoria: mem,
+    })
+
+    const error = await publicadorReel
+      .publish({ ...pedido, mediaPath: 'objeto:reel.mp4', videoUrl: 'https://c.test/reel.mp4' })
+      .catch((e) => e)
+    expect(error).toMatchObject({ class: 'retryable', retryAfterMs: 12_345 })
+    // El contenedor quedó apuntado ANTES de esperar: es lo que permite que el
+    // siguiente intento pregunte por el mismo en vez de crear otro.
+    expect(mem.apuntes.map((a) => a.uri)).toEqual(['ig:contenedor:c1'])
+    expect(llamadas.some((l) => l.ruta === 'IG1/media_publish')).toBe(false)
+  })
+
+  it('un reintento con el contenedor ya apuntado pregunta por ÉL, no crea uno nuevo', async () => {
+    const { f, llamadas } = graphFalso({ estado: 'FINISHED' })
+    const mem = memoria()
+    await mem.recordar('k1', { uri: 'ig:contenedor:c1', bytes: 0 })
+
+    const r = await publicador(f, mem).publish({
+      ...pedido,
+      mediaPath: 'objeto:reel.mp4',
+      videoUrl: 'https://c.test/reel.mp4',
+    })
+
+    expect(r.externalId).toBe('M1')
+    expect(llamadas.some((l) => l.metodo === 'POST' && l.ruta === 'IG1/media')).toBe(false)
+    expect(llamadas.find((l) => l.ruta === 'IG1/media_publish')?.campos).toEqual({
+      creation_id: 'c1',
     })
   })
 })

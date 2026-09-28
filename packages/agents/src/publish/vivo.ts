@@ -3,6 +3,7 @@ import { ContentOsError } from '@contentos/core'
 import { leerObjeto } from '@contentos/db'
 import {
   archivoEnDisco,
+  FacebookPagePublisher,
   InstagramPublisher,
   NoConectado,
   YouTubePublisher,
@@ -55,7 +56,7 @@ export type FabricaEnVivo = (
  * añadirla aquí no rompe nada, solo devuelve el mensaje de antes; es la única
  * fila de este fichero que hay que tocar dos veces.
  */
-const CON_ADAPTADOR = new Set(['youtube', 'instagram'])
+const CON_ADAPTADOR = new Set(['youtube', 'instagram', 'facebook'])
 
 /**
  * Lo que se responde cuando hay adaptador pero no hay pestillo.
@@ -200,6 +201,7 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
 
   return async (ctx, platform, cuenta) => {
     if (platform === 'instagram') return await instagramEnVivo(ctx, cuenta)
+    if (platform === 'facebook') return await facebookEnVivo(ctx, cuenta)
     if (platform !== 'youtube') return null
     return new YouTubePublisher({
       // Perezoso a propósito: construir el publicador no debe costar una
@@ -242,6 +244,64 @@ async function instagramEnVivo(ctx: Ctx, cuenta?: string): Promise<Publisher | n
         )
       }
       return cred.accessToken
+    },
+    memoria: memoriaEnPublicaciones(ctx.db),
+  })
+}
+
+/**
+ * Facebook necesita saber a QUÉ página publica igual que Instagram necesita
+ * saber a qué cuenta, y por el mismo motivo se resuelve igual: la del envío si
+ * la trae, la única conectada si no.
+ *
+ * La diferencia es el token: la API de páginas no acepta el token DEL USUARIO
+ * de Meta que guarda `credentials`, pide el token DE LA PÁGINA. Ese no se
+ * guarda en ningún sitio —cambia si la página revoca y volver a pedirlo cuesta
+ * una llamada barata—, así que se pide a `/me/accounts` en cada envío con el
+ * token de usuario y se busca ahí la página. Es la misma llamada que hace
+ * `canalesDeFacebook` al descubrir canales; aquí se repite porque un paso de
+ * publicación no tiene forma de reutilizar lo que preguntó otro.
+ */
+async function facebookEnVivo(ctx: Ctx, cuenta?: string): Promise<Publisher | null> {
+  let pageId = cuenta ?? null
+  if (!pageId) {
+    const canales = await ctx.db.run((sql) =>
+      sql.query<{ external_account_id: string }>(
+        `select external_account_id from channels
+          where platform = 'facebook' and status = 'connected'`,
+      ),
+    )
+    if (canales.length !== 1) return null
+    pageId = canales[0]!.external_account_id
+  }
+  return new FacebookPagePublisher({
+    pageId,
+    acceso: async () => {
+      const cred = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
+      if (!cred?.accessToken) {
+        throw new ContentOsError(
+          'No hay ninguna cuenta de Meta conectada en este proyecto. Conéctala en «Conexiones».',
+          { class: 'needs_auth', provider: 'facebook' },
+        )
+      }
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/me/accounts?fields=id,access_token&limit=50`,
+        { headers: { Authorization: `Bearer ${cred.accessToken}` } },
+      )
+      const cuerpo = (await res.json().catch(() => ({}))) as {
+        data?: { id?: string; access_token?: string }[]
+        error?: { message?: string }
+      }
+      const pagina = cuerpo.data?.find((p) => p.id === pageId)
+      if (!res.ok || !pagina?.access_token) {
+        throw new ContentOsError(
+          `No se pudo conseguir el token de la página de Facebook${
+            cuerpo.error?.message ? `: ${cuerpo.error.message}` : ''
+          }`,
+          { class: 'needs_auth', provider: 'facebook' },
+        )
+      }
+      return pagina.access_token
     },
     memoria: memoriaEnPublicaciones(ctx.db),
   })

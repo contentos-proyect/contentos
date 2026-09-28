@@ -212,9 +212,9 @@ describe('los avisos', () => {
       s.query(`update projects set created_at = $1 where id = $2`, [hace(48), P]),
     )
     await sql(
-      `insert into schedules (project_id, key, workflow_key, interval_s, enabled)
-       values ($1, 'plan', 'plan.cycle', 3600, true)`,
-      [P],
+      `insert into schedules (project_id, key, workflow_key, interval_s, enabled, created_at)
+       values ($1, 'plan', 'plan.cycle', 3600, true, $2)`,
+      [P, hace(10 * 24)],
     )
     await sql(
       `insert into content_ideas (project_id, title, created_at) values ($1, 'vieja', $2)`,
@@ -226,6 +226,22 @@ describe('los avisos', () => {
     expect(mandados[0]!.titulo).toBe('5 días sin contenido nuevo')
     // Con el piloto encendido no avisa de que está apagado.
     expect(r.nuevos).not.toContain('piloto-apagado:2026-09-23')
+  })
+
+  // Caso real (28/09/2026): un proyecto recién creado, sin nada producido
+  // todavía, medía desde 1970 y avisaba de «20724 días sin contenido nuevo».
+  it('un piloto recién encendido sin nada aún no avisa: cuenta desde el encendido', async () => {
+    await h.db.withSystem((s) =>
+      s.query(`update projects set created_at = $1 where id = $2`, [hace(48), P]),
+    )
+    await sql(
+      `insert into schedules (project_id, key, workflow_key, interval_s, enabled, created_at)
+       values ($1, 'plan', 'plan.cycle', 3600, true, $2)`,
+      [P, hace(24)],
+    )
+
+    const r = await revisar()
+    expect(r.nuevos.some((n) => n.startsWith('sin-producir'))).toBe(false)
   })
 
   it('los recordatorios esperan a la mañana; los fallos no', async () => {

@@ -4,6 +4,7 @@ import { Cabecera, hace } from '../ui/piezas'
 import { Icon } from '../ui/icons'
 import { decidirAction } from '../acciones'
 import { aprobacionesPendientes } from '../../lib/queries'
+import { urlObjeto } from '../../lib/url-objeto'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,6 +30,11 @@ const QUE_ES: Record<string, string> = {
  */
 export default async function Aprobaciones() {
   const pendientes = await aprobacionesPendientes()
+  // El pestillo, leído donde se decide. Sin `PUBLISH_LIVE=true`, aprobar un
+  // envío lo SIMULA (`publish/vivo.ts`): decírselo aquí, en el botón, es la
+  // diferencia entre «ya está publicado» y descubrir días después que no salió.
+  const enVivo = process.env['PUBLISH_LIVE'] === 'true'
+  const hayEnvios = pendientes.some((a) => a.capability === 'PUBLISH')
 
   return (
     <main>
@@ -40,6 +46,17 @@ export default async function Aprobaciones() {
             : `${pendientes.length} ${pendientes.length === 1 ? 'cosa espera' : 'cosas esperan'} a que decidas. Hasta entonces no se mueven.`
         }
       />
+
+      {hayEnvios && !enVivo && (
+        <div className="card" style={{ marginBottom: 12, borderColor: 'var(--warn, #b7791f)' }}>
+          <b>Modo ensayo: al aprobar, el envío se SIMULA.</b>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
+            No sale nada a las redes hasta que se active publicar de verdad (
+            <span className="mono">PUBLISH_LIVE</span>). Puedes aprobar para ver el recorrido
+            completo sin riesgo.
+          </p>
+        </div>
+      )}
 
       {pendientes.length === 0 ? (
         <div className="bloqueado">
@@ -82,32 +99,58 @@ export default async function Aprobaciones() {
                     {a.envios.length === 1 ? 'Va a salir esto:' : `Van a salir ${a.envios.length}:`}
                   </p>
                   {a.envios.map((e, i) => (
-                    <div
-                      key={`${e.platform}-${i}`}
-                      className="between"
-                      style={{ fontSize: 13, padding: '4px 0', gap: 8 }}
-                    >
-                      <span className="tag">{e.platform}</span>
-                      {e.cuenta && <span className="muted mono">{e.cuenta}</span>}
-                      <span className="spacer" />
-                      <span
-                        style={{
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '55%',
-                        }}
-                      >
-                        {e.titulo}
-                      </span>
-                      {/* Un envío sin archivo va a fallar en la subida. Verlo
-                          aquí es verlo cuando todavía se puede renderizar. */}
-                      {!e.conVideo && <span className="tag warn">sin vídeo</span>}
+                    <div key={`${e.platform}-${i}`} style={{ padding: '6px 0' }}>
+                      <div className="between" style={{ fontSize: 13, gap: 8 }}>
+                        <span className="tag">{e.platform}</span>
+                        {e.cuenta && <span className="muted mono">{e.cuenta}</span>}
+                        <span className="spacer" />
+                        {e.programada && (
+                          <span className="muted mono">sale {hace(e.programada)}</span>
+                        )}
+                        {/* Un envío sin archivo va a fallar en la subida. Verlo
+                            aquí es verlo cuando todavía se puede renderizar. */}
+                        {!e.conVideo && !e.conImagenes && (
+                          <span className="tag warn">sin archivo</span>
+                        )}
+                      </div>
+                      <p style={{ margin: '6px 0 0', fontSize: 13.5 }}>
+                        <b>{e.titulo}</b>
+                      </p>
+                      {e.descripcion && (
+                        <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>
+                          {e.descripcion}
+                        </p>
+                      )}
+                      {e.hashtags.length > 0 && (
+                        <p className="muted mono" style={{ margin: '2px 0 0', fontSize: 12 }}>
+                          {/* Llegan con y sin almohadilla según quién las
+                              escribió; se normaliza al pintar. */}
+                          {e.hashtags.map((h) => `#${h.replace(/^#+/, '')}`).join(' ')}
+                        </p>
+                      )}
+                      {/* Lo que va a salir, visto antes de decir que sí: es la
+                          única forma honesta de pedir aprobación para un vídeo. */}
+                      {e.videoKey && (
+                        <video
+                          controls
+                          preload="metadata"
+                          playsInline
+                          src={urlObjeto(a.slug, e.videoKey)}
+                          style={{
+                            width: '100%',
+                            maxWidth: 220,
+                            borderRadius: 6,
+                            display: 'block',
+                            marginTop: 8,
+                          }}
+                        />
+                      )}
                     </div>
                   ))}
-                  {a.envios.some((e) => !e.conVideo) && (
+                  {a.envios.some((e) => !e.conVideo && !e.conImagenes) && (
                     <p className="muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
-                      Lo marcado como «sin vídeo» no tiene archivo que subir y fallará al enviarse.
+                      Lo marcado como «sin archivo» no tiene vídeo ni imagen que subir y fallará al
+                      enviarse.
                     </p>
                   )}
                 </div>

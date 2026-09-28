@@ -290,6 +290,14 @@ export interface EnvioPendiente {
   cuenta: string | null
   titulo: string
   conVideo: boolean
+  /** Imágenes de un carrusel o foto (Instagram, Facebook): también es archivo. */
+  conImagenes: boolean
+  /** Clave del vídeo en `objects` (sin el prefijo `objeto:`), para verlo antes de aprobar. */
+  videoKey: string | null
+  descripcion: string | null
+  hashtags: string[]
+  /** Cuándo sale, si tiene hora (`scheduled_for`). */
+  programada: string | null
 }
 
 export interface AprobacionPendiente {
@@ -332,7 +340,13 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
                         'platform', pu.platform,
                         'cuenta', c.handle,
                         'titulo', pu.title,
-                        'conVideo', pu.media_path is not null)
+                        'conVideo', pu.media_path is not null,
+                        'conImagenes', coalesce(cardinality(pu.asset_ids), 0) > 0,
+                        'videoKey', case when pu.media_path like 'objeto:%'
+                                         then substr(pu.media_path, 8) end,
+                        'descripcion', pu.description,
+                        'hashtags', coalesce(pu.hashtags, '{}'),
+                        'programada', pu.scheduled_for)
                       order by pu.platform)
                  from publications pu
                  join channels c on c.id = pu.channel_id
@@ -1483,7 +1497,10 @@ export async function avisos(): Promise<Aviso[]> {
                 greatest(
                   coalesce((select max(created_at) from content_ideas where project_id = p.id), 'epoch'::timestamptz),
                   coalesce((select max(created_at) from scripts where project_id = p.id), 'epoch'::timestamptz),
-                  coalesce((select max(created_at) from publications where project_id = p.id), 'epoch'::timestamptz)
+                  coalesce((select max(created_at) from publications where project_id = p.id), 'epoch'::timestamptz),
+                  -- Desde que se encendió el piloto, no desde 1970: un proyecto
+                  -- nuevo sin nada todavía decía «20724 días sin contenido».
+                  s.created_at
                 ) as ultimo
            from projects p
            join schedules s on s.project_id = p.id and s.key = 'plan' and s.enabled
