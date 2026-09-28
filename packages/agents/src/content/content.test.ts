@@ -34,7 +34,7 @@ interface Respuesta {
 }
 
 class RouterFalso {
-  peticiones: { task: string; system: string; user: string }[] = []
+  peticiones: { task: string; system: string; user: string; ultimo: string }[] = []
   private cola: Respuesta[] = []
   constructor(private readonly hayProveedor = true) {}
 
@@ -65,6 +65,7 @@ class RouterFalso {
       task: req.task,
       system: req.messages.find((m) => m.role === 'system')?.content ?? '',
       user: req.messages.find((m) => m.role === 'user')?.content ?? '',
+      ultimo: req.messages.at(-1)?.content ?? '',
     })
     const siguiente = this.cola.shift()?.texto ?? this.fijo
     if (!siguiente) throw new Error('el router falso se quedó sin respuestas')
@@ -492,6 +493,43 @@ describe('guardarraíles sobre el guion generado', () => {
     expect(g.status).toBe('draft')
     expect(g.citations.map((c) => c.knowledgeItemId)).toEqual([k])
     expect(g.sections[0]!.text).toBe('Los looks a juego son lo más buscado.')
+  }, 60_000)
+
+  /**
+   * Caso real de producción (27/09/2026): con la fecha de hoy en el prompt, el
+   * modelo escribió igualmente «verano 2025» y el guion entero se tiró. Se le
+   * devuelve UNA vez con el fallo concreto; si lo arregla, el guion vale.
+   */
+  it('un guion rechazado tiene una segunda oportunidad con el fallo concreto', async () => {
+    const k = await sembrar(VACAS, 'Los colores vivos se llevan en la ropa infantil')
+
+    router
+      .responder({ ideas: [{ title: 'Colores vivos', evidence: [k], format: 'short' }] })
+      .responder({
+        hook: 'Así se viste el verano 2025',
+        sections: [{ text: 'Los colores vivos se llevan.' }],
+        citations: [{ text: 'Los colores vivos se llevan', knowledgeItemId: k }],
+      })
+      .responder({
+        hook: 'Así se viste esta temporada',
+        sections: [{ text: 'Los colores vivos se llevan.' }],
+        citations: [{ text: 'Los colores vivos se llevan', knowledgeItemId: k }],
+      })
+      .siempre({ title: 'x', description: 'y', hashtags: [] })
+
+    await ejecutar(VACAS)
+
+    const g = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ status: string; hook: string }>(`select status, hook from scripts`),
+    )
+    expect(g.status).toBe('draft')
+    expect(g.hook).not.toContain('2025')
+
+    const correccion = router.peticiones[2]!
+    expect(correccion.ultimo).toContain('2025')
+    // Solo se guarda el bueno: el primer intento no deja una fila rechazada.
+    const filas = await h.db.withProject(VACAS, (sql) => sql.query(`select 1 from scripts`))
+    expect(filas).toHaveLength(1)
   }, 60_000)
 
   it('un guion rechazado no se promociona a texto de publicación', async () => {
