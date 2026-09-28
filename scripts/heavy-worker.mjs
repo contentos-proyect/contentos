@@ -9,7 +9,10 @@
  * problema al punto de partida: el límite de tiempo de la función es justo lo
  * que este proceso existe para esquivar.
  *
- *   node scripts/heavy-worker.mjs
+ *   npm run worker:heavy        (o `npx tsx scripts/heavy-worker.mjs`)
+ *
+ * Con tsx y no con `node` a secas: los paquetes exportan su TypeScript con
+ * imports sin extensión, y el cargador nativo de Node no los resuelve.
  *
  * Termina solo cuando la cola se vacía o se acaba el presupuesto de tiempo.
  * Terminar importa: cada minuto de más se descuenta de la cuota gratuita.

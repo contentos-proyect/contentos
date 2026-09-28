@@ -90,4 +90,9 @@ jobs:
 
           WORKER_NAME: gha-${{ github.run_id }}
           WORKER_LANES: heavy
-        run: node scripts/heavy-worker.mjs
+        # Con tsx y no con `node` a secas: los paquetes del monorepo exportan su
+        # TypeScript tal cual, con imports sin extensión (`./client`), y el
+        # cargador nativo de Node no los resuelve. Con `node` el corredor moría
+        # al arrancar sin tocar la cola, y nadie lo vio porque sin el secreto
+        # DATABASE_URL este paso ni siquiera llegaba a ejecutarse.
+        run: npx tsx scripts/heavy-worker.mjs

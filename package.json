@@ -26,7 +26,7 @@
     "limpiar": "node scripts/limpiar.mjs",
     "worker": "node scripts/worker.mjs",
     "db:migrate": "npm run migrate --workspace=@contentos/db",
-    "worker:heavy": "node scripts/heavy-worker.mjs"
+    "worker:heavy": "tsx scripts/heavy-worker.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.5",
