@@ -1,10 +1,13 @@
+import { leerObjetoParcial, medidaDeObjeto } from '@contentos/db'
 import { findProjectBySlug, objetoDelProyecto } from '../../../../../../lib/queries'
 import { sesionActual } from '../../../../../../lib/auth'
+import { db } from '../../../../../../lib/engine'
+import { resolverRango } from '../../../../../../lib/rango'
 
 /**
  * Sirve un objeto del almacén.
  *
- * Tres cosas que esta ruta hace a propósito:
+ * Cuatro cosas que esta ruta hace a propósito:
  *
  * 1 · **Comprueba la sesión de verdad.** El cerrojo de fuera (`proxy.ts`) solo
  *     mira si HAY cookie; una imagen de un proyecto no se sirve por tener una
@@ -18,9 +21,14 @@ import { sesionActual } from '../../../../../../lib/auth'
  * 3 · **Caché inmutable.** La clave ES el hash del contenido, así que el mismo
  *     URL nunca devuelve bytes distintos. Es `private` porque esto no es
  *     público: no debe quedar en la caché de un CDN compartido.
+ *
+ * 4 · **`Range`, como `api/media`.** Por aquí pasan los vídeos que reproduce la
+ *     Biblioteca: el `<video>` pide tramos para poder buscar, Safari no
+ *     reproduce sin un 206, y un vídeo de más de 4,5 MB entero no cabe en la
+ *     respuesta de una función de Vercel (`lib/rango.ts` lo recorta a 4 MB).
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ slug: string; clave: string[] }> },
 ) {
   const usuario = await sesionActual()
@@ -33,15 +41,49 @@ export async function GET(
   // El catch-all llega troceado por '/'; la clave es justamente
   // 'imagenes/<hash>.jpg', así que se vuelve a unir tal cual.
   const key = clave.map((t) => decodeURIComponent(t)).join('/')
-  const objeto = await objetoDelProyecto(proyecto.id, key)
-  if (!objeto) return new Response('No existe', { status: 404 })
 
-  return new Response(Buffer.from(objeto.body), {
+  const cabeceraRango = req.headers.get('range')
+  if (!cabeceraRango) {
+    const objeto = await objetoDelProyecto(proyecto.id, key)
+    if (!objeto) return new Response('No existe', { status: 404 })
+    return new Response(Buffer.from(objeto.body), {
+      headers: {
+        'content-type': objeto.mimeType,
+        'content-length': String(objeto.bytes),
+        'accept-ranges': 'bytes',
+        'cache-control': 'private, max-age=31536000, immutable',
+        // Por si algún día se sirve algo que el navegador interpretaría.
+        'x-content-type-options': 'nosniff',
+      },
+    })
+  }
+
+  const database = await db()
+  const medida = await database.withProject(proyecto.id, (sql) => medidaDeObjeto(sql, key))
+  if (!medida) return new Response('No existe', { status: 404 })
+
+  const rango = resolverRango(cabeceraRango, medida.bytes)
+  if (rango === null || rango === 'invalido') {
+    return new Response(null, {
+      status: 416,
+      headers: { 'content-range': `bytes */${medida.bytes}`, 'accept-ranges': 'bytes' },
+    })
+  }
+
+  const longitud = rango.fin - rango.inicio + 1
+  const trozo = await database.withProject(proyecto.id, (sql) =>
+    leerObjetoParcial(sql, key, rango.inicio, longitud),
+  )
+  if (!trozo) return new Response('No existe', { status: 404 })
+
+  return new Response(Buffer.from(trozo.body), {
+    status: 206,
     headers: {
-      'content-type': objeto.mimeType,
-      'content-length': String(objeto.bytes),
+      'content-type': trozo.mimeType,
+      'content-length': String(longitud),
+      'content-range': `bytes ${rango.inicio}-${rango.fin}/${medida.bytes}`,
+      'accept-ranges': 'bytes',
       'cache-control': 'private, max-age=31536000, immutable',
-      // Por si algún día se sirve algo que el navegador interpretaría.
       'x-content-type-options': 'nosniff',
     },
   })

@@ -75,6 +75,9 @@ const MATIZ: Record<Habilidad, string> = {
   conexiones:
     'si una cuenta (Google, YouTube, Instagram, Meta) está conectada y responde; NO es conectarla',
   biblioteca: 'ENSEÑAR el material que ya existe: imágenes, vídeos, audio',
+  videos:
+    'PREGUNTAR dónde ver el vídeo ya generado: cuántos hay, formato, gancho; no es "biblioteca"',
+  saludo: 'un simple hola, sin pedir nada más',
   imagen: 'DIBUJAR una imagen nueva a partir de una descripción',
   adaptar: 'recortar una imagen que YA existe a otro formato; no dibuja nada nuevo',
   rotular: 'escribir un texto ENCIMA de una imagen que ya existe',

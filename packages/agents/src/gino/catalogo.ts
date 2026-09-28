@@ -198,6 +198,25 @@ export const CATALOGO: FichaCatalogo[] = [
     ejemplo: 'qué imágenes hay',
   },
   {
+    tipo: 'videos',
+    titulo: 'Vídeos',
+    descripcion:
+      'PREGUNTAR dónde ver el vídeo ya generado: cuántos hay, en qué formato y desde cuándo. No es el recuento genérico de "biblioteca" ni "conectar"',
+    ambito: 'proyecto',
+    riesgo: 'leer',
+    args: {},
+    ejemplo: 'dónde puedo ver el vídeo generado',
+  },
+  {
+    tipo: 'saludo',
+    titulo: 'Saludo',
+    descripcion: 'un simple hola, sin pedir nada más',
+    ambito: 'global',
+    riesgo: 'leer',
+    args: {},
+    ejemplo: 'hola',
+  },
+  {
     tipo: 'historial',
     titulo: 'Historial',
     descripcion: 'qué pasó y cuándo, con hora exacta de cada cosa, en una ventana de tiempo',

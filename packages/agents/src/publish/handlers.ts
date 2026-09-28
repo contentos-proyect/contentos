@@ -205,7 +205,7 @@ export const publishPlan: StepHandler = async (ctx) => {
           canal.id,
           guion.id,
           elegido?.id ?? null,
-          elegido?.output_path ?? null,
+          elegido ? `objeto:${elegido.object_key}` : null,
           canal.platform,
           (copia?.title ?? guion.hook).slice(0, 300),
           copia?.description ?? null,
@@ -268,7 +268,7 @@ const VACIO_PLAN = (motivo: string) => ({
 interface ArchivoRenderizado {
   id: string
   aspect: string
-  output_path: string
+  object_key: string
 }
 
 /**
@@ -279,8 +279,10 @@ interface ArchivoRenderizado {
  * base sin nada que dijera que uno venía del otro, y por eso `media_path` se
  * quedaba a null en todos los envíos.
  *
- * Solo `done` y solo con archivo: un render a medias o fallido no es un vídeo,
- * y apuntar a él dejaría el envío listo para subir un fichero que no existe.
+ * Solo `done` y solo con objeto guardado (migración 0026): `output_path`
+ * apunta a un disco que, en GitHub Actions, ya no existe cuando este paso
+ * corre; un render a medias, fallido o sin objeto no es un vídeo disponible, y
+ * apuntar a él dejaría el envío listo para subir un fichero que no existe.
  */
 async function archivosDelGuion(
   ctx: Parameters<StepHandler>[0],
@@ -288,10 +290,10 @@ async function archivosDelGuion(
 ): Promise<ArchivoRenderizado[]> {
   return await ctx.db.run((sql) =>
     sql.query<ArchivoRenderizado>(
-      `select r.id, r.aspect, r.output_path
+      `select r.id, r.aspect, r.object_key
          from video_renders r
          join video_edls e on e.id = r.edl_id
-        where e.script_id = $1 and r.status = 'done' and r.output_path is not null
+        where e.script_id = $1 and r.status = 'done' and r.object_key is not null
         order by e.created_at desc, r.created_at desc`,
       [scriptId],
     ),

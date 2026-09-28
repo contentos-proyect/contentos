@@ -1,6 +1,7 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ContentOsError, type JsonObject } from '@contentos/core'
+import { guardarObjeto } from '@contentos/db'
 import type { StepHandler } from '@contentos/engine'
 import {
   ASPECTS,
@@ -15,6 +16,14 @@ import {
   type VideoRenderer,
 } from '@contentos/video'
 import { leerId } from '../salidas'
+
+/**
+ * El mismo techo que impone la tabla `objects` (8 MB por fila, migración
+ * 0016). Se comprueba aquí también, y no solo dejando fallar el insert, porque
+ * un render que no cabe hay que marcarlo `failed` con su propio motivo — no
+ * basta con dejar que la base devuelva un error genérico.
+ */
+const TECHO_ALMACEN = 8 * 1024 * 1024
 
 export interface VideoDeps {
   /** Motores disponibles, en orden de preferencia. */
@@ -430,47 +439,15 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
         ),
       )
 
+      let r: Awaited<ReturnType<VideoRenderer['render']>>
       try {
-        const r = await eleccion.renderer.render({
+        r = await eleccion.renderer.render({
           edl,
           aspect,
           outputPath: salida,
           workDir: deps.workDir,
           signal: ctx.signal,
         })
-
-        await ctx.db.run((sql) =>
-          sql.query(
-            `update video_renders
-                set status = 'done', output_path = $2, bytes = $3, width = $4, height = $5,
-                    elapsed_ms = $6, engine_version = $7, missing = $8, finished_at = now()
-              where id = $1`,
-            [
-              registro.id,
-              r.outputPath,
-              r.bytes,
-              r.width,
-              r.height,
-              r.elapsedMs,
-              r.engineVersion,
-              eleccion.missing,
-            ],
-          ),
-        )
-
-        // Renderizado local: coste cero. Se registra igual para que el libro
-        // refleje el trabajo hecho y no solo el facturado.
-        await ctx.spend({
-          category: 'render',
-          provider: r.renderer,
-          units: Math.round(r.elapsedMs / 1000),
-          unitType: 'seconds',
-          costCents: r.costCents,
-          free: r.costCents === 0,
-          meta: { aspect, bytes: r.bytes },
-        })
-
-        resultados.push({ aspect, bytes: r.bytes, renderer: r.renderer })
       } catch (err) {
         const error =
           err instanceof ContentOsError
@@ -489,7 +466,101 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
           summary: `Falló el render ${aspect} de "${edl.slug}"`,
           data: error as JsonObject,
         })
+        continue
       }
+
+      // El render en sí salió bien. Guardarlo es harina de otro costal: si no
+      // cabe en `objects` (8 MB, migración 0016), tener el MP4 en el disco de
+      // un runner de GitHub Actions que se borra al terminar el job equivale a
+      // no tenerlo. Eso no es «un formato que falló» —es el vídeo entero que
+      // no queda en ningún sitio— así que aquí SÍ se deja caer el paso entero
+      // en vez de seguir con el siguiente formato como si nada.
+      if (r.bytes <= TECHO_ALMACEN) {
+        try {
+          const cuerpo = await readFile(r.outputPath)
+          const objeto = await ctx.db.run((sql) =>
+            guardarObjeto(sql, ctx.scope.projectId, {
+              body: cuerpo,
+              mimeType: 'video/mp4',
+              carpeta: 'video',
+              origin: 'generated',
+            }),
+          )
+
+          await ctx.db.run((sql) =>
+            sql.query(
+              `update video_renders
+                  set status = 'done', output_path = $2, object_key = $3, bytes = $4,
+                      width = $5, height = $6, elapsed_ms = $7, engine_version = $8,
+                      missing = $9, finished_at = now()
+                where id = $1`,
+              [
+                registro.id,
+                r.outputPath,
+                objeto.key,
+                r.bytes,
+                r.width,
+                r.height,
+                r.elapsedMs,
+                r.engineVersion,
+                eleccion.missing,
+              ],
+            ),
+          )
+
+          // Ya está en la base. El fichero del disco era el paso intermedio,
+          // no el destino, y no dejarlo tirado ahorra espacio en un runner que
+          // de todas formas va a borrarlo al terminar el job.
+          await rm(r.outputPath, { force: true }).catch(() => {})
+
+          // Renderizado local: coste cero. Se registra igual para que el libro
+          // refleje el trabajo hecho y no solo el facturado.
+          await ctx.spend({
+            category: 'render',
+            provider: r.renderer,
+            units: Math.round(r.elapsedMs / 1000),
+            unitType: 'seconds',
+            costCents: r.costCents,
+            free: r.costCents === 0,
+            meta: { aspect, bytes: r.bytes },
+          })
+
+          resultados.push({ aspect, bytes: r.bytes, renderer: r.renderer })
+          continue
+        } catch (err) {
+          // Solo el techo de la tabla (`objects_tamano_razonable`, 0016) se
+          // trata como «no cabe»: `r.bytes` es lo que dijo el motor y puede
+          // quedarse corto frente al fichero real. Cualquier otro fallo —la
+          // base que no responde, el disco— se propaga tal cual para que la
+          // cola lo reintente, en vez de dar el vídeo por perdido con un
+          // motivo falso.
+          if (!/objects_tamano_razonable/.test(String((err as Error)?.message ?? err))) throw err
+        }
+      }
+
+      const mb = (r.bytes / (1024 * 1024)).toFixed(1)
+      const mensaje = `El vídeo pesa ${mb} MB y el almacén admite 8`
+      await ctx.db.run((sql) =>
+        sql.query(
+          `update video_renders
+              set status = 'failed', output_path = $2, bytes = $3, width = $4, height = $5,
+                  elapsed_ms = $6, engine_version = $7, missing = $8,
+                  error = $9, finished_at = now()
+            where id = $1`,
+          [
+            registro.id,
+            r.outputPath,
+            r.bytes,
+            r.width,
+            r.height,
+            r.elapsedMs,
+            r.engineVersion,
+            eleccion.missing,
+            JSON.stringify({ message: mensaje, class: 'terminal' }),
+          ],
+        ),
+      )
+      throw new ContentOsError(mensaje, { class: 'terminal' })
     }
 
     if (resultados.length > 0) {

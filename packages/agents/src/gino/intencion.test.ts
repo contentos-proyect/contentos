@@ -114,6 +114,14 @@ describe('leer', () => {
     ['hay algun error', 'estado'],
     ['que imagenes tengo', 'biblioteca'],
     ['que hay en la biblioteca', 'biblioteca'],
+    ['donde puedo ver video generado?', 'videos'],
+    ['donde puedo ver el video generado hace un momento?', 'videos'],
+    ['mis videos', 'videos'],
+    ['el video que hiciste', 'videos'],
+    ['hola', 'saludo'],
+    ['buenas', 'saludo'],
+    ['hey', 'saludo'],
+    ['buenos dias', 'saludo'],
   ]
 
   for (const [frase, esperada] of casos) {

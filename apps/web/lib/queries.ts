@@ -883,6 +883,45 @@ export async function objetoDelProyecto(
   })
 }
 
+/** Un render de vídeo que ya se puede ver, con el gancho del guion si se sabe. */
+export interface VideoRow {
+  id: string
+  aspect: string
+  object_key: string
+  bytes: string | null
+  duration_ms: number | null
+  hook: string | null
+  created_at: string
+}
+
+/**
+ * Los renders disponibles del proyecto, más recientes primero.
+ *
+ * «Disponible» es la misma condición que usa el publicador (`publish/handlers.ts`):
+ * `status = 'done' and object_key is not null`. `output_path` no sirve para esta
+ * pregunta —en GitHub Actions apunta a un disco que ya no existe—, así que ni se
+ * mira.
+ *
+ * La usa la Biblioteca para poder reproducir el vídeo, y GINO para poder decir
+ * «el último vídeo es este» sin releer el EDL entero.
+ */
+export async function videosDelProyecto(projectId: ProjectId, limite = 20): Promise<VideoRow[]> {
+  const database = await db()
+  return database.withProject(projectId, (sql) =>
+    sql.query<VideoRow>(
+      `select r.id, r.aspect, r.object_key, r.bytes::text as bytes, e.duration_ms,
+              s.hook, r.created_at
+         from video_renders r
+         join video_edls e on e.id = r.edl_id
+         left join scripts s on s.id = e.script_id
+        where r.status = 'done' and r.object_key is not null
+        order by r.created_at desc
+        limit $1`,
+      [limite],
+    ),
+  )
+}
+
 export interface RevisionConfig {
   revision: number
   reason: string | null

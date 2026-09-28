@@ -24,6 +24,8 @@ import { VIDEO_DIGEST_WORKFLOW, VIDEO_WORKFLOW, createRegistry } from '../builti
 class FakeRenderer implements VideoRenderer {
   renders: { aspect: string; slug: string }[] = []
   fallarEn = new Set<string>()
+  /** Para simular un render que no cabe en `objects` (techo de 8 MB). */
+  bytesDeclarados: number | null = null
 
   constructor(
     readonly name: string,
@@ -43,7 +45,7 @@ class FakeRenderer implements VideoRenderer {
     await writeFile(req.outputPath, 'mp4-de-mentira', 'utf8')
     return {
       outputPath: req.outputPath,
-      bytes: 14,
+      bytes: this.bytesDeclarados ?? 14,
       width: 1080,
       height: 1920,
       durationMs: req.edl.durationMs,
@@ -159,6 +161,29 @@ describe('de la investigación al vídeo', () => {
     expect(renders[0]?.status).toBe('done')
     expect(renders[0]?.aspect).toBe('9:16')
     expect(renders[0]?.renderer).toBe('fake')
+  })
+
+  /** Migración 0026: el vídeo no puede quedarse solo en el disco de un runner. */
+  it('el vídeo renderizado queda guardado en objects, no solo en disco', async () => {
+    await sembrarHallazgo(VACAS, 'Un vídeo que sobrevive al runner', 2)
+
+    await ejecutar(VACAS)
+
+    const render = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ object_key: string | null; status: string }>(
+        `select object_key, status from video_renders limit 1`,
+      ),
+    )
+    expect(render.status).toBe('done')
+    expect(render.object_key).toBeTruthy()
+
+    const objeto = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ mime_type: string; bytes: string }>(
+        `select mime_type, bytes from objects where key = $1`,
+        [render.object_key],
+      ),
+    )
+    expect(objeto?.mime_type).toBe('video/mp4')
   })
 
   it('el hallazgo más corroborado va primero', async () => {
@@ -344,6 +369,27 @@ describe('elección de motor', () => {
     )
     expect(paso?.status).toBe('failed')
     expect(paso?.error.message).toMatch(/FFmpeg|Remotion|motor de vídeo/i)
+  })
+
+  /** Migración 0026: si no cabe en `objects`, no hay dónde guardarlo de verdad. */
+  it('un vídeo de más de 8 MB falla el paso en vez de quedarse solo en disco', async () => {
+    renderer.bytesDeclarados = 9 * 1024 * 1024
+    await sembrarHallazgo(VACAS, 'Noticia con vídeo demasiado grande', 2)
+    await ejecutar(VACAS)
+
+    const render = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ status: string; object_key: string | null; error: { message: string } }>(
+        `select status, object_key, error from video_renders limit 1`,
+      ),
+    )
+    expect(render.status).toBe('failed')
+    expect(render.object_key).toBeNull()
+    expect(render.error.message).toMatch(/8/)
+
+    const paso = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ status: string }>(`select status from run_steps where step_key = 'render'`),
+    )
+    expect(paso?.status).toBe('failed')
   })
 })
 

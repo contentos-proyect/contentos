@@ -181,15 +181,18 @@ async function crearVideoDelGuion(
   )
   const rutas: Record<string, string> = {}
   for (const aspect of aspectos) {
-    const ruta = `/videos/${scriptId.slice(0, 8)}-${aspect.replace(':', 'x')}.mp4`
+    // `output_path` queda como diagnóstico (migración 0026): el envío no lee de
+    // ahí, así que se deja un valor cualquiera para comprobar que no se usa.
+    const diagnostico = `/videos/${scriptId.slice(0, 8)}-${aspect.replace(':', 'x')}.mp4`
+    const key = `video/${scriptId.slice(0, 8)}-${aspect.replace(':', 'x')}.mp4`
     await h.db.withProject(p, (sql) =>
       sql.query(
-        `insert into video_renders (project_id, edl_id, aspect, status, output_path, renderer)
-         values ($1,$2,$3,'done',$4,'fake')`,
-        [p, edl.id, aspect, ruta],
+        `insert into video_renders (project_id, edl_id, aspect, status, output_path, object_key, renderer)
+         values ($1,$2,$3,'done',$4,$5,'fake')`,
+        [p, edl.id, aspect, diagnostico, key],
       ),
     )
-    rutas[aspect] = ruta
+    rutas[aspect] = `objeto:${key}`
   }
   return rutas
 }

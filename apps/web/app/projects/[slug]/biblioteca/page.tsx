@@ -2,7 +2,7 @@ import { nombreDeLienzo, TODOS_LOS_LIENZOS } from '@contentos/agents'
 import { BotonEnviar } from '../../../ui/boton-enviar'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { bibliotecaProyecto } from '../../../../lib/queries'
+import { bibliotecaProyecto, videosDelProyecto } from '../../../../lib/queries'
 import { tamano, TOPE_BYTES } from '../../../../lib/subida'
 import {
   adaptarImagenAction,
@@ -95,6 +95,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
   const activos = await bibliotecaProyecto(proyecto.id)
+  const videos = await videosDelProyecto(proyecto.id, 20)
   // Solo originales, y solo lo que esté en el almacén: rotular una derivada
   // sería componer sobre un recorte, y lo que vive en el disco de otra máquina
   // no se puede leer desde aquí. Es la misma condición del botón de adaptar.
@@ -234,6 +235,40 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         </div>
         <BotonEnviar className="principal">Procesar vídeo</BotonEnviar>
       </form>
+
+      {/* Solo los renders que de verdad se pueden reproducir: los que están
+          en el almacén (`object_key`), no los que solo dejaron un rastro en
+          `output_path` de un disco que ya no existe (migración 0026). */}
+      {videos.length > 0 ? (
+        <section id="videos" style={{ marginBottom: 22 }}>
+          <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>Vídeos</h2>
+          <div className="lista">
+            {videos.map((v) => (
+              <div
+                className="fila"
+                key={v.id}
+                style={{ flexDirection: 'column', alignItems: 'stretch' }}
+              >
+                <video
+                  controls
+                  preload="metadata"
+                  playsInline
+                  src={urlObjeto(slug, v.object_key)}
+                  style={{ width: '100%', maxWidth: 220, borderRadius: 6, display: 'block' }}
+                />
+                <p className="mono" style={{ marginTop: 8 }}>
+                  {v.aspect}
+                  {v.bytes ? ` · ${tam(v.bytes)}` : ''}
+                  {v.duration_ms ? ` · ${duracion(v.duration_ms)}` : ''}
+                  {' · '}
+                  {hace(v.created_at)}
+                </p>
+                {v.hook ? <p style={{ margin: 0, fontSize: 13.5 }}>{v.hook}</p> : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {activos.length === 0 ? (
         <p className="empty">Todavía no hay nada en la biblioteca de este proyecto.</p>

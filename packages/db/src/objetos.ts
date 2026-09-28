@@ -152,6 +152,51 @@ export async function leerObjeto(sql: Sql, key: string): Promise<ObjetoLeido | n
   }
 }
 
+export interface MedidaObjeto {
+  mimeType: string
+  bytes: number
+}
+
+/**
+ * Solo el tamaño y el tipo de un objeto, sin traer el cuerpo.
+ *
+ * La usa quien tiene que decidir si una petición `Range` tiene sentido —el
+ * `Content-Range` necesita saber el total— antes de gastar memoria trayendo
+ * megas que a lo mejor ni hacen falta.
+ */
+export async function medidaDeObjeto(sql: Sql, key: string): Promise<MedidaObjeto | null> {
+  const fila = await sql.maybeOne<{ mime_type: string; bytes: number }>(
+    `select mime_type, bytes from objects where key = $1`,
+    [key],
+  )
+  if (!fila) return null
+  return { mimeType: fila.mime_type, bytes: Number(fila.bytes) }
+}
+
+/**
+ * Un trozo del cuerpo, para servir peticiones `Range` sin traer el objeto
+ * entero a memoria — importante para vídeo, lo único de este almacén que
+ * puede acercarse al techo de 8 MB por fila.
+ *
+ * `desde` es 0-based y `longitud` en bytes, como cualquier rango HTTP;
+ * `substring` de Postgres es 1-based, así que el ajuste se hace aquí y no en
+ * cada sitio que llame a esto.
+ */
+export async function leerObjetoParcial(
+  sql: Sql,
+  key: string,
+  desde: number,
+  longitud: number,
+): Promise<{ body: Uint8Array; mimeType: string } | null> {
+  const fila = await sql.maybeOne<{ body: Uint8Array; mime_type: string }>(
+    `select substring(body from $2 for $3) as body, mime_type
+       from objects where key = $1`,
+    [key, desde + 1, longitud],
+  )
+  if (!fila) return null
+  return { body: fila.body, mimeType: fila.mime_type }
+}
+
 /** Borra un objeto. Devuelve `true` si había algo que borrar. */
 export async function borrarObjeto(sql: Sql, key: string): Promise<boolean> {
   const filas = await sql.query<{ id: string }>(`delete from objects where key = $1 returning id`, [

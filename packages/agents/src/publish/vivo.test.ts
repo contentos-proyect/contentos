@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
+import { guardarObjeto } from '@contentos/db'
 import { scopedDb, type StepHandler } from '@contentos/engine'
 import { NoConectado, type Publisher } from '@contentos/publish'
-import { fabricaEnVivo, memoriaEnPublicaciones, resolverPublisher } from './vivo'
+import { archivoDeObjetos, fabricaEnVivo, memoriaEnPublicaciones, resolverPublisher } from './vivo'
 
 /**
  * Lo que se prueba aquí es el puente entre el motor y un destino real.
@@ -171,6 +172,40 @@ describe('la sesión de subida sobrevive al proceso', () => {
       bytes: 10,
     })
     expect(await memoriaEnPublicaciones(scopedDb(h.db, OTRO)).recuperar('pub:3')).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// De dónde lee YouTube el vídeo
+// ---------------------------------------------------------------------------
+
+/**
+ * Migración 0026: el vídeo que sube YouTube puede vivir en `objects`, no en
+ * disco. `archivoDeObjetos` es la puerta que hace que a `YouTubePublisher` —que
+ * solo sabe de rutas— le dé igual cuál de los dos es.
+ */
+describe('el archivo que sube YouTube puede ser un objeto guardado', () => {
+  it('una ruta `objeto:<key>` se lee de la tabla objects del proyecto', async () => {
+    const db = scopedDb(h.db, VACAS)
+    const objeto = await db.run((sql) =>
+      guardarObjeto(sql, VACAS, {
+        body: Buffer.from('mp4-de-mentira'),
+        mimeType: 'video/mp4',
+        carpeta: 'video',
+      }),
+    )
+
+    const archivo = archivoDeObjetos(db)
+    const ruta = `objeto:${objeto.key}`
+
+    expect(await archivo.bytes(ruta)).toBe(objeto.bytes)
+    const cuerpo = (await archivo.cuerpo(ruta)) as Uint8Array
+    expect(Buffer.from(cuerpo).toString()).toBe('mp4-de-mentira')
+  })
+
+  it('un objeto que no existe no se inventa: falla claro', async () => {
+    const archivo = archivoDeObjetos(scopedDb(h.db, VACAS))
+    await expect(archivo.bytes('objeto:video/no-existe.mp4')).rejects.toThrow(/no existe/i)
   })
 })
 

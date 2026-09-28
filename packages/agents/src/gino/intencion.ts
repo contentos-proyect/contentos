@@ -49,6 +49,16 @@ export type Habilidad =
   | 'conexiones'
   /** Qué hay en la biblioteca: imágenes, vídeos, audio. */
   | 'biblioteca'
+  /**
+   * Dónde ver el vídeo que ya se generó. Vive separada de `biblioteca` porque
+   * es la pregunta que de verdad hace Alberto cuando el carril pesado acaba de
+   * montar algo —«¿dónde veo el vídeo?»—, y esa frase no puede caer en el
+   * recuento genérico de archivos: tiene que decir cuántos hay, en qué formato
+   * y llevar directo a la sección de vídeos.
+   */
+  | 'videos'
+  /** Un saludo suelto: no pide nada, solo dice hola. */
+  | 'saludo'
   // --- Hacer. Lanza trabajo de verdad. ---
   /** Generar una imagen. */
   | 'imagen'
@@ -500,6 +510,33 @@ const REGLAS: Regla[] = [
       'archivos',
       'activos',
     ],
+  },
+  {
+    habilidad: 'videos',
+    /**
+     * Distinta de `biblioteca` a propósito: «qué vídeos hay» es un recuento
+     * genérico de archivos y se queda en `biblioteca` (frase de arriba, y hay
+     * una prueba que lo fija). Esto es la pregunta puntual por EL vídeo que se
+     * acaba de generar, así que las frases llevan «generado», «hiciste» o
+     * «mis vídeos» —nunca «hay» suelto, que es la palabra de `biblioteca`—.
+     * Tampoco se confunde con `conexiones`: ahí no aparece la palabra «vídeo».
+     */
+    frases: [
+      'donde puedo ver el video generado',
+      'donde puedo ver video generado',
+      'donde puedo ver el video',
+      'donde puedo ver video',
+      'donde ver el video',
+      'donde ver video',
+      'video generado',
+      'el video que hiciste',
+      'el video que has hecho',
+      'mis videos',
+    ],
+  },
+  {
+    habilidad: 'saludo',
+    frases: ['buenos dias', 'buenas tardes', 'buenas noches', 'que tal', 'hola', 'buenas', 'hey'],
   },
   {
     habilidad: 'imagen',
@@ -1069,6 +1106,13 @@ export function entender(texto: string): Intencion {
     // puede elegir por defecto —lo hace quien ejecuta, y lo dice—.
     argumento = extraerTitular(texto)
     if (!argumento) confianza = Math.min(confianza, 0.2)
+  } else if (mejor.habilidad === 'saludo') {
+    // Un saludo casi siempre es una sola palabra («hola», «hey»), así que la
+    // fórmula genérica —que puntúa por número de palabras— lo dejaba justo
+    // por debajo de `CONFIANZA_MINIMA` y GINO contestaba «no te he pillado» a
+    // un simple hola. Es una intención clarísima aunque sea corta: se sube el
+    // suelo aquí en vez de tocar la fórmula de todos los demás.
+    confianza = Math.max(confianza, 1)
   }
 
   return { habilidad: mejor.habilidad, confianza, ventana, argumento, porque: `«${mejor.señal}»` }
@@ -1112,6 +1156,7 @@ export const MENU: FichaHabilidad[] = [
   { habilidad: 'estado', titulo: 'Estado', ejemplo: 'va algo mal' },
   { habilidad: 'conexiones', titulo: 'Conexiones', ejemplo: '¿ya está conectada Google?' },
   { habilidad: 'biblioteca', titulo: 'Biblioteca', ejemplo: 'qué imágenes hay' },
+  { habilidad: 'videos', titulo: 'Vídeos', ejemplo: 'dónde puedo ver el vídeo generado' },
   {
     habilidad: 'imagen',
     titulo: 'Generar imagen',

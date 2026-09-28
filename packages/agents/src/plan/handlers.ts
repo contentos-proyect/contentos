@@ -817,15 +817,16 @@ export function createPlanPropose(deps: PlanDeps): StepHandler {
     const destino =
       hueco && canales.some((c) => c.platform === hueco.platform) ? [hueco.platform] : []
 
-    // La misma condición que mira `publish.plan` al elegir archivo (`done` y con
-    // ruta), preguntada antes de crear nada. Un envío sin vídeo se planifica
-    // igual y falla al enviarse horas después; aquí todavía se puede montar.
+    // La misma condición que mira `publish.plan` al elegir archivo (`done` y
+    // con objeto guardado), preguntada antes de crear nada. Un envío sin vídeo
+    // se planifica igual y falla al enviarse horas después; aquí todavía se
+    // puede montar.
     const montados = await ctx.db.run((sql) =>
       sql.one<{ n: string }>(
         `select count(*)::text as n
            from video_renders r
            join video_edls e on e.id = r.edl_id
-          where e.script_id = $1 and r.status = 'done' and r.output_path is not null`,
+          where e.script_id = $1 and r.status = 'done' and r.object_key is not null`,
         [scriptId],
       ),
     )

@@ -1188,6 +1188,30 @@ export async function hablar(
     return respuesta
   }
 
+  // Un saludo no necesita proyecto: con varios proyectos, resolverProyecto()
+  // pediría elegir uno antes de decir «hola», y eso es peor que no entender
+  // nada. `responderLectura` ni siquiera mira `proyecto` en esta rama, así que
+  // basta con el primero que haya (o ninguno, si de verdad no hay ninguno).
+  if (orden.pasos.length === 1 && orden.pasos[0]!.tipo === 'saludo') {
+    const cualquiera = proyectos[0] ? await findProjectBySlug(proyectos[0].slug) : null
+    const respuesta: RespuestaGino = cualquiera
+      ? await responderLectura(cualquiera, intencionDeLectura(orden.pasos[0]!, orden.porque))
+      : {
+          titular: 'Hola. Dime qué necesitas y te lo cuento con lo que hay en la base.',
+          lineas: ['Cuando crees el primer proyecto, te doy ejemplos que ya funcionan.'],
+          enlace: null,
+        }
+    await guardarTurno({
+      usuario,
+      proyectoId: cualquiera?.id ?? null,
+      pregunta: enmascarado,
+      respuesta,
+      orden,
+      estado: 'respondido',
+    })
+    return respuesta
+  }
+
   const resolucion = resolverProyecto(orden, proyectoActual, proyectos)
   if (resolucion.falta === 'elige_uno') {
     const respuesta: RespuestaGino = {

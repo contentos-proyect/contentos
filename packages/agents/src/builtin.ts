@@ -133,6 +133,7 @@ const PODAS: readonly { parte: string; sql: string }[] = [
              select o.id from objects o
               where o.created_at < now() - interval '7 days'
                 and not exists (select 1 from assets a where a.storage_key = o.key)
+                and not exists (select 1 from video_renders r where r.object_key = o.key)
               limit 5000)
            returning id`,
   },

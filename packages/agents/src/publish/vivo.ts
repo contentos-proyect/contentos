@@ -1,15 +1,21 @@
 import type { ScopedDb, StepHandler } from '@contentos/engine'
 import { ContentOsError } from '@contentos/core'
+import { leerObjeto } from '@contentos/db'
 import {
+  archivoEnDisco,
   InstagramPublisher,
   NoConectado,
   YouTubePublisher,
+  type ArchivoLocal,
   type MemoriaDeSubida,
   type Publisher,
   type SesionDeSubida,
 } from '@contentos/publish'
 import { leerCredencial } from '../credenciales'
 import { accesoGoogle } from '../google/acceso'
+
+/** El prefijo con el que `publish.plan` marca un vídeo guardado como objeto. */
+const PREFIJO_OBJETO = 'objeto:'
 
 /**
  * Los destinos que no se pueden armar en el arranque.
@@ -122,6 +128,48 @@ export function memoriaEnPublicaciones(db: ScopedDb): MemoriaDeSubida {
   }
 }
 
+/**
+ * El vídeo a subir puede vivir en dos sitios, y `req.mediaPath` no dice cuál
+ * sin mirarlo: `objeto:<key>` es un vídeo guardado en la tabla `objects` de
+ * este proyecto (migración 0026, la única forma de que sobreviva a un runner
+ * de GitHub Actions que borra su disco); cualquier otra ruta sigue siendo un
+ * fichero de verdad —el caso de quien corre el worker en su máquina, con
+ * disco propio que no desaparece—. `YouTubePublisher` solo sabe de rutas; esta
+ * es la puerta que traduce una de esas dos cosas a la otra.
+ */
+export function archivoDeObjetos(db: ScopedDb): ArchivoLocal {
+  async function leer(ruta: string) {
+    const key = ruta.slice(PREFIJO_OBJETO.length)
+    const objeto = await db.run((sql) => leerObjeto(sql, key))
+    if (!objeto) {
+      throw new ContentOsError(`El objeto ${key} no existe: no hay nada que subir`, {
+        class: 'terminal',
+      })
+    }
+    return objeto
+  }
+
+  return {
+    async bytes(ruta) {
+      if (!ruta.startsWith(PREFIJO_OBJETO)) return await archivoEnDisco.bytes(ruta)
+      return (await leer(ruta)).bytes
+    },
+    async cuerpo(ruta) {
+      if (!ruta.startsWith(PREFIJO_OBJETO)) return await archivoEnDisco.cuerpo(ruta)
+      const objeto = await leer(ruta)
+      // A diferencia del disco, el objeto ya está entero en memoria —por
+      // definición cabe en 8 MB (migración 0016)— así que no hace falta
+      // ningún truco de streaming para mandarlo.
+      // Copia a un `Uint8Array` con su propio `ArrayBuffer`: un `Buffer` puede
+      // apoyarse en memoria compartida y, con los tipos DOM de apps/web, no
+      // cuenta como cuerpo de `fetch` válido.
+      const copia = new Uint8Array(objeto.body.byteLength)
+      copia.set(objeto.body)
+      return copia
+    },
+  }
+}
+
 /** `jsonb` llega como objeto o como texto según el conductor; se aceptan los dos. */
 function comoSesion(valor: unknown): SesionDeSubida | null {
   let dato = valor
@@ -158,6 +206,7 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
       // renovación de token, y `isAvailable` es quien pregunta si se puede.
       acceso: () => accesoGoogle(ctx.db, ctx.scope.projectId, env, ctx.signal),
       memoria: memoriaEnPublicaciones(ctx.db),
+      archivo: archivoDeObjetos(ctx.db),
       ...(categoryId ? { categoryId } : {}),
       ...(sintetico === undefined ? {} : { sintetico }),
     })

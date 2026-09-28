@@ -26,6 +26,7 @@ import {
   publicacionesProyecto,
   pulsoProyecto,
   systemStatus,
+  videosDelProyecto,
   type ProjectSummary,
 } from './queries'
 
@@ -168,6 +169,13 @@ function plataformaDe(p: string): string {
   return PLATAFORMAS[p] ?? p
 }
 
+/** «12s», «1:05»: lo mismo que enseña la Biblioteca, para no decir dos cosas distintas del mismo vídeo. */
+function duracionDe(ms: number | null): string {
+  if (!ms) return ''
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
 // ---------------------------------------------------------------------------
 // A dónde lleva cada respuesta
 // ---------------------------------------------------------------------------
@@ -199,6 +207,19 @@ export type Destino = keyof typeof DESTINOS
 function aPantalla(slug: string, destino: Destino): { href: string; texto: string } {
   const d = DESTINOS[destino]
   return { href: hrefProyecto(slug, d.sub), texto: d.texto }
+}
+
+/**
+ * El enlace a los vídeos, dentro de la Biblioteca.
+ *
+ * No es un `Destino` de la tabla de arriba a propósito: esa tabla la comprueba
+ * `gino.test.ts` contra el disco y contra el catálogo de la barra lateral —una
+ * fila por CADA pantalla—, y los vídeos no tienen pantalla propia, viven en el
+ * ancla `#videos` de `/biblioteca` (Tarea B). Añadir aquí una fila con un `#`
+ * dentro habría roto esa prueba sin que el enlace fuera falso.
+ */
+function irVideos(slug: string): { href: string; texto: string } {
+  return { href: `${hrefProyecto(slug, 'biblioteca')}#videos`, texto: 'Ver los vídeos' }
 }
 
 /** Los ajustes del sistema no son de un proyecto, así que no salen de la tabla. */
@@ -690,6 +711,19 @@ export async function responderLectura(
       const enVentana = activos.filter((a) => dentro(a.created_at, ventana))
       const imagenes = activos.filter((a) => a.kind === 'image')
       if (activos.length === 0) {
+        // `bibliotecaProyecto` es la tabla de assets: no ve `video_renders`, así
+        // que un proyecto puede tener el vídeo montado y esto seguir devolviendo
+        // vacío. Decir «vacía» ahí sería mentir —hay algo que ver, solo que en
+        // otro sitio— y es justo el fallo real del 27/09/2026 (~línea 693 antes
+        // de esta Tarea C).
+        const videos = await videosDelProyecto(proyecto.id, 1)
+        if (videos.length > 0) {
+          return con(
+            'No hay imágenes ni audios, pero sí tienes vídeo.',
+            ['Pregúntame «dónde puedo ver el vídeo generado» y te digo cuáles hay.'],
+            irVideos(proyecto.slug),
+          )
+        }
         return con('La biblioteca está vacía.', ['Dime «genera una imagen de…» y la lleno yo.'])
       }
       return con(
@@ -705,6 +739,44 @@ export async function responderLectura(
         ].filter(Boolean),
         ir('biblioteca'),
       )
+    }
+
+    case 'videos': {
+      // Pregunta puntual, no el recuento de la biblioteca: «disponible» es la
+      // misma condición que usa el publicador (`status = 'done' and object_key
+      // is not null`, packages/db/src/objetos.ts), así que lo que se cuenta
+      // aquí es exactamente lo que se puede reproducir o publicar.
+      const videos = await videosDelProyecto(proyecto.id, 5)
+      if (videos.length === 0) {
+        return con(
+          'Todavía no hay ningún vídeo generado.',
+          [
+            'El vídeo se monta en el carril pesado en cuanto un guion pasa el control de calidad.',
+            'En cuanto acabe, aparece aquí y en la Biblioteca.',
+          ],
+          irVideos(proyecto.slug),
+        )
+      }
+      return con(
+        `${plural(videos.length, 'vídeo disponible', 'vídeos disponibles')}.`,
+        videos.map((v) => {
+          const dur = duracionDe(v.duration_ms)
+          return `${nombreDeLienzo(v.aspect)}${dur ? ` · ${dur}` : ''} · ${v.hook ?? 'sin gancho'} · ${hace(v.created_at)}`
+        }),
+        irVideos(proyecto.slug),
+      )
+    }
+
+    case 'saludo': {
+      // Cuatro sugerencias copiables, no la lista entera: un saludo es la
+      // primera frase de alguien que no sabe qué preguntar, y una lista de
+      // veinte habilidades ahí encima intimida más que ayuda.
+      return con('Hola. Dime qué necesitas y te lo cuento con lo que hay en la base.', [
+        `Prueba: «${MENU.find((m) => m.habilidad === 'resumen')?.ejemplo}».`,
+        `O: «${MENU.find((m) => m.habilidad === 'publicado')?.ejemplo}».`,
+        `O: «${MENU.find((m) => m.habilidad === 'videos')?.ejemplo}».`,
+        `Y si quieres que haga algo: «${MENU.find((m) => m.habilidad === 'imagen')?.ejemplo}».`,
+      ])
     }
 
     default:
