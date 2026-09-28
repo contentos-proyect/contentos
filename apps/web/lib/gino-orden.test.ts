@@ -1,9 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { Orden, PasoOrden } from '@contentos/agents'
+import { asProjectId } from '@contentos/core'
+import { CATALOGO, type Orden, type PasoOrden } from '@contentos/agents'
+import type { ProjectConfig } from './config'
+import type { ProjectSummary } from './queries'
 import {
   campanaDeArgs,
+  decisionDe,
   describirPaso,
   enlaceDeConectar,
+  fdConfigBase,
   finDeCampana,
   payloadDeCadencia,
   rangoDeVentana,
@@ -178,4 +185,105 @@ describe('enlaceDeConectar', () => {
   it('sin proyecto resuelto, manda a elegir uno primero', () => {
     expect(enlaceDeConectar('instagram', null).href).toBe('/')
   })
+})
+
+describe('decisionDe (aprobar/rechazar → approved/rejected)', () => {
+  it('traduce las dos palabras del catálogo', () => {
+    expect(decisionDe('aprobar')).toBe('approved')
+    expect(decisionDe('rechazar')).toBe('rejected')
+  })
+
+  it('cualquier otra cosa no es una decisión', () => {
+    expect(decisionDe('quizas')).toBeNull()
+    expect(decisionDe(undefined)).toBeNull()
+    expect(decisionDe(null)).toBeNull()
+  })
+})
+
+describe('fdConfigBase (el FormData que guardarAjustesAction necesita para no borrar nada)', () => {
+  const proyecto: ProjectSummary = {
+    id: asProjectId('11111111-1111-1111-1111-111111111111'),
+    slug: 'vacas',
+    name: 'Vacas Felices',
+    status: 'active',
+    createdAt: '2026-01-01T00:00:00Z',
+    runsOpen: 0,
+    eventsToday: 0,
+    errorsToday: 0,
+    spentCents: 0,
+    limitCents: 0,
+    pendingApprovals: 0,
+  }
+
+  const config: ProjectConfig = {
+    identity: {
+      name: 'Vacas Felices',
+      type: 'marca',
+      description: 'leche de pasto',
+      goals: 'vender más',
+      audience: 'familias',
+      market: 'Perú',
+      lang: 'español',
+      zonaHoraria: 'America/Lima',
+    },
+    brand: {
+      logoUrl: 'https://x/logo.png',
+      colors: ['#fff'],
+      visualStyle: 'cercano',
+      tone: 'cálido',
+    },
+    content: { topics: ['leche'], bannedTopics: ['política'], references: ['@vacas'] },
+    voice: { forbidden: ['barato'], maxHookChars: 90, lang: 'español' },
+    research: { enabled: true, baseIntervalSeconds: 900 },
+    autonomy: { READ: 3, WRITE: 3, PUBLISH: 1 },
+    piloto: { horizonteDias: 7, finCampana: null },
+  }
+
+  it('lleva la ficha entera, no solo lo que cambia: por eso guardarAjustesAction no borra nada', () => {
+    const fd = fdConfigBase(proyecto, config)
+    expect(fd.get('projectId')).toBe(proyecto.id)
+    expect(fd.get('slug')).toBe('vacas')
+    expect(fd.get('name')).toBe('Vacas Felices')
+    expect(fd.get('tone')).toBe('cálido')
+    expect(fd.get('bannedTopics')).toBe('política')
+    expect(fd.get('references')).toBe('@vacas')
+    expect(fd.get('zonaHoraria')).toBe('America/Lima')
+    expect(fd.get('autonomy.PUBLISH')).toBe('1')
+    expect(fd.get('piloto.horizonteDiasLibre')).toBe('7')
+  })
+})
+
+/**
+ * El guardián: cada tipo del catálogo con `riesgo` distinto de 'leer' tiene
+ * que caer en un `case` de verdad dentro de `ejecutarPaso`, o estar resuelto
+ * antes en `ejecutarPasos` (los de `ambito: 'global'`, que no llegan a pedir
+ * un proyecto). Sin esta prueba, añadir una ficha nueva al catálogo y
+ * olvidarse de implementarla se descubriría el día que alguien la pidiera —
+ * como pasó con «crea contenido» antes de esta tarea.
+ *
+ * Se lee el propio fichero en vez de invocar `ejecutarPaso`: ese ejecuta
+ * acciones de servidor de verdad, con su propia base de datos (PGlite), y ese
+ * camino ya lo cubren las pruebas de `packages/agents` — aquí solo hace falta
+ * saber que el paso NO cae en el «todavía no implementado» del final.
+ */
+describe('CATALOGO × ejecutarPaso: guardián de cobertura', () => {
+  const fuente = readFileSync(join(__dirname, 'gino-orden.ts'), 'utf8')
+  const casosDelSwitch = new Set(
+    [...fuente.matchAll(/case '([^']+)':/g)].map((m) => m[1] as string),
+  )
+  // `crear_proyecto` y `parar_todo` son de `ambito: 'global'`: `ejecutarPasos`
+  // los resuelve antes de que exista un proyecto, así que nunca llegan al
+  // `switch` de `ejecutarPaso`.
+  const resueltosEnEjecutarPasos = new Set(['crear_proyecto', 'parar_todo'])
+
+  it('encuentra los pasos ya implementados, para que la lista de arriba no quede obsoleta sola', () => {
+    expect(casosDelSwitch.size).toBeGreaterThan(20)
+  })
+
+  it.each(CATALOGO.filter((f) => f.riesgo !== 'leer').map((f) => f.tipo))(
+    '%s tiene implementación, no cae en «todavía no implementado»',
+    (tipo) => {
+      expect(casosDelSwitch.has(tipo) || resueltosEnEjecutarPasos.has(tipo)).toBe(true)
+    },
+  )
 })

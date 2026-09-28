@@ -37,7 +37,9 @@ function accionesSinPuerta(texto: string): string[] {
   const lineas = texto.split('\n')
   const culpables: string[] = []
   for (let i = 0; i < lineas.length; i++) {
-    const m = /^export async function (\w+)\(/.exec(lineas[i]!)
+    // Letras Unicode y bandera `u`: con `\w` a secas, `añadirCarpetaAction` no
+    // casaba —la «ñ» no es `\w`— y se quedó sin puerta sin que esto lo viera.
+    const m = /^export async function ([\p{L}\p{N}_$]+)\(/u.exec(lineas[i]!)
     if (!m) continue
     let j = i
     while (j < lineas.length && !/\{\s*$/.test(lineas[j]!)) j++

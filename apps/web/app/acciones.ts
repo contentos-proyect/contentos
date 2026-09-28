@@ -969,6 +969,7 @@ export async function desconectarAction(formData: FormData): Promise<void> {
 
 /** Empieza a vigilar una carpeta de Drive. */
 export async function añadirCarpetaAction(formData: FormData): Promise<void> {
+  await exigirSesion()
   const projectId = idDe(formData)
   const slug = String(formData.get('slug') ?? '')
   const folderId = String(formData.get('folderId') ?? '').trim()

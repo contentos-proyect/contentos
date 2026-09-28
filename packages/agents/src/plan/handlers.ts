@@ -229,7 +229,7 @@ export function createPlanDraft(deps: PlanDeps): StepHandler {
       return VACIO_PLAN('la cadencia no deja ningún hueco en el rango pedido')
     }
 
-    const config = await leerConfig(ctx)
+    const config = await leerConfig(ctx, hoy)
     const objetivo = textoDe(ctx.params['objective']) || config.objetivo
 
     // Los hallazgos del proyecto, por relevancia. Dos semanas por defecto: el
@@ -1160,7 +1160,10 @@ interface ConfigDelProyecto {
   enPalabras: string
 }
 
-async function leerConfig(ctx: Parameters<StepHandler>[0]): Promise<ConfigDelProyecto> {
+async function leerConfig(
+  ctx: Parameters<StepHandler>[0],
+  hoy: string,
+): Promise<ConfigDelProyecto> {
   const fila = await ctx.db.run((sql) =>
     sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
   )
@@ -1174,7 +1177,13 @@ async function leerConfig(ctx: Parameters<StepHandler>[0]): Promise<ConfigDelPro
   const metas = textoDe(identity['goals'])
   const idioma = textoDe(voice['lang']) || textoDe(identity['lang'])
 
-  const partes: string[] = []
+  // Primero la fecha, igual que en `content/handlers.ts::vozEnPalabras` y por
+  // la misma razón: sin ella el plan puede trazar temas de una temporada que
+  // ya pasó porque el modelo no tiene otra forma de saber en qué fecha está.
+  const partes: string[] = [
+    `Hoy es ${hoy}. Planifica para la temporada y el mercado actuales de este proyecto: ` +
+      `no propongas como actuales años o temporadas pasados.`,
+  ]
   if (descripcion) partes.push(`El proyecto trata sobre: ${descripcion}.`)
   if (audiencia) partes.push(`Su audiencia: ${audiencia}.`)
   if (idioma) partes.push(`Escribe en ${idioma}.`)

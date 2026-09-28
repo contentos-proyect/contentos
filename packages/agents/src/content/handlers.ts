@@ -1,6 +1,7 @@
-import type { JsonObject } from '@contentos/core'
+import { fechaLocalDeHoy, type JsonObject } from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
+import { zonaHorariaDelProyecto } from '../config-proyecto'
 import {
   LIMITES,
   bloquea,
@@ -41,6 +42,8 @@ interface Identidad {
   descripcion: string
   /** Temas que el proyecto no toca. Ver `temasVetados`. */
   temasVetados: string[]
+  /** Hoy, como fecha local `YYYY-MM-DD` EN LA ZONA DEL PROYECTO. Ver `vozEnPalabras`. */
+  hoy: string
 }
 
 async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad> {
@@ -53,6 +56,7 @@ async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad
     nombre: typeof identity['name'] === 'string' ? identity['name'] : 'este proyecto',
     descripcion: typeof identity['description'] === 'string' ? identity['description'] : '',
     temasVetados: temasVetados(fila?.config),
+    hoy: fechaLocalDeHoy(await zonaHorariaDelProyecto(ctx)),
     voz: {
       ...(Array.isArray(voice['forbidden'])
         ? { forbidden: voice['forbidden'].filter((v): v is string => typeof v === 'string') }
@@ -65,6 +69,14 @@ async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad
 
 function vozEnPalabras(id: Identidad): string {
   const partes: string[] = []
+  // Primero la fecha, y no al final: en producción los guiones hablaban del
+  // «verano 2025» con el calendario ya en 2026 y el control de calidad
+  // rechazó dos de cada tres por presentar como actual una temporada pasada
+  // (RETOMAR). El modelo no sabe qué día es si nadie se lo dice.
+  partes.push(
+    `Hoy es ${id.hoy}. Escribe para la fecha y la temporada actuales del mercado de este ` +
+      `proyecto: no presentes como actuales años o temporadas pasados.`,
+  )
   if (id.descripcion) partes.push(`El proyecto trata sobre: ${id.descripcion}.`)
   if (id.voz.lang) partes.push(`Escribe en ${id.voz.lang}.`)
   if (id.voz.forbidden?.length) {

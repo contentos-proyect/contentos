@@ -16,16 +16,45 @@ import {
   necesitaConfirmacion,
   suficiente,
   sumarDias,
+  VIDEO_WORKFLOW,
   type ContextoOrden,
   type Intencion,
   type Orden,
   type PasoOrden,
 } from '@contentos/agents'
-import { toggleResearchAction } from '../app/actions'
+import { createRun, tick } from '@contentos/engine'
+import {
+  addSourceAction,
+  deleteSourceAction,
+  toggleResearchAction,
+  toggleSourceAction,
+} from '../app/actions'
 import { analizarEnlaceAction } from '../app/acciones-enlaces'
+import {
+  añadirCarpetaAction,
+  adaptarImagenAction,
+  cancelarPublicacionAction,
+  crearContenidoAction,
+  decidirAction,
+  decidirGuionAction,
+  decidirIdeaAction,
+  desconectarAction,
+  encargateAction,
+  generarImagenAction,
+  guardarAjustesAction,
+  guardarPresupuestoAction,
+  pararTodoAction,
+  pausarProyectoAction,
+  planificarAction,
+  programarAction,
+  quitarCarpetaAction,
+  reanudarProyectoAction,
+  rotularImagenAction,
+  sincronizarDriveAction,
+} from '../app/acciones'
 import type { Usuario } from './auth'
-import { db, modelRouter } from './engine'
-import { guardarConfig, horizontePilotoValido, leerConfig } from './config'
+import { db, engineDeps, latido, modelRouter } from './engine'
+import { guardarConfig, horizontePilotoValido, leerConfig, type ProjectConfig } from './config'
 import { encenderPiloto } from './piloto'
 import { responderLectura } from './gino'
 import {
@@ -33,6 +62,8 @@ import {
   estadoGeneral,
   findProjectBySlug,
   listProjects,
+  ultimaImagenOriginal,
+  ultimoGuionMontable,
   turnosGinoGlobales,
   type ProjectSummary,
 } from './queries'
@@ -394,6 +425,24 @@ async function crearProyecto(
   }
 }
 
+/**
+ * Para TODOS los proyectos de golpe. Es de `ambito: 'global'`, igual que
+ * `crear_proyecto`: no hace falta ningún proyecto resuelto para ejecutarlo, así
+ * que se trata aparte en `ejecutarPasos` en vez de pasar por `ejecutarPaso`
+ * —que exige uno—.
+ */
+async function pararTodo(paso: PasoOrden): Promise<{ ok: boolean; motivo: string }> {
+  const fd = new FormData()
+  const motivo = typeof paso.args['motivo'] === 'string' ? (paso.args['motivo'] as string) : ''
+  if (motivo) fd.set('motivo', motivo)
+  try {
+    await pararTodoAction(fd)
+    return { ok: true, motivo: 'Todos los proyectos en pausa' }
+  } catch (err) {
+    return { ok: false, motivo: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 /** Ejecuta los pasos de una orden en orden, y para en el primer fallo. */
 async function ejecutarPasos(
   orden: Orden,
@@ -414,6 +463,13 @@ async function ejecutarPasos(
       continue
     }
 
+    if (paso.tipo === 'parar_todo') {
+      const r = await pararTodo(paso)
+      resultados.push({ tipo: paso.tipo, ok: r.ok, motivo: r.motivo })
+      if (!r.ok) break
+      continue
+    }
+
     if (!proyecto) {
       resultados.push({ tipo: paso.tipo, ok: false, motivo: 'no sé de qué proyecto se trata' })
       break
@@ -424,6 +480,146 @@ async function ejecutarPasos(
     if (!r.ok) break
   }
   return resultados
+}
+
+// ---------------------------------------------------------------------------
+// Resolver un id que la orden no trae
+// ---------------------------------------------------------------------------
+
+/**
+ * Varios pasos del catálogo hablan de «esa fuente», «esa carpeta», «esa
+ * aprobación»… sin decir un id —nadie escribe un UUID en una frase—. Cada
+ * función de aquí abajo elige, con una consulta razonable, A QUÉ fila se
+ * refiere: la más reciente que encaja, o la que el nombre de la frase señala.
+ * Ninguna inventa un id: si no encuentra nada, quien llama decide el fallo.
+ */
+
+/** «Aprueba/aprueba/decidir_idea» sin decisión reconocida: sin sí ni no, no hay nada que hacer. */
+export function decisionDe(valor: unknown): 'approved' | 'rejected' | null {
+  return valor === 'aprobar' ? 'approved' : valor === 'rechazar' ? 'rejected' : null
+}
+
+/** La fuente cuyo nombre o URL se parece más a `nombre`, la más reciente si hay varias. */
+async function resolverFuente(
+  proyecto: ProjectSummary,
+  nombre: string,
+): Promise<{ id: string; etiqueta: string; enabled: boolean } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string; enabled: boolean }>(
+      `select id, coalesce(label, uri) as etiqueta, enabled from sources
+        where lower(coalesce(label, '')) like '%' || lower($1) || '%'
+           or lower(uri) like '%' || lower($1) || '%'
+        order by created_at desc limit 1`,
+      [nombre],
+    ),
+  )
+}
+
+/** La carpeta de Drive cuyo id externo o nombre se parece más a `referencia`. */
+async function resolverCarpeta(
+  proyecto: ProjectSummary,
+  referencia: string,
+): Promise<{ id: string; etiqueta: string } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string }>(
+      `select id, folder_name as etiqueta from drive_folders
+        where folder_id = $1 or lower(folder_name) like '%' || lower($1) || '%'
+        order by created_at desc limit 1`,
+      [referencia],
+    ),
+  )
+}
+
+/** La publicación más reciente en alguno de `estados`: la que «esa publicación» señala sin más pistas. */
+async function resolverPublicacion(
+  proyecto: ProjectSummary,
+  estados: string[],
+): Promise<{ id: string; etiqueta: string } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string }>(
+      `select id, title as etiqueta from publications
+        where state = any($1::text[])
+        order by created_at desc limit 1`,
+      [estados],
+    ),
+  )
+}
+
+/** La aprobación pendiente más reciente del proyecto. */
+async function resolverAprobacionPendiente(
+  proyecto: ProjectSummary,
+): Promise<{ id: string; etiqueta: string } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string }>(
+      `select id, action as etiqueta from approvals
+        where status = 'pending' order by requested_at desc limit 1`,
+    ),
+  )
+}
+
+/** La idea propuesta (sin decidir todavía) más reciente del proyecto. */
+async function resolverIdeaPendiente(
+  proyecto: ProjectSummary,
+): Promise<{ id: string; etiqueta: string } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string }>(
+      `select id, title as etiqueta from content_ideas
+        where status = 'proposed' order by created_at desc limit 1`,
+    ),
+  )
+}
+
+/** El último guion en borrador del proyecto: el que «ese guion» señala sin más pistas. */
+async function resolverGuionBorrador(
+  proyecto: ProjectSummary,
+): Promise<{ id: string; etiqueta: string } | null> {
+  const database = await db()
+  return database.withProject(proyecto.id, (sql) =>
+    sql.maybeOne<{ id: string; etiqueta: string }>(
+      `select id, hook as etiqueta from scripts
+        where status = 'draft' order by created_at desc limit 1`,
+    ),
+  )
+}
+
+/**
+ * El `FormData` que `guardarAjustesAction` necesita para no borrar nada: esa
+ * acción no rellena con lo anterior lo que el formulario no manda —está
+ * pensada para un formulario que siempre envía la ficha entera—, así que
+ * cambiar UN campo desde GINO exige mandarlos TODOS, empezando por los que
+ * ya había.
+ */
+export function fdConfigBase(proyecto: ProjectSummary, config: ProjectConfig): FormData {
+  const fd = new FormData()
+  fd.set('projectId', proyecto.id)
+  fd.set('slug', proyecto.slug)
+  fd.set('name', config.identity.name)
+  fd.set('type', config.identity.type)
+  fd.set('description', config.identity.description)
+  fd.set('goals', config.identity.goals)
+  fd.set('audience', config.identity.audience)
+  fd.set('market', config.identity.market)
+  fd.set('lang', config.identity.lang)
+  fd.set('zonaHoraria', config.identity.zonaHoraria)
+  fd.set('logoUrl', config.brand.logoUrl)
+  fd.set('colors', config.brand.colors.join(', '))
+  fd.set('visualStyle', config.brand.visualStyle)
+  fd.set('tone', config.brand.tone)
+  fd.set('topics', config.content.topics.join(', '))
+  fd.set('bannedTopics', config.content.bannedTopics.join(', '))
+  fd.set('references', config.content.references.join(', '))
+  fd.set('forbidden', config.voice.forbidden.join(', '))
+  fd.set('maxHookChars', String(config.voice.maxHookChars))
+  for (const clave of ['READ', 'WRITE', 'PUBLISH']) {
+    fd.set(`autonomy.${clave}`, String(config.autonomy[clave] ?? 0))
+  }
+  fd.set('piloto.horizonteDiasLibre', String(config.piloto.horizonteDias))
+  return fd
 }
 
 async function ejecutarPaso(
@@ -518,6 +714,383 @@ async function ejecutarPaso(
           ok: true,
           motivo: `Enlace: /api/oauth/${plataforma}/start?proyecto=${proyecto.slug}`,
         }
+      }
+
+      case 'imagen': {
+        const prompt = String(paso.args['prompt'] ?? '').trim()
+        if (!prompt) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué dibujar' }
+        const fd = fdBase()
+        fd.set('prompt', prompt)
+        await generarImagenAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Imagen en marcha: «${prompt}»` }
+      }
+
+      case 'adaptar': {
+        const imagen = await ultimaImagenOriginal(proyecto.id)
+        if (!imagen) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'no hay ninguna imagen en la biblioteca que se pueda adaptar',
+          }
+        }
+        const formatos = (paso.args['formatos'] as string[] | undefined) ?? ['9:16']
+        // La acción solo acepta un formato por llamada; la orden puede pedir
+        // varios a la vez («adapta a cuadrado y a historia»), así que se llama
+        // una vez por formato. El original nunca se toca, así que repetir no cuesta.
+        for (const formato of formatos) {
+          const fd = fdBase()
+          fd.set('assetId', imagen.id)
+          fd.set('formato', formato)
+          await adaptarImagenAction(fd)
+        }
+        return { tipo: paso.tipo, ok: true, motivo: `Imagen adaptada a ${formatos.join(', ')}` }
+      }
+
+      case 'rotular': {
+        const titular = String(paso.args['titular'] ?? '').trim()
+        if (!titular) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué titular poner' }
+        // Sin imagen de fondo la tarjeta sale de solo texto: no es un fallo,
+        // es el mismo comportamiento que ya tiene el botón de la biblioteca.
+        const imagen = await ultimaImagenOriginal(proyecto.id)
+        const fd = fdBase()
+        if (imagen) fd.set('assetId', imagen.id)
+        fd.set('titulo', titular)
+        await rotularImagenAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Titular en marcha: «${titular}»` }
+      }
+
+      case 'escribir': {
+        await crearContenidoAction(fdBase())
+        return { tipo: paso.tipo, ok: true, motivo: 'Contenido en marcha: ideas, guion y textos' }
+      }
+
+      case 'montar': {
+        // No hay botón de producto para esto —solo lo pedía GINO hasta hoy—,
+        // así que se repite aquí el mismo par «buscar guion, lanzar `video.cycle`»
+        // que ya hacía `ejecutarGino` en `app/acciones.ts`: ese camino no es una
+        // acción de servidor exportada, es el ciclo del motor directamente.
+        const guion = await ultimoGuionMontable(proyecto.id)
+        if (!guion) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'no hay ningún guion escrito que se pueda montar',
+          }
+        }
+        const database = await db()
+        await createRun(database, {
+          projectId: proyecto.id,
+          spec: VIDEO_WORKFLOW,
+          trigger: { type: 'manual', detail: { origin: 'gino' } },
+          idempotencyKey: `orden:montar:${proyecto.id}:${Date.now()}`,
+        })
+        await tick(
+          await engineDeps(),
+          latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 25_000 }),
+        )
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: guion.yaMontado
+            ? 'Ese guion ya tenía vídeo: se completa el formato que faltaba'
+            : 'Vídeo en marcha, montando el último guion escrito',
+        }
+      }
+
+      case 'planificar': {
+        await planificarAction(fdBase())
+        return { tipo: paso.tipo, ok: true, motivo: 'Plan de los próximos días trazado o revisado' }
+      }
+
+      case 'pausar': {
+        const motivo =
+          typeof paso.args['motivo'] === 'string' ? (paso.args['motivo'] as string) : ''
+        const fd = fdBase()
+        if (motivo) fd.set('motivo', motivo)
+        await pausarProyectoAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: 'Proyecto pausado' }
+      }
+
+      case 'reanudar': {
+        await reanudarProyectoAction(fdBase())
+        return { tipo: paso.tipo, ok: true, motivo: 'Proyecto reanudado, con un empujón inmediato' }
+      }
+
+      case 'encargarse': {
+        await encargateAction(fdBase())
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: 'Piloto automático encendido: el plan sale sin esperar al reloj',
+        }
+      }
+
+      case 'ajustes': {
+        const config = await leerConfig(proyecto.id)
+        const fd = fdConfigBase(proyecto, config)
+        const cambios: string[] = []
+        if (typeof paso.args['tono'] === 'string') {
+          fd.set('tone', paso.args['tono'] as string)
+          cambios.push('el tono')
+        }
+        if (Array.isArray(paso.args['temasVetados'])) {
+          fd.set('bannedTopics', (paso.args['temasVetados'] as string[]).join(', '))
+          cambios.push('los temas vetados')
+        }
+        if (
+          typeof paso.args['zonaHoraria'] === 'string' &&
+          zonaHorariaValida(paso.args['zonaHoraria'] as string)
+        ) {
+          fd.set('zonaHoraria', paso.args['zonaHoraria'] as string)
+          cambios.push('la zona horaria')
+        }
+        if (typeof paso.args['horizonteDias'] === 'number') {
+          fd.set('piloto.horizonteDiasLibre', String(paso.args['horizonteDias']))
+          cambios.push('el horizonte del piloto')
+        }
+        if (cambios.length === 0) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no dijiste qué ajuste cambiar' }
+        }
+        fd.set('motivo', 'cambio pedido por GINO')
+        await guardarAjustesAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Ajustes actualizados: ${cambios.join(', ')}` }
+      }
+
+      case 'presupuesto': {
+        const limite = Number(paso.args['limiteEuros'])
+        if (!Number.isFinite(limite)) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no sé qué límite poner' }
+        }
+        const fd = fdBase()
+        fd.set('limitEuros', String(limite))
+        await guardarPresupuestoAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Presupuesto mensual fijado en ${limite} €` }
+      }
+
+      case 'crear_fuente': {
+        const url = String(paso.args['url'] ?? '').trim()
+        if (!url) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué fuente añadir' }
+        const fd = fdBase()
+        fd.set('uri', url)
+        await addSourceAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Fuente añadida: ${url}` }
+      }
+
+      case 'activar_fuente': {
+        const nombre = String(paso.args['nombre'] ?? '').trim()
+        const encender = paso.args['encender'] === true
+        if (!nombre) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no sé qué fuente encender o apagar' }
+        }
+        const fuente = await resolverFuente(proyecto, nombre)
+        if (!fuente) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: `no encuentro ninguna fuente parecida a «${nombre}»`,
+          }
+        }
+        if (fuente.enabled === encender) {
+          return {
+            tipo: paso.tipo,
+            ok: true,
+            motivo: `«${fuente.etiqueta}» ya estaba ${encender ? 'encendida' : 'apagada'}`,
+          }
+        }
+        const fd = fdBase()
+        fd.set('sourceId', fuente.id)
+        await toggleSourceAction(fd)
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `«${fuente.etiqueta}» ${encender ? 'encendida' : 'apagada'}`,
+        }
+      }
+
+      case 'programar_publicacion': {
+        const cuando = String(paso.args['cuando'] ?? '').trim()
+        if (!cuando) return { tipo: paso.tipo, ok: false, motivo: 'no sé para cuándo programarla' }
+        // Mismo estado que exige `programarAction`: solo lo que aún no salió.
+        const publicacion = await resolverPublicacion(proyecto, ['planned', 'approved'])
+        if (!publicacion) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'no hay ninguna publicación preparada que reprogramar',
+          }
+        }
+        const fd = fdBase()
+        fd.set('publicationId', publicacion.id)
+        fd.set('cuando', cuando)
+        await programarAction(fd)
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `«${publicacion.etiqueta}» reprogramada a ${cuando}`,
+        }
+      }
+
+      case 'sincronizar_drive': {
+        await sincronizarDriveAction(fdBase())
+        return { tipo: paso.tipo, ok: true, motivo: 'Drive sincronizado' }
+      }
+
+      case 'añadir_carpeta': {
+        const folderId = String(paso.args['folderId'] ?? '').trim()
+        if (!folderId) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué carpeta añadir' }
+        const fd = fdBase()
+        fd.set('folderId', folderId)
+        await añadirCarpetaAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: 'Carpeta de Drive añadida' }
+      }
+
+      case 'analizar_enlace': {
+        const url = String(paso.args['url'] ?? '').trim()
+        if (!url) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué enlace analizar' }
+        const fd = fdBase()
+        fd.set('url', url)
+        fd.set('purpose', 'referencia')
+        await analizarEnlaceAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Enlace analizado: ${url}` }
+      }
+
+      case 'quitar_fuente': {
+        const nombre = String(paso.args['nombre'] ?? '').trim()
+        if (!nombre) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué fuente quitar' }
+        const fuente = await resolverFuente(proyecto, nombre)
+        if (!fuente) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: `no encuentro ninguna fuente parecida a «${nombre}»`,
+          }
+        }
+        const fd = fdBase()
+        fd.set('sourceId', fuente.id)
+        await deleteSourceAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Fuente «${fuente.etiqueta}» borrada` }
+      }
+
+      case 'quitar_carpeta': {
+        const referencia = String(paso.args['folderId'] ?? '').trim()
+        if (!referencia) return { tipo: paso.tipo, ok: false, motivo: 'no sé qué carpeta quitar' }
+        const carpeta = await resolverCarpeta(proyecto, referencia)
+        if (!carpeta) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: `no encuentro ninguna carpeta parecida a «${referencia}»`,
+          }
+        }
+        const fd = fdBase()
+        fd.set('folderId', carpeta.id)
+        await quitarCarpetaAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Carpeta «${carpeta.etiqueta}» quitada` }
+      }
+
+      case 'desconectar': {
+        const plataforma = String(paso.args['plataforma'] ?? '')
+        if (!plataforma)
+          return { tipo: paso.tipo, ok: false, motivo: 'no sé qué cuenta desconectar' }
+        const fd = fdBase()
+        fd.set('provider', plataforma)
+        await desconectarAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Cuenta de ${plataforma} desconectada` }
+      }
+
+      case 'decidir_aprobacion': {
+        const decision = decisionDe(paso.args['decision'])
+        if (!decision) return { tipo: paso.tipo, ok: false, motivo: 'no sé si aprobar o rechazar' }
+        const aprobacion = await resolverAprobacionPendiente(proyecto)
+        if (!aprobacion) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no hay ninguna aprobación pendiente' }
+        }
+        const fd = fdBase()
+        fd.set('approvalId', aprobacion.id)
+        fd.set('decision', decision)
+        await decidirAction(fd)
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `Aprobación pendiente más reciente (${aprobacion.etiqueta}) ${decision === 'approved' ? 'aprobada' : 'rechazada'}`,
+        }
+      }
+
+      case 'decidir_idea': {
+        const decisionBruta = decisionDe(paso.args['decision'])
+        if (!decisionBruta) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no sé si aprobar o rechazar' }
+        }
+        const idea = await resolverIdeaPendiente(proyecto)
+        if (!idea) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no hay ninguna idea pendiente de decidir' }
+        }
+        const fd = fdBase()
+        fd.set('ideaId', idea.id)
+        fd.set('decision', decisionBruta)
+        await decidirIdeaAction(fd)
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `Idea más reciente («${idea.etiqueta}») ${decisionBruta === 'approved' ? 'aprobada' : 'rechazada'}`,
+        }
+      }
+
+      case 'decidir_guion': {
+        const decisionBruta = decisionDe(paso.args['decision'])
+        if (!decisionBruta) {
+          return { tipo: paso.tipo, ok: false, motivo: 'no sé si aprobar o rechazar' }
+        }
+        const guion = await resolverGuionBorrador(proyecto)
+        if (!guion) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'no hay ningún guion en borrador que decidir',
+          }
+        }
+        const fd = fdBase()
+        fd.set('scriptId', guion.id)
+        fd.set('decision', decisionBruta)
+        await decidirGuionAction(fd)
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `Último guion en borrador («${guion.etiqueta}») ${decisionBruta === 'approved' ? 'aprobado' : 'rechazado'}`,
+        }
+      }
+
+      case 'cancelar_publicacion': {
+        const publicacion = await resolverPublicacion(proyecto, [
+          'planned',
+          'approved',
+          'awaiting_approval',
+        ])
+        if (!publicacion) {
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'no hay ningún envío pendiente que cancelar',
+          }
+        }
+        const fd = fdBase()
+        fd.set('publicationId', publicacion.id)
+        await cancelarPublicacionAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Envío «${publicacion.etiqueta}» cancelado` }
+      }
+
+      case 'nivel_publicar': {
+        const nivel = Number(paso.args['nivel'])
+        if (!Number.isFinite(nivel) || nivel < 0 || nivel > 3) {
+          return { tipo: paso.tipo, ok: false, motivo: 'el nivel tiene que ser de 0 a 3' }
+        }
+        const config = await leerConfig(proyecto.id)
+        const fd = fdConfigBase(proyecto, config)
+        fd.set('autonomy.PUBLISH', String(nivel))
+        fd.set('motivo', 'nivel de publicar cambiado por GINO')
+        await guardarAjustesAction(fd)
+        return { tipo: paso.tipo, ok: true, motivo: `Nivel de publicar puesto en ${nivel}` }
       }
 
       default:
