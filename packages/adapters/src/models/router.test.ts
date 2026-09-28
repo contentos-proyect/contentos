@@ -6,7 +6,12 @@ import {
   type ModelProvider,
   type ModelTier,
 } from '@contentos/core'
-import { ModelRouter, extraerJson, sanearMensajeDeError } from './router'
+import {
+  ESPERA_SI_CAE_LA_CADENA_MS,
+  ModelRouter,
+  extraerJson,
+  sanearMensajeDeError,
+} from './router'
 import { MemoryUsageStore } from './usage'
 import { buildProviders, createRouter } from './factory'
 
@@ -136,6 +141,20 @@ describe('cadena de respaldo', () => {
       ],
     })
     await expect(router.complete(req())).rejects.toThrow(/red/)
+  })
+
+  it('si cae la cadena entera, pide a la cola que espere en vez de reintentar a los 2 s', async () => {
+    const router = new ModelRouter({
+      providers: [
+        new FakeProvider('a', true, ['fast'], 'rate_limited'),
+        new FakeProvider('b', true, ['fast'], 'network'),
+      ],
+    })
+    const err = await router.complete(req()).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ContentOsError)
+    expect((err as ContentOsError).class).toBe('retryable')
+    expect((err as ContentOsError).provider).toBe('b')
+    expect((err as ContentOsError).retryAfterMs).toBe(ESPERA_SI_CAE_LA_CADENA_MS)
   })
 })
 

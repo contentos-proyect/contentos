@@ -33,6 +33,17 @@ export interface RouterOptions {
   maxAttempts?: number
 }
 
+/**
+ * Cuánto pide esperar el router a la cola cuando ha fallado la cadena entera.
+ *
+ * El 27/09/2026, en el mismo minuto, Groq devolvió un JSON inválido, Gemini un
+ * 503 y OpenRouter se quedó sin cuota. La cola reintentó a los ~2 s —el backoff
+ * del primer intento— contra el mismo apagón, y la pieza murió sin su texto con
+ * el vídeo ya encargado. Cuando no queda proveedor al que saltar, lo único útil
+ * es dejar pasar el chaparrón; la cola respeta `retryAfterMs` (`engine/queue`).
+ */
+export const ESPERA_SI_CAE_LA_CADENA_MS = 5 * 60_000
+
 /** Orden de respaldo: si nadie cubre el nivel pedido, se prueba hacia abajo. */
 const DEGRADACION: Record<ModelTier, ModelTier[]> = {
   deep: ['deep', 'balanced', 'fast'],
@@ -142,13 +153,21 @@ export class ModelRouter {
       }
     }
 
-    throw (
-      ultimo ??
-      new ContentOsError('Todos los proveedores fallaron', {
-        class: 'retryable',
-        detail: { tarea: req.task },
+    if (ultimo) {
+      throw new ContentOsError(ultimo.message, {
+        class: ultimo.class,
+        provider: ultimo.provider,
+        status: ultimo.status,
+        retryAfterMs: Math.max(ultimo.retryAfterMs ?? 0, ESPERA_SI_CAE_LA_CADENA_MS),
+        detail: ultimo.detail,
+        cause: ultimo,
       })
-    )
+    }
+    throw new ContentOsError('Todos los proveedores fallaron', {
+      class: 'retryable',
+      retryAfterMs: ESPERA_SI_CAE_LA_CADENA_MS,
+      detail: { tarea: req.task },
+    })
   }
 
   /**
