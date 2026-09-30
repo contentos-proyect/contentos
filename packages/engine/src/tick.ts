@@ -92,6 +92,14 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
     durationMs: 0,
   }
 
+  const carrilPesado = opts.heavy?.lane ?? HEAVY_LANE
+  const avisaAlPesado = !!opts.heavy && !lanes.includes(carrilPesado)
+  const avisarPesado = (): Promise<DispatchReport> =>
+    dispatchHeavy(deps.db, opts.heavy!.dispatcher, {
+      lane: carrilPesado,
+      ...(opts.heavy!.minIntervalS !== undefined ? { minIntervalS: opts.heavy!.minIntervalS } : {}),
+    })
+
   // Fase de programación: exclusiva. Dos ticks solapados crearían ejecuciones
   // duplicadas y reprogramarían dos veces.
   const owned = await acquireLock(deps.db, TICK_LOCK, worker, opts.lockTtlSeconds ?? 55)
@@ -115,15 +123,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       // drenando ya el carril pesado. Sin el cerrojo, varios latidos
       // simultáneos encenderían varias máquinas para la misma cola; sin la
       // segunda condición, el propio corredor se despertaría a sí mismo.
-      const carrilPesado = opts.heavy?.lane ?? HEAVY_LANE
-      if (opts.heavy && !lanes.includes(carrilPesado)) {
-        report.heavyDispatch = await dispatchHeavy(deps.db, opts.heavy.dispatcher, {
-          lane: carrilPesado,
-          ...(opts.heavy.minIntervalS !== undefined
-            ? { minIntervalS: opts.heavy.minIntervalS }
-            : {}),
-        })
-      }
+      if (avisaAlPesado) report.heavyDispatch = await avisarPesado()
     } finally {
       await releaseLock(deps.db, TICK_LOCK, worker)
     }
@@ -143,6 +143,24 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       })
       if (jobs.length === 0) break
       await Promise.all(jobs.map((job) => runOne(deps, job, report)))
+    }
+  }
+
+  // Segunda mirada al carril pesado, DESPUÉS de drenar. El aviso de arriba se
+  // decide antes de procesar nada, así que un paso normal que termina aquí y
+  // deja listo uno pesado —un guion que ya es timeline deja su render en
+  // cola— no despertaba a nadie: esperaba al siguiente latido, y el reloj
+  // solo llama por trabajo pesado una vez por hora (0014). Visto en
+  // producción el 29/09/2026. Mismo cerrojo que arriba, por la misma razón;
+  // si otro latido lo tiene ahora, se deja: su propia segunda mirada o el
+  // latido siguiente verán el mismo trabajo en cola.
+  if (avisaAlPesado && report.processed > 0 && !report.heavyDispatch?.dispatched) {
+    if (await acquireLock(deps.db, TICK_LOCK, worker, opts.lockTtlSeconds ?? 55)) {
+      try {
+        report.heavyDispatch = await avisarPesado()
+      } finally {
+        await releaseLock(deps.db, TICK_LOCK, worker)
+      }
     }
   }
 
