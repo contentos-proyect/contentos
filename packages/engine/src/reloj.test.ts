@@ -83,4 +83,41 @@ describe('el reloj', () => {
     await sembrarEjecucion(5, 'awaiting_approval')
     expect(await motivo()).toBeNull()
   })
+
+  /**
+   * Una aprobación sin avisar despierta a la web para que salga el aviso por
+   * Telegram, pero SOLO si hay a quién avisar: sin chat vinculado, despertar
+   * sería gastar una llamada de Vercel para nada (0028).
+   */
+  it('despierta para avisar por Telegram solo si hay un chat vinculado', async () => {
+    await h.db.withProject(P, (sql) =>
+      sql.query(
+        `insert into approvals (project_id, action, capability, payload, status)
+         values ($1, 'publish.send', 'PUBLISH', '{}', 'pending')`,
+        [P],
+      ),
+    )
+    expect(await motivo()).toBeNull()
+
+    const u = await h.db.withSystem((sql) =>
+      sql.one<{ id: string }>(
+        `insert into users (email, password_hash) values ('reloj@prueba.es', 'x') returning id`,
+      ),
+    )
+    await h.db.withSystem((sql) =>
+      sql.query(`insert into telegram_chats (chat_id, user_id) values (777, $1)`, [u.id]),
+    )
+    try {
+      expect(await motivo()).toBe('avisos por telegram')
+      // Ya avisada: no vuelve a despertar por ella.
+      await h.db.withSystem((sql) => sql.query(`update approvals set notified_at = now()`))
+      expect(await motivo()).toBeNull()
+    } finally {
+      await h.db.withSystem(async (sql) => {
+        await sql.query(`delete from approvals`)
+        await sql.query(`delete from telegram_chats`)
+        await sql.query(`delete from users where id = $1`, [u.id])
+      })
+    }
+  })
 })

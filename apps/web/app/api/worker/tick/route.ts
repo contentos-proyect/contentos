@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { tick } from '@contentos/engine'
+import { avisarAprobacionesPorTelegram } from '../../../../lib/avisos-telegram'
 import { db, engineDeps, latido } from '../../../../lib/engine'
 
 export const dynamic = 'force-dynamic'
@@ -47,7 +48,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     // En Vercel, `latido` deja fuera el carril pesado aunque se pida y, si hay
     // trabajo de ese carril, despierta a quien sí puede hacerlo.
     const report = await tick(deps, latido({ lanes, batch, budgetMs: 240_000 }))
-    return NextResponse.json(report)
+    // Lo que este latido dejó esperando aprobación sale ya al móvil. Que
+    // Telegram falle no tumba el latido: la aprobación queda sin avisar y el
+    // siguiente lo reintenta.
+    const telegram = await avisarAprobacionesPorTelegram().catch((err: unknown) => ({
+      error: err instanceof Error ? err.message : String(err),
+    }))
+    return NextResponse.json({ ...report, telegram })
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : String(err) },

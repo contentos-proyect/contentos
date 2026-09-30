@@ -9,19 +9,16 @@ import {
   type WorkflowSpec,
 } from '@contentos/core'
 import {
-  cancelRejectedStep,
   createRun,
   enEspera,
   estaEnPausa,
   pausarProyecto,
   pausarTodo,
   reanudarProyecto,
-  resumeApprovedStep,
   tick,
   upsertSchedule,
 } from '@contentos/engine'
 import {
-  cancelarEnviosDeEjecucion,
   CONTENT_WORKFLOW,
   CHANNELS_WORKFLOW,
   DRIVE_WORKFLOW,
@@ -50,6 +47,7 @@ import {
 } from '@contentos/agents'
 import { guardarObjeto, huellaDe } from '@contentos/db'
 import { formatoDe, medirImagen } from '@contentos/media'
+import { decidirAprobacion, empujarTrasAprobar } from '../lib/aprobar'
 import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido, modelRouter } from '../lib/engine'
 import {
@@ -753,41 +751,17 @@ export async function decidirAction(formData: FormData): Promise<void> {
   const id = String(formData.get('approvalId') ?? '')
   const decision = String(formData.get('decision') ?? '')
   const nota = String(formData.get('nota') ?? '').trim()
-  if (!id || !['approved', 'rejected'].includes(decision)) return
+  if (!id || (decision !== 'approved' && decision !== 'rejected')) return
 
-  const database = await db()
-  await database.withProject(projectId, (sql) =>
-    sql.query(
-      `update approvals
-          set status = $2, decided_at = now(), decided_by = 'user:alberto', decision_note = $3
-        where id = $1 and status = 'pending'`,
-      [id, decision, nota || null],
-    ),
-  )
-
-  if (decision === 'approved') {
-    await resumeApprovedStep(database, projectId, id)
-    const deps = await engineDeps()
-    await tick(deps, latido({ batch: 5, lanes: ['inline', 'heavy'], budgetMs: 20_000 }))
-  } else {
-    const runId = await cancelRejectedStep(database, projectId, id)
-    if (runId) {
-      await database.withProject(projectId, async (sql) => {
-        const descartados = await cancelarEnviosDeEjecucion(
-          sql,
-          runId,
-          nota || 'lo rechazaste desde la bandeja',
-        )
-        if (descartados > 0) {
-          await sql.query(
-            `insert into events (project_id, kind, severity, actor, summary)
-             values ($1, 'publish.cancelled', 'info', 'user:alberto', $2)`,
-            [projectId, `${descartados} envío(s) descartados al rechazar la aprobación`],
-          )
-        }
-      })
-    }
-  }
+  const r = await decidirAprobacion({
+    projectId,
+    approvalId: id,
+    decision,
+    nota,
+    quien: 'user:alberto',
+    desde: 'la web',
+  })
+  if (r.decidida && decision === 'approved') await empujarTrasAprobar()
 
   revalidatePath('/', 'layout')
 }

@@ -46,11 +46,13 @@ export const config = {
      *                    tiene cookie, y se protege con su propio secreto
      *  - /api/media      los archivos que se mandan a publicar: los descarga la
      *                    plataforma, sin cookie; cada URL lleva su firma y caduca
+     *  - /api/telegram   el bot: lo llama Telegram, sin cookie; exige el secreto
+     *                    que ContentOS le dio al registrarlo y un chat vinculado
      *  - /_next/*        el código y los recursos que pinta el navegador
      *  - favicon, robots archivos sueltos de la raíz
      *
      * Lo demás no revela datos: son ficheros estáticos del propio programa.
      */
-    '/((?!login|api/worker|api/media|_next/static|_next/image|favicon.ico|robots.txt).*)',
+    '/((?!login|api/worker|api/media|api/telegram|_next/static|_next/image|favicon.ico|robots.txt).*)',
   ],
 }

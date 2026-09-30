@@ -1,6 +1,12 @@
 import { BotonEnviar } from '../ui/boton-enviar'
 import { Cabecera } from '../ui/piezas'
 import { pararTodoAction, reanudarProyectoAction } from '../acciones'
+import { desvincularTelegramAction } from '../acciones-telegram'
+import { ConectarTelegram, ProbarTelegram } from './telegram'
+import { exigirSesion } from '../../lib/auth'
+import { db } from '../../lib/engine'
+import { hace } from '../../lib/formato'
+import { tokenTelegram } from '../../lib/telegram'
 import { cupos, trabajosListos } from '../../lib/agrupar'
 import { estadoSistema } from '../../lib/sistema'
 import { listProjects, systemStatus } from '../../lib/queries'
@@ -19,12 +25,26 @@ export const dynamic = 'force-dynamic'
  * Lo que sí hace esta pantalla es decir exactamente QUÉ falta y DÓNDE
  * conseguirlo, que es la parte que de verdad cuesta averiguar.
  */
+async function chatsDeTelegram(userId: string) {
+  const database = await db()
+  return database.withSystem((sql) =>
+    sql.query<{ chat_id: string; username: string | null; linked_at: string }>(
+      `select chat_id::text as chat_id, username, linked_at
+         from telegram_chats where user_id = $1 order by linked_at`,
+      [userId],
+    ),
+  )
+}
+
 export default async function AjustesSistema() {
-  const [estado, salud, proyectos] = await Promise.all([
+  const usuario = await exigirSesion()
+  const [estado, salud, proyectos, chats] = await Promise.all([
     estadoSistema(),
     systemStatus(),
     listProjects(),
+    chatsDeTelegram(usuario.id),
   ])
+  const telegramListo = tokenTelegram() !== null
 
   const activos = estado.proveedores.filter((p) => p.disponible)
   const faltan = estado.proveedores.filter((p) => !p.disponible)
@@ -96,6 +116,47 @@ export default async function AjustesSistema() {
           </p>
         </div>
       )}
+
+      <section className="seccion">
+        <h2>Avisos al móvil (Telegram)</h2>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 13.5 }}>
+          Lo que necesite tu aprobación te llega a Telegram con el vídeo, el texto y la hora, y dos
+          botones: <b>Aprobar</b> y <b>Rechazar</b>.
+        </p>
+        {!telegramListo && (
+          <div className="aviso warn">
+            <b>Falta el bot.</b>
+            <p>
+              Créalo con @BotFather en Telegram (<code>/newbot</code>) y pon su clave en Vercel como{' '}
+              <code>TELEGRAM_BOT_TOKEN</code>. Nunca en un mensaje ni en una captura.
+            </p>
+          </div>
+        )}
+        {chats.length > 0 && (
+          <div className="lista" style={{ marginBottom: 12 }}>
+            {chats.map((c) => (
+              <div className="fila" key={c.chat_id}>
+                <div className="cuerpo">
+                  <b>{c.username ? `@${c.username}` : 'Tu chat'}</b>
+                  <p>vinculado {hace(c.linked_at)}</p>
+                </div>
+                <form action={desvincularTelegramAction}>
+                  <input type="hidden" name="chatId" value={c.chat_id} />
+                  <BotonEnviar className="ghost" confirmar="¿Dejar de avisar a este chat?">
+                    Desvincular
+                  </BotonEnviar>
+                </form>
+              </div>
+            ))}
+          </div>
+        )}
+        {telegramListo && (
+          <div className="stack">
+            <ConectarTelegram vinculado={chats.length > 0} />
+            {chats.length > 0 && <ProbarTelegram />}
+          </div>
+        )}
+      </section>
 
       <section className="seccion">
         <h2>Conectado</h2>

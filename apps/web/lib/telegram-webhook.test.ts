@@ -1,0 +1,249 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { ProjectId } from '@contentos/core'
+import { createTestDb, type TestHarness } from '@contentos/db/testing'
+import type { ClienteTelegram, Teclado } from './telegram'
+import {
+  atenderTelegram,
+  crearCodigoVinculacion,
+  type ActualizacionTelegram,
+  type DepsWebhook,
+} from './telegram-webhook'
+
+/**
+ * El webhook contra una base de verdad (PGlite con todas las migraciones).
+ * Lo que se prueba es la seguridad: el bot es público, cualquiera puede
+ * escribirle, y solo el chat vinculado con un código válido puede decidir.
+ */
+
+let h: TestHarness
+let P: ProjectId
+let USUARIO: string
+
+/** Telegram de mentira: apunta todo lo que se le pide. */
+class TelegramFalso implements ClienteTelegram {
+  mensajes: { chatId: number; texto: string }[] = []
+  respuestas: { id: string; texto: string }[] = []
+  teclados: { messageId: number; teclado: Teclado | null }[] = []
+  async enviarMensaje(chatId: number, texto: string) {
+    this.mensajes.push({ chatId, texto })
+    return { messageId: 100 + this.mensajes.length }
+  }
+  async enviarVideo(chatId: number, _v: unknown, pie: string) {
+    return this.enviarMensaje(chatId, pie)
+  }
+  async responderBoton(id: string, texto: string) {
+    this.respuestas.push({ id, texto })
+  }
+  async cambiarTeclado(_c: number, messageId: number, teclado: Teclado | null) {
+    this.teclados.push({ messageId, teclado })
+  }
+  async configurarWebhook() {}
+  async quienSoy() {
+    return { usuario: 'contentos_prueba_bot', nombre: 'Prueba' }
+  }
+}
+
+let tg: TelegramFalso
+let decisiones: { approvalId: string; decision: string; quien: string }[]
+let empujones: number
+
+function deps(): DepsWebhook {
+  return {
+    database: h.db,
+    cliente: tg,
+    decidir: async (o) => {
+      decisiones.push({ approvalId: o.approvalId, decision: o.decision, quien: o.quien })
+      await h.db.withSystem((sql) =>
+        sql.query(`update approvals set status = $2 where id = $1`, [o.approvalId, o.decision]),
+      )
+      return { decidida: true, estado: o.decision }
+    },
+    alAprobar: () => {
+      empujones++
+    },
+    urlWeb: 'https://contentos.test',
+  }
+}
+
+const CHAT = 5550001
+const EXTRANO = 5550999
+
+const mensaje = (chatId: number, text: string, type = 'private'): ActualizacionTelegram => ({
+  update_id: 1,
+  message: {
+    message_id: 1,
+    chat: { id: chatId, type },
+    from: { id: chatId, username: 'alberto' },
+    text,
+  },
+})
+
+const boton = (chatId: number, data: string, deQuien = chatId): ActualizacionTelegram => ({
+  update_id: 2,
+  callback_query: {
+    id: `cb-${data}`,
+    from: { id: deQuien, username: 'alberto' },
+    data,
+    message: { message_id: 77, chat: { id: chatId, type: 'private' } },
+  },
+})
+
+async function vincular(chatId = CHAT): Promise<void> {
+  const codigo = await crearCodigoVinculacion(h.db, USUARIO)
+  expect(await atenderTelegram(mensaje(chatId, `/start ${codigo}`), deps())).toBe('vinculado')
+}
+
+async function aprobacionPendiente(): Promise<string> {
+  const fila = await h.db.withProject(P, (sql) =>
+    sql.one<{ id: string }>(
+      `insert into approvals (project_id, action, capability, payload, status)
+       values ($1, 'publish.send', 'PUBLISH', '{}', 'pending') returning id`,
+      [P],
+    ),
+  )
+  return fila.id
+}
+
+beforeAll(async () => {
+  h = await createTestDb()
+  P = await h.createProject('ropa', 'Ropa infantil')
+  const u = await h.db.withSystem((sql) =>
+    sql.one<{ id: string }>(
+      `insert into users (email, password_hash) values ('alberto@prueba.es', 'x') returning id`,
+    ),
+  )
+  USUARIO = u.id
+}, 60_000)
+
+afterAll(async () => await h?.close())
+
+beforeEach(async () => {
+  tg = new TelegramFalso()
+  decisiones = []
+  empujones = 0
+  await h.db.withSystem(async (sql) => {
+    await sql.query('delete from telegram_chats')
+    await sql.query('delete from telegram_codigos')
+    await sql.query('delete from approvals')
+  })
+})
+
+describe('vincular el chat', () => {
+  it('con un código válido, el chat queda vinculado a su usuario', async () => {
+    await vincular()
+    const fila = await h.db.withSystem((sql) =>
+      sql.one<{ user_id: string; username: string }>(
+        `select user_id, username from telegram_chats where chat_id = $1`,
+        [CHAT],
+      ),
+    )
+    expect(fila).toEqual({ user_id: USUARIO, username: 'alberto' })
+    expect(tg.mensajes.at(-1)!.texto).toContain('Listo')
+  })
+
+  it('el código solo sirve una vez', async () => {
+    const codigo = await crearCodigoVinculacion(h.db, USUARIO)
+    expect(await atenderTelegram(mensaje(CHAT, `/start ${codigo}`), deps())).toBe('vinculado')
+    // Otro chat con el mismo enlace (alguien que lo vio): no entra.
+    expect(await atenderTelegram(mensaje(EXTRANO, `/start ${codigo}`), deps())).toBe(
+      'codigo-invalido',
+    )
+    const chats = await h.db.withSystem((sql) => sql.query(`select chat_id from telegram_chats`))
+    expect(chats).toHaveLength(1)
+  })
+
+  it('un código caducado no vincula', async () => {
+    const codigo = await crearCodigoVinculacion(h.db, USUARIO)
+    await h.db.withSystem((sql) =>
+      sql.query(`update telegram_codigos set expires_at = now() - interval '1 minute'`),
+    )
+    expect(await atenderTelegram(mensaje(CHAT, `/start ${codigo}`), deps())).toBe('codigo-invalido')
+  })
+
+  it('el código se guarda como huella, no tal cual', async () => {
+    const codigo = await crearCodigoVinculacion(h.db, USUARIO)
+    const filas = await h.db.withSystem((sql) =>
+      sql.query<{ huella: string }>(`select huella from telegram_codigos`),
+    )
+    expect(filas[0]!.huella).not.toContain(codigo)
+    expect(filas[0]!.huella).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('en un grupo no se vincula nada: cualquiera del grupo podría pulsar', async () => {
+    const codigo = await crearCodigoVinculacion(h.db, USUARIO)
+    expect(await atenderTelegram(mensaje(-100123, `/start ${codigo}`, 'group'), deps())).toBe(
+      'ignorado',
+    )
+  })
+
+  it('a un desconocido que escribe no se le contesta nada', async () => {
+    expect(await atenderTelegram(mensaje(EXTRANO, 'hola'), deps())).toBe('ignorado')
+    expect(tg.mensajes).toHaveLength(0)
+  })
+})
+
+describe('decidir con los botones', () => {
+  it('aprobar desde el chat vinculado decide y empuja el envío', async () => {
+    await vincular()
+    const id = await aprobacionPendiente()
+
+    expect(await atenderTelegram(boton(CHAT, `a:${id}`), deps())).toBe('aprobada')
+    expect(decisiones).toEqual([
+      { approvalId: id, decision: 'approved', quien: 'telegram:alberto' },
+    ])
+    expect(empujones).toBe(1)
+    expect(tg.respuestas.at(-1)!.texto).toContain('Aprobado')
+  })
+
+  it('un chat que no está vinculado no decide nada', async () => {
+    await vincular()
+    const id = await aprobacionPendiente()
+
+    expect(await atenderTelegram(boton(EXTRANO, `a:${id}`), deps())).toBe('no-autorizado')
+    // Ni siquiera reenviando el botón del mensaje de otro.
+    expect(await atenderTelegram(boton(CHAT, `a:${id}`, EXTRANO), deps())).toBe('no-autorizado')
+    expect(decisiones).toHaveLength(0)
+  })
+
+  it('rechazar pide confirmación antes de deshacer nada', async () => {
+    await vincular()
+    const id = await aprobacionPendiente()
+
+    expect(await atenderTelegram(boton(CHAT, `r:${id}`), deps())).toBe('confirmar-rechazo')
+    expect(decisiones).toHaveLength(0)
+    const confirmar = tg.teclados.at(-1)!.teclado!
+    expect(confirmar[0]!.map((b) => ('datos' in b ? b.datos : ''))).toEqual([`s:${id}`, `v:${id}`])
+
+    // «No, volver»: siguen los botones de siempre y no se decidió nada.
+    expect(await atenderTelegram(boton(CHAT, `v:${id}`), deps())).toBe('volver')
+    expect(decisiones).toHaveLength(0)
+
+    // «Sí, rechazar»: ahora sí.
+    expect(await atenderTelegram(boton(CHAT, `s:${id}`), deps())).toBe('rechazada')
+    expect(decisiones).toEqual([
+      { approvalId: id, decision: 'rejected', quien: 'telegram:alberto' },
+    ])
+    expect(empujones).toBe(0)
+  })
+
+  it('una aprobación ya decidida no se vuelve a decidir, y pierde los botones', async () => {
+    await vincular()
+    const id = await aprobacionPendiente()
+    await atenderTelegram(boton(CHAT, `a:${id}`), deps())
+
+    // El segundo toque (un doble clic, un reintento de Telegram).
+    expect(await atenderTelegram(boton(CHAT, `a:${id}`), deps())).toBe('ya-decidida')
+    expect(decisiones).toHaveLength(1)
+    expect(tg.teclados.at(-1)!.teclado).toBeNull()
+    expect(tg.respuestas.at(-1)!.texto).toContain('aprobada')
+  })
+
+  it('un botón inventado no llega a la base', async () => {
+    await vincular()
+    expect(await atenderTelegram(boton(CHAT, 'a:1 or 1=1'), deps())).toBe('boton-invalido')
+    expect(
+      await atenderTelegram(boton(CHAT, `a:01a0f050-0bf7-7201-886e-000000000000`), deps()),
+    ).toBe('no-existe')
+    expect(decisiones).toHaveLength(0)
+  })
+})

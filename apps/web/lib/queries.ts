@@ -312,9 +312,17 @@ export interface AprobacionPendiente {
   expiresAt: string | null
   payload: Record<string, unknown>
   envios: EnvioPendiente[]
+  /** Zona horaria del proyecto, para decir a qué hora sale en SU reloj. */
+  zona: string | null
 }
 
-export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
+export async function aprobacionesPendientes(
+  opts: {
+    /** Solo las que aún no se avisaron por Telegram. */
+    sinAvisar?: boolean
+    limite?: number
+  } = {},
+): Promise<AprobacionPendiente[]> {
   const database = await db()
   const filas = await database.withSystem((sql) =>
     sql.query<{
@@ -329,6 +337,7 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
       expires_at: string | null
       payload: Record<string, unknown>
       envios: EnvioPendiente[] | null
+      zona: string | null
     }>(
       // Los envíos que esta aprobación va a soltar, atados por el `run_id` que
       // comparten. «Aprobar» sin saber qué se aprueba es lo único que esta
@@ -350,10 +359,15 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
                       order by pu.platform)
                  from publications pu
                  join channels c on c.id = pu.channel_id
-                where pu.run_id = a.run_id and pu.state = 'planned') as envios
+                where pu.run_id = a.run_id and pu.state = 'planned') as envios,
+              (select r.config->'identity'->>'zonaHoraria' from project_config_revisions r
+                where r.project_id = a.project_id order by r.revision desc limit 1) as zona
          from approvals a join projects p on p.id = a.project_id
         where a.status = 'pending'
-        order by a.requested_at asc`,
+          and ($1::boolean is not true or a.notified_at is null)
+        order by a.requested_at asc
+        limit $2`,
+      [opts.sinAvisar ?? false, opts.limite ?? 100],
     ),
   )
   return filas.map((f) => ({
@@ -368,6 +382,7 @@ export async function aprobacionesPendientes(): Promise<AprobacionPendiente[]> {
     expiresAt: f.expires_at,
     payload: f.payload ?? {},
     envios: f.envios ?? [],
+    zona: f.zona,
   }))
 }
 
