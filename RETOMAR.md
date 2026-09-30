@@ -796,6 +796,29 @@ según qué:
 > Instagram; (3) ampliar `ejecutar()` de GINO al resto del catálogo; (4) Reels
 > (vídeo alojado con URL firmada) cuando el carril pesado tenga `DATABASE_URL`.
 >
+> **29-30/09 — voz en off (commits 6f05f2a, bf9f587, d538dc6, dd38506):**
+> `video.plan_script` narra el guion entero con Cloudflare Workers AI (Aura-2
+> en español, voz `aquila` por defecto o `CONTENTOS_VOZ`; MeloTTS de
+> respaldo), lo guarda en `objects` y pide a Groq los tiempos por palabra: cada
+> escena entra cuando la voz la dice y los subtítulos resaltan la palabra que
+> suena. Fondos con las fotos de la Biblioteca (ni rótulos ni lienzos) y música
+> si hay un audio con «música» en el nombre. `video.voz: false` en la
+> configuración apaga la voz; si falla, el vídeo sale como antes y queda
+> `video.voz_omitida`. El render baja `objeto:<clave>` a la carpeta pública
+> (`video.medio_ausente` si ya no existe). **Remotion no veía NINGÚN archivo
+> local**: `resolveSrc` hacía `/${src}` y Remotion 4 sirve la carpeta pública
+> bajo `staticFile()`. **Verificado en producción** (ejecución
+> `01a0f050…`, guion del 29/09): 53 s, voz real (−20,6 dB de media), 27
+> subtítulos, 4 MB, coste cero (Aura 1 petición, Whisper 53 s, Remotion
+> 127 s). Dos huecos del motor encontrados por el camino: el reloj no
+> despertaba por ejecuciones atascadas (**migración 0027**, aplicada con su
+> checksum) y el latido avisaba al carril pesado ANTES de drenar, así que un
+> render recién encolado esperaba hasta una hora (segunda mirada tras
+> drenar). **Ojo al escribir `\u2011` o `\u00a0` con las herramientas:** llegan
+> como el carácter literal; construirlos con `String.fromCharCode`.
+> **Falta:** fotos y música en la Biblioteca de ropa-infantil (sin ellas, fondo
+> liso); el resto de la lista del 28/09 sigue igual.
+>
 > **28/09 — publicar (commit 785c8a8):** Reels de Instagram (contenedor
 > apuntado antes de esperar; si Instagram sigue procesando, `publish.send` se
 > aplaza con `ctx.deferUntil` y el siguiente latido pregunta por el mismo
