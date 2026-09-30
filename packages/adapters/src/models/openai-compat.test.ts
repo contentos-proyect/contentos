@@ -50,6 +50,57 @@ describe('openai-compat · clase del fallo', () => {
     expect(await claseDelFallo()).toBe('retryable')
   })
 
+  it('con JSON pedido, lo reintenta UNA vez sin el modo JSON y se queda con el texto', async () => {
+    const cuerpos: Record<string, unknown>[] = []
+    const respuestas = [
+      new Response(
+        JSON.stringify({
+          error: { message: 'Failed to validate JSON', code: 'json_validate_failed' },
+        }),
+        { status: 400 },
+      ),
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Aquí va: {"titulo":"Hola"}' } }] }),
+        { status: 200 },
+      ),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        cuerpos.push(JSON.parse(String(init.body)))
+        return respuestas.shift()!
+      }),
+    )
+    const r = await groq().complete({
+      task: 'write',
+      messages: [{ role: 'user', content: 'hola' }],
+      jsonSchema: { type: 'object' },
+    })
+    expect(r.text).toContain('{"titulo":"Hola"}')
+    expect(cuerpos.map((c) => 'response_format' in c)).toEqual([true, false])
+  })
+
+  it('si tampoco sale sin el modo JSON, pasa al siguiente proveedor: sin bucles', async () => {
+    const pedido = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { message: 'Failed to validate JSON', code: 'json_validate_failed' },
+          }),
+          { status: 400 },
+        ),
+    )
+    vi.stubGlobal('fetch', pedido)
+    await expect(
+      groq().complete({
+        task: 'write',
+        messages: [{ role: 'user', content: 'hola' }],
+        jsonSchema: { type: 'object' },
+      }),
+    ).rejects.toMatchObject({ class: 'retryable' })
+    expect(pedido).toHaveBeenCalledTimes(2)
+  })
+
   it('una petición mal formada sigue cortando la cadena', async () => {
     responder(400, { error: { message: 'messages: field required', code: 'invalid_request' } })
     expect(await claseDelFallo()).toBe('terminal')

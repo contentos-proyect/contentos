@@ -281,6 +281,16 @@ describe('construcción desde el entorno', () => {
     expect(gratis[0]?.free).toBe(true)
   })
 
+  it('Mistral entra en la cadena de texto detrás de Groq y delante de OpenRouter', () => {
+    const nombres = buildProviders({
+      GROQ_API_KEY: 'k',
+      MISTRAL_API_KEY: 'k',
+      OPENROUTER_API_KEY: 'k',
+    }).map((p) => p.name)
+    expect(nombres).toEqual(['groq', 'mistral', 'openrouter-free'])
+    expect(buildProviders({ MISTRAL_API_KEY: 'k' })[0]?.free).toBe(true)
+  })
+
   it('Ollama no necesita clave', () => {
     const [ollama] = buildProviders({ OLLAMA_BASE_URL: 'http://127.0.0.1:11434' })
     expect(ollama?.isConfigured()).toBe(true)

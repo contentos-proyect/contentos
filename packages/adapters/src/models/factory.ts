@@ -74,6 +74,25 @@ export function buildProviders(env: EnvLike = process.env): ModelProvider[] {
     )
   }
 
+  // 3b · Mistral, plan gratuito «Experiment»: cupo amplio y pocas peticiones
+  //      por segundo. Ya leía capturas (`apps/web/lib/vision.ts`), pero en
+  //      texto no estaba. El 28–29/09/2026 era el único proveedor con clave que
+  //      no fallaba: Gemini daba 503 a 10 de cada 14 peticiones, OpenRouter 429
+  //      a todas, y dos ciclos del plan murieron en los textos para redes.
+  if (env['MISTRAL_API_KEY']) {
+    providers.push(
+      new OpenAiCompatProvider({
+        name: 'mistral',
+        baseUrl: 'https://api.mistral.ai/v1',
+        apiKey: env['MISTRAL_API_KEY'],
+        model: env['MISTRAL_MODEL'] ?? 'mistral-small-latest',
+        free: true,
+        tiers: ['fast', 'balanced'],
+        dailyLimit: Number(env['MISTRAL_DAILY_LIMIT'] ?? 1000),
+      }),
+    )
+  }
+
   // 4 · OpenRouter, solo modelos con sufijo :free.
   if (env['OPENROUTER_API_KEY']) {
     const model = env['OPENROUTER_MODEL'] ?? 'meta-llama/llama-3.3-70b-instruct:free'

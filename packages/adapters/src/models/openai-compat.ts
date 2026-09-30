@@ -92,7 +92,11 @@ export class OpenAiCompatProvider implements ModelProvider {
     return this.dailyLimit
   }
 
-  async complete(req: CompletionRequest, yaRedescubierto = false): Promise<CompletionResult> {
+  async complete(
+    req: CompletionRequest,
+    yaRedescubierto = false,
+    sinFormato = false,
+  ): Promise<CompletionResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 60_000)
     req.signal?.addEventListener('abort', () => controller.abort())
@@ -108,7 +112,7 @@ export class OpenAiCompatProvider implements ModelProvider {
     }
     // No todos los proveedores gratuitos soportan `response_format`. Se pide,
     // y si lo ignoran el extractor tolerante del router se encarga.
-    if (req.jsonSchema) body['response_format'] = { type: 'json_object' }
+    if (req.jsonSchema && !sinFormato) body['response_format'] = { type: 'json_object' }
 
     let res: Response
     try {
@@ -152,7 +156,7 @@ export class OpenAiCompatProvider implements ModelProvider {
         const otro = await this.descubrirModelo(headers)
         if (otro && otro !== this.modeloActivo) {
           this.modeloActivo = otro
-          return this.complete(req, true)
+          return this.complete(req, true, sinFormato)
         }
       }
       // El proveedor aceptó la petición pero su modelo no supo devolver el JSON
@@ -162,6 +166,15 @@ export class OpenAiCompatProvider implements ModelProvider {
       // textos del primer plan en producción, 27/09/2026).
       const jsonFallido =
         res.status === 400 && /json_validate_failed|failed to validate json/i.test(detalle)
+      // Y antes de soltarla, UNA vez más al mismo modelo sin `response_format`:
+      // quien valida es Groq, no el modelo, y un JSON con una coma de más se va
+      // entero a la basura. Sin el modo JSON el modelo suele contestar bien y el
+      // extractor tolerante del router saca el objeto del texto. En producción
+      // (27–29/09/2026) este rechazo era 2 de cada 5 peticiones de Groq, el
+      // único proveedor sano, y cada uno mandaba el paso a una cadena caída.
+      if (jsonFallido && req.jsonSchema && !sinFormato) {
+        return this.complete(req, yaRedescubierto, true)
+      }
       throw new ContentOsError(`${this.name}: respuesta ${res.status} ${detalle.slice(0, 200)}`, {
         // Un modelo que no existe es cosa del proveedor, no de la petición:
         // el siguiente proveedor sí puede atenderla.

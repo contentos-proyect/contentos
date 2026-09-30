@@ -131,14 +131,14 @@ export const CATALOGO: FichaProveedor[] = [
   {
     id: 'mistral',
     nombre: 'Mistral',
-    capacidades: ['vision'],
+    capacidades: ['texto', 'vision'],
     coste: 'cupo-gratuito',
     claves: ['MISTRAL_API_KEY'],
     implementado: true,
     doc: 'https://docs.mistral.ai',
     aviso:
       'En el plan gratuito «Experiment», Mistral puede entrenar con lo que se le manda. Sus 429 son por segundo, no por día: se esperan 3 s, no 15.',
-    aporta: 'Segundo lector de capturas, con cupo diario amplio.',
+    aporta: 'Texto de reserva detrás de Groq y segundo lector de capturas, con cupo diario amplio.',
   },
   {
     id: 'openrouter-free',
