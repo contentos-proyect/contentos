@@ -109,7 +109,7 @@ export class ComentariosYouTube implements BandejaDeComentarios {
       /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(cuerpo)
     ) {
       return new ContentOsError(
-        'YouTube no deja contestar comentarios con el permiso que se dio al conectar. ' +
+        'YouTube no deja leer ni contestar comentarios con el permiso que se dio al conectar. ' +
           'Vuelve a conectar la cuenta de Google en «Conexiones» y acepta el permiso de comentarios.',
         { class: 'needs_auth', provider: 'youtube', status: 403 },
       )
