@@ -1,10 +1,20 @@
-import { mkdir, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { ContentOsError, type JsonObject } from '@contentos/core'
-import { guardarObjeto } from '@contentos/db'
+import { guardarObjeto, leerObjeto } from '@contentos/db'
 import type { StepHandler } from '@contentos/engine'
 import {
+  chooseProvider,
+  quotaKeyOf,
+  type QuotaStore,
+  type SpeechProvider,
+  type TranscriptionProvider,
+  type TranscriptWord,
+} from '@contentos/media'
+import {
   ASPECTS,
+  alinearNarracion,
   chooseRenderer,
   edlFingerprint,
   newsDigestEdl,
@@ -12,6 +22,7 @@ import {
   scriptEdl,
   type Aspect,
   type Edl,
+  type Narracion,
   type ScriptScene,
   type VideoRenderer,
 } from '@contentos/video'
@@ -188,7 +199,18 @@ const VACIO_GUION = (motivo: string) => ({
  * hay. El reloj llama a esto a diario y un vídeo duplicado por cada vuelta sería
  * un render duplicado y, al final, un envío duplicado.
  */
-export function createVideoPlanFromScript(): StepHandler {
+export interface VozDeps {
+  /** Proveedores de voz, en orden de preferencia. Sin ninguno, vídeo sin voz. */
+  voz?: SpeechProvider[]
+  /** Para saber cuándo suena cada palabra de la voz (subtítulos a tiempo). */
+  transcripcion?: TranscriptionProvider[]
+  /** El mismo contador de la capa gratuita que usan el resto de pasos de medios. */
+  quota?: QuotaStore
+  /** El pestillo del dinero: sin él, solo proveedores gratuitos. */
+  allowPaid?: boolean
+}
+
+export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
   return async (ctx) => {
     const scriptId = leerId(
       ctx.params['scriptId'] ?? ctx.input['scriptId'],
@@ -246,6 +268,21 @@ export function createVideoPlanFromScript(): StepHandler {
     )
     const tema = (config?.config?.['video'] ?? {}) as JsonObject
 
+    const fondos = await fotosDeLaMarca(ctx)
+    const musica = await musicaDeLaMarca(ctx, guion.id)
+    // La voz se apaga por proyecto con `video.voz: false`, y nunca tumba el
+    // paso: sin voz, el vídeo sale como antes, a ritmo de lectura.
+    const narracion =
+      tema['voz'] === false
+        ? null
+        : await narrar(
+            ctx,
+            deps,
+            guion,
+            escenas,
+            typeof tema['voz'] === 'string' ? tema['voz'] : null,
+          )
+
     // El id del guion entra en el slug porque el nombre del archivo sale de ahí:
     // dos timelines con el mismo slug escribirían el mismo MP4 y el segundo se
     // llevaría por delante al primero sin que nada avisara.
@@ -256,6 +293,9 @@ export function createVideoPlanFromScript(): StepHandler {
       ...(guion.cta ? { cta: guion.cta } : {}),
       formats: formatos.length > 0 ? formatos : ['9:16'],
       ...(typeof tema['primary'] === 'string' ? { theme: { primary: tema['primary'] } } : {}),
+      ...(narracion ? { narracion } : {}),
+      ...(fondos.length > 0 ? { fondos } : {}),
+      ...(musica ? { music: musica } : {}),
     })
 
     const fila = await ctx.db.run((sql) =>
@@ -295,6 +335,248 @@ export function createVideoPlanFromScript(): StepHandler {
       durationMs: edl.durationMs,
     }
   }
+}
+
+/** Prefijo de un medio guardado en `objects`; el render lo baja a disco. */
+const PREFIJO_OBJETO = 'objeto:'
+
+/** Las escenas que caben en un vídeo; el mismo tope que aplica `scriptEdl`. */
+const MAX_ESCENAS = 12
+
+type Ctx = Parameters<StepHandler>[0]
+
+/**
+ * Las fotos de la marca para los fondos: las originales de la Biblioteca (no
+ * las derivadas, que son recortes de esas mismas) y las generadas por la IA de
+ * imagen, las más recientes primero.
+ * Sin ninguna, fondo liso como hasta ahora.
+ */
+async function fotosDeLaMarca(ctx: Ctx): Promise<string[]> {
+  const filas = await ctx.db.run((sql) =>
+    sql.query<{ storage_key: string }>(
+      `select storage_key from assets
+        where kind = 'image' and storage_key is not null and source_asset_id is null
+          and status <> 'failed'
+          -- Ni rótulos ni lienzos: llevan su propio texto y, de fondo, se
+          -- pisarían con los subtítulos.
+          and coalesce(generator, '') not like 'ffmpeg-%'
+        order by created_at desc
+        limit 12`,
+    ),
+  )
+  return filas.map((f) => `${PREFIJO_OBJETO}${f.storage_key}`)
+}
+
+/**
+ * La música: un audio de la Biblioteca con «música» o «music» en el nombre.
+ * Por nombre y no por ser audio a secas, para no poner de fondo una nota de voz
+ * que alguien subió como material. Con varias, cada guion toma siempre la
+ * misma (por su id): repetir el render no cambia la canción.
+ */
+async function musicaDeLaMarca(ctx: Ctx, scriptId: string): Promise<string | null> {
+  const filas = await ctx.db.run((sql) =>
+    sql.query<{ storage_key: string }>(
+      `select storage_key from assets
+        where kind = 'audio' and storage_key is not null and status <> 'failed'
+          and coalesce(filename, '') ~* '(m[uú]sica|music)'
+        order by created_at`,
+    ),
+  )
+  if (filas.length === 0) return null
+  const indice = Number.parseInt(scriptId.replace(/-/g, '').slice(0, 8), 16) % filas.length
+  return `${PREFIJO_OBJETO}${filas[indice]!.storage_key}`
+}
+
+/**
+ * La voz en off del guion: sintetizada, guardada en `objects` y alineada.
+ *
+ * Se narra TODO de una vez —portada, escenas y cierre— porque las partes
+ * sueltas suenan a frases pegadas y gastan una petición cada una. Luego el
+ * transcriptor dice cuándo sonó cada palabra, y con eso se sabe dónde empieza
+ * cada escena y cuándo resaltar cada palabra del subtítulo. Si el transcriptor
+ * falla, se reparte por caracteres sobre la duración, que en una voz sintética
+ * se aleja poco.
+ *
+ * Cualquier fallo devuelve `null` y un aviso: un vídeo sin voz es peor, pero
+ * sigue siendo un vídeo; un paso caído no es ninguno.
+ */
+async function narrar(
+  ctx: Ctx,
+  deps: VozDeps,
+  guion: FilaGuion,
+  escenas: ScriptScene[],
+  voz: string | null,
+): Promise<Narracion | null> {
+  const proveedores = deps.voz ?? []
+  if (proveedores.length === 0 || escenas.length === 0) return null
+
+  // Cada parte acaba en puntuación para que la voz haga la pausa entre bloques.
+  const cerrar = (t: string) => {
+    const limpio = t.replace(/\s+/g, ' ').trim()
+    return /[.!?…:;]$/.test(limpio) ? limpio : `${limpio}.`
+  }
+  const nEscenas = Math.min(MAX_ESCENAS, escenas.length)
+  const partes = [
+    guion.hook,
+    ...escenas.slice(0, nEscenas).map((e) => e.text),
+    ...(guion.cta ? [guion.cta] : []),
+  ].map(cerrar)
+  const texto = partes.join(' ')
+
+  // El selector de siempre (privacidad, dinero, cuota); si el elegido falla,
+  // se prueba el siguiente sin él.
+  const politica = { allowPaid: deps.allowPaid ?? false }
+  let sintesis: Awaited<ReturnType<SpeechProvider['synthesize']>> | null = null
+  const fallos: string[] = []
+  let restantes = [...proveedores]
+  while (!sintesis && restantes.length > 0) {
+    const eleccion = await chooseProvider(restantes, politica, deps.quota)
+    if (!eleccion) {
+      fallos.push('ningún proveedor de voz disponible (credenciales, pestillo o cuota del día)')
+      break
+    }
+    const p = eleccion.provider
+    restantes = restantes.filter((r) => r !== p)
+    try {
+      sintesis = await p.synthesize({ text: texto, voice: voz, signal: ctx.signal })
+      await deps.quota?.record(quotaKeyOf(p), { requests: 1 })
+    } catch (err) {
+      if (ctx.signal.aborted) throw err
+      await deps.quota?.record(quotaKeyOf(p), { errors: 1 })
+      fallos.push(`${p.name}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  if (!sintesis) {
+    await ctx.emit({
+      kind: 'video.voz_omitida',
+      severity: 'warn',
+      summary: 'El vídeo sale sin voz: ningún proveedor de voz respondió',
+      data: { fallos: fallos.map((f) => f.slice(0, 200)) },
+    })
+    return null
+  }
+  const audio = sintesis.value
+
+  await ctx.spend({
+    category: 'api',
+    provider: sintesis.usage.provider,
+    units: sintesis.usage.units,
+    unitType: 'requests',
+    costCents: sintesis.usage.costCents,
+    free: sintesis.usage.free,
+    meta: { paso: 'video.voz', caracteres: texto.length },
+  })
+
+  const objeto = await ctx.db.run((sql) =>
+    guardarObjeto(sql, ctx.scope.projectId, {
+      body: audio.bytes,
+      mimeType: audio.mimeType,
+      carpeta: 'audio',
+      origin: 'generated',
+    }),
+  )
+
+  let durationMs = audio.durationMs
+  let palabras: TranscriptWord[] = []
+  const transcriptor = await chooseProvider(
+    deps.transcripcion ?? [],
+    { ...politica, bytes: audio.bytes.byteLength },
+    deps.quota,
+    (p, b) => b <= p.maxBytes,
+  )
+  if (transcriptor) {
+    const p = transcriptor.provider
+    const ruta = join(tmpdir(), `contentos-voz-${objeto.key.replace(/[^a-z0-9]/gi, '')}.mp3`)
+    try {
+      await writeFile(ruta, audio.bytes)
+      const t = await p.transcribe({
+        filePath: ruta,
+        languageHint: 'es',
+        wordTimestamps: true,
+        signal: ctx.signal,
+      })
+      await deps.quota?.record(quotaKeyOf(p), { requests: 1 })
+      palabras = t.value.words ?? []
+      if (!durationMs && t.value.durationMs > 0) durationMs = t.value.durationMs
+      await ctx.spend({
+        category: 'transcription',
+        provider: t.usage.provider,
+        model: t.value.model,
+        units: t.usage.units,
+        unitType: 'seconds',
+        costCents: t.usage.costCents,
+        free: t.usage.free,
+        meta: { paso: 'video.voz' },
+      })
+    } catch (err) {
+      if (ctx.signal.aborted) throw err
+      await deps.quota?.record(quotaKeyOf(p), { errors: 1 }).catch(() => {})
+      // Sin tiempos por palabra: se reparte por caracteres (ver arriba).
+    } finally {
+      await rm(ruta, { force: true }).catch(() => {})
+    }
+  }
+  // Sin duración no hay forma de sincronizar nada: mejor sin voz que desfasado.
+  if (!durationMs || durationMs <= 0) {
+    await ctx.emit({
+      kind: 'video.voz_omitida',
+      severity: 'warn',
+      summary: 'El vídeo sale sin voz: no se pudo medir cuánto dura',
+      data: { proveedor: sintesis.usage.provider },
+    })
+    return null
+  }
+
+  const { tramos, cues } = alinearNarracion(partes, durationMs, palabras)
+  return {
+    src: `${PREFIJO_OBJETO}${objeto.key}`,
+    durationMs,
+    tramos,
+    // Subtítulos solo de las escenas: la portada y el cierre ya salen en grande.
+    cues: cues.slice(1, 1 + nEscenas).flat(),
+  }
+}
+
+/**
+ * Baja a la carpeta pública los medios del EDL guardados en `objects`
+ * (`objeto:<clave>` → `objetos/<clave>`) para que el motor los lea como
+ * cualquier otro archivo. El corredor de GitHub empieza cada vez con el disco
+ * vacío: sin esto, la voz y las fotos de la marca no llegarían al render. Un
+ * objeto que ya no existe se quita del EDL —mejor un vídeo sin esa foto que un
+ * render caído— y se devuelve en `ausentes`.
+ */
+export async function materializarObjetos(
+  ctx: Pick<Ctx, 'db'>,
+  edl: Edl,
+  publicDir: string,
+): Promise<{ edl: Edl; ausentes: string[] }> {
+  const ausentes: string[] = []
+  const capas: Edl['layers'] = []
+  for (const capa of edl.layers) {
+    if (!('src' in capa) || !capa.src.startsWith(PREFIJO_OBJETO)) {
+      capas.push(capa)
+      continue
+    }
+    const key = capa.src.slice(PREFIJO_OBJETO.length)
+    const relativa = `objetos/${key}`
+    const destino = join(publicDir, relativa)
+    // La clave lleva el hash del contenido: si el fichero ya está, es el mismo.
+    const yaEsta = await access(destino).then(
+      () => true,
+      () => false,
+    )
+    if (!yaEsta) {
+      const objeto = await ctx.db.run((sql) => leerObjeto(sql, key))
+      if (!objeto) {
+        ausentes.push(key)
+        continue
+      }
+      await mkdir(dirname(destino), { recursive: true })
+      await writeFile(destino, objeto.body)
+    }
+    capas.push({ ...capa, src: relativa })
+  }
+  return { edl: { ...edl, layers: capas }, ausentes }
 }
 
 interface FilaGuion {
@@ -409,7 +691,18 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
       throw new ContentOsError(`No existe el timeline ${edlId}`, { class: 'terminal' })
     }
 
-    const edl: Edl = parseEdl(fila.spec)
+    const bajado = await materializarObjetos(ctx, parseEdl(fila.spec), deps.publicDir)
+    const edl: Edl = bajado.edl
+    if (bajado.ausentes.length > 0) {
+      await ctx.emit({
+        kind: 'video.medio_ausente',
+        severity: 'warn',
+        summary: `${bajado.ausentes.length} medio(s) del vídeo ya no están en la Biblioteca; sale sin ellos`,
+        data: { ausentes: bajado.ausentes.slice(0, 20) },
+        subjectType: 'video_edl',
+        subjectId: edlId,
+      })
+    }
     const eleccion = await chooseRenderer(deps.renderers, edl)
     if (!eleccion) {
       throw new ContentOsError(

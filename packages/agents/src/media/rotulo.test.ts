@@ -127,6 +127,7 @@ function stack(): MediaStack {
     multimodal: [],
     imageGen: [],
     ocr: [],
+    speech: [],
     allowPaid: false,
   }
 }

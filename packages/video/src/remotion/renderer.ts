@@ -1,5 +1,5 @@
 import { cpus } from 'node:os'
-import { mkdir, stat } from 'node:fs/promises'
+import { mkdir, readdir, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { ContentOsError } from '@contentos/core'
@@ -90,7 +90,12 @@ export class RemotionRenderer implements VideoRenderer {
   }
 
   private async serveUrl(onProgress?: (p: number) => void): Promise<string> {
-    const key = `${this.opts.entryPoint}::${this.opts.publicDir}`
+    // La firma del contenido de la carpeta pública va en la clave: Remotion
+    // COPIA esa carpeta al empaquetar, así que un archivo escrito después —la
+    // voz o las fotos que el render baja de la base para cada vídeo— no se
+    // serviría con el paquete viejo. Mismo contenido, mismo paquete; contenido
+    // nuevo, se vuelve a empaquetar.
+    const key = `${this.opts.entryPoint}::${this.opts.publicDir}::${await firmaDeCarpeta(this.opts.publicDir)}`
     if (bundleCache?.key === key) return bundleCache.serveUrl
 
     const { bundle } = await import('@remotion/bundler')
@@ -231,4 +236,20 @@ export async function defaultRemotionPaths(): Promise<{
 export function assetPath(publicDir: string, relative: string): string {
   if (isAbsolute(relative)) return relative
   return join(publicDir, relative)
+}
+
+/** Nombres y tamaños de todo lo que hay en la carpeta: basta para notar un archivo nuevo. */
+async function firmaDeCarpeta(dir: string): Promise<string> {
+  try {
+    const entradas = await readdir(dir, { recursive: true, withFileTypes: true })
+    const partes: string[] = []
+    for (const e of entradas) {
+      if (!e.isFile()) continue
+      const ruta = join(e.parentPath ?? dir, e.name)
+      partes.push(`${ruta}:${(await stat(ruta)).size}`)
+    }
+    return partes.sort().join('|')
+  } catch {
+    return ''
+  }
 }

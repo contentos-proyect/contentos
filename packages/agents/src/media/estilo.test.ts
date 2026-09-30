@@ -68,6 +68,7 @@ const media = (vision: MultimodalProvider | null) => ({
     multimodal: vision ? [vision] : [],
     imageGen: [],
     ocr: [],
+    speech: [],
     allowPaid: false,
   } as MediaStack,
   workDir: dir,

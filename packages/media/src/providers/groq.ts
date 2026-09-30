@@ -43,6 +43,7 @@ interface GroqResponse {
   language?: string
   duration?: number
   segments?: GroqSegment[]
+  words?: { word?: string; start?: number; end?: number }[]
   error?: { message?: string }
 }
 
@@ -84,6 +85,14 @@ export class GroqTranscription implements TranscriptionProvider {
     form.append('response_format', 'verbose_json')
     // Los tramos son imprescindibles: sin tiempos no hay subtítulos ni clips.
     form.append('timestamp_granularities[]', 'segment')
+    // Por palabra solo si se pide: los subtítulos que resaltan la palabra que
+    // suena necesitan el instante de cada una, y el resto de usos no.
+    // Pedir solo `word` deja la respuesta sin segmentos (así lo hace la API de
+    // OpenAI que Groq imita), y los segmentos son los subtítulos: van los dos.
+    if (req.wordTimestamps) {
+      form.append('timestamp_granularities[]', 'word')
+      form.append('timestamp_granularities[]', 'segment')
+    }
     if (req.languageHint) form.append('language', req.languageHint)
 
     const controller = new AbortController()
@@ -148,11 +157,19 @@ export class GroqTranscription implements TranscriptionProvider {
       }))
 
     const durationMs = Math.round((json.duration ?? 0) * 1000)
+    const words = (json.words ?? [])
+      .filter((w) => typeof w.word === 'string' && w.word.trim().length > 0)
+      .map((w) => ({
+        text: (w.word ?? '').trim(),
+        fromMs: Math.round((w.start ?? 0) * 1000),
+        toMs: Math.round((w.end ?? 0) * 1000),
+      }))
 
     return {
       value: {
         text: (json.text ?? '').trim(),
         cues,
+        ...(words.length > 0 ? { words } : {}),
         language: json.language ?? null,
         durationMs,
         model: this.model,

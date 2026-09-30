@@ -1,10 +1,22 @@
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ProjectId } from '@contentos/core'
+import { guardarObjeto, huellaDe } from '@contentos/db'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
 import type {
+  MediaStack,
+  QuotaStore,
+  SpeechProvider,
+  SpeechRequest,
+  TranscribeRequest,
+  TranscriptionProvider,
+} from '@contentos/media'
+import type {
   Availability,
+  Edl,
   RenderCapabilities,
   RenderRequest,
   RenderResult,
@@ -12,6 +24,7 @@ import type {
 } from '@contentos/video'
 import { parseEdl } from '@contentos/video'
 import { VIDEO_DIGEST_WORKFLOW, VIDEO_WORKFLOW, createRegistry } from '../builtin'
+import type { MediaDeps } from '../media/handlers'
 
 /**
  * Motor de mentira: escribe un fichero minúsculo en vez de codificar.
@@ -22,7 +35,7 @@ import { VIDEO_DIGEST_WORKFLOW, VIDEO_WORKFLOW, createRegistry } from '../builti
  * un fallo en uno no arrastre a los demás.
  */
 class FakeRenderer implements VideoRenderer {
-  renders: { aspect: string; slug: string }[] = []
+  renders: { aspect: string; slug: string; edl: Edl }[] = []
   fallarEn = new Set<string>()
   /** Para simular un render que no cabe en `objects` (techo de 8 MB). */
   bytesDeclarados: number | null = null
@@ -41,7 +54,7 @@ class FakeRenderer implements VideoRenderer {
     if (this.fallarEn.has(req.aspect)) {
       throw new Error(`fallo simulado en ${req.aspect}`)
     }
-    this.renders.push({ aspect: req.aspect, slug: req.edl.slug })
+    this.renders.push({ aspect: req.aspect, slug: req.edl.slug, edl: req.edl })
     await writeFile(req.outputPath, 'mp4-de-mentira', 'utf8')
     return {
       outputPath: req.outputPath,
@@ -71,12 +84,15 @@ let VACAS: ProjectId
 let OTRO: ProjectId
 let renderer: FakeRenderer
 let outDir: string
+/** La capa de medios, solo en las pruebas de voz: el resto monta sin ella. */
+let medios: MediaDeps | undefined
 
 function deps(): EngineDeps {
   return {
     db: h.db,
     registry: createRegistry({
       video: { renderers: [renderer], outDir, publicDir: outDir, workDir: outDir },
+      ...(medios ? { media: medios } : {}),
     }),
     worker: 'test',
   }
@@ -122,6 +138,7 @@ afterAll(async () => await h?.close())
 
 beforeEach(async () => {
   renderer = new FakeRenderer('fake', TODO)
+  medios = undefined
   for (const t of [
     'jobs',
     'runs',
@@ -131,6 +148,8 @@ beforeEach(async () => {
     'knowledge_items',
     'sources',
     'events',
+    'assets',
+    'objects',
   ]) {
     await h.db.withSystem((sql) => sql.query(`delete from ${t}`))
   }
@@ -568,5 +587,269 @@ describe('del guion al vídeo', () => {
       sql.query<{ id: string }>(`select id from video_edls`),
     )
     expect(edls).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Voz en off, fotos de la marca y música
+// ---------------------------------------------------------------------------
+
+/** Voz de mentira: devuelve unos bytes y una duración fija, y apunta qué narró. */
+class VozFalsa implements SpeechProvider {
+  readonly name = 'voz-falsa'
+  readonly free = true
+  readonly locality = 'cloud' as const
+  readonly dailyLimit = null
+  pedidos: SpeechRequest[] = []
+  fallar = false
+
+  async isAvailable(): Promise<Availability> {
+    return { ok: true }
+  }
+
+  async synthesize(req: SpeechRequest) {
+    this.pedidos.push(req)
+    if (this.fallar) throw new Error('la voz se cayó')
+    return {
+      value: {
+        bytes: new TextEncoder().encode(`mp3:${req.text}`),
+        mimeType: 'audio/mpeg',
+        durationMs: 4000,
+      },
+      usage: {
+        provider: this.name,
+        locality: 'cloud' as const,
+        free: true,
+        costCents: 0,
+        units: 1,
+        unitType: 'requests' as const,
+        elapsedMs: 1,
+      },
+    }
+  }
+}
+
+/** Transcriptor de mentira: cuándo sonó cada palabra de «Hola a todos. Primera idea. Adiós.». */
+class OidoFalso implements TranscriptionProvider {
+  readonly name = 'oido-falso'
+  readonly free = true
+  readonly locality = 'cloud' as const
+  readonly dailyLimit = null
+  readonly maxBytes = 25_000_000
+  pedidos: TranscribeRequest[] = []
+
+  async isAvailable(): Promise<Availability> {
+    return { ok: true }
+  }
+
+  async transcribe(req: TranscribeRequest) {
+    this.pedidos.push(req)
+    return {
+      value: {
+        text: 'Hola a todos. Primera idea. Adiós.',
+        cues: [],
+        words: [
+          { text: 'Hola', fromMs: 0, toMs: 300 },
+          { text: 'a', fromMs: 300, toMs: 400 },
+          { text: 'todos', fromMs: 400, toMs: 900 },
+          { text: 'Primera', fromMs: 2000, toMs: 2500 },
+          { text: 'idea', fromMs: 2500, toMs: 3000 },
+          { text: 'Adiós', fromMs: 3500, toMs: 4000 },
+        ],
+        language: 'es',
+        durationMs: 4000,
+        model: 'falso',
+      },
+      usage: {
+        provider: this.name,
+        locality: 'cloud' as const,
+        free: true,
+        costCents: 0,
+        units: 4,
+        unitType: 'seconds' as const,
+        elapsedMs: 1,
+      },
+    }
+  }
+}
+
+const cuotaMemoria = (): QuotaStore => {
+  const datos = new Map<string, number>()
+  return {
+    usedToday: async (p) => ({ requests: datos.get(p) ?? 0 }),
+    record: async (p, u) => {
+      datos.set(p, (datos.get(p) ?? 0) + (u.requests ?? 0))
+    },
+  }
+}
+
+function conMedios(voz: VozFalsa, oido: OidoFalso): void {
+  medios = {
+    stack: {
+      probe: {} as MediaStack['probe'],
+      transcription: [oido],
+      multimodal: [],
+      imageGen: [],
+      ocr: [],
+      speech: [voz],
+      allowPaid: false,
+    },
+    workDir: outDir,
+    quota: cuotaMemoria(),
+  }
+}
+
+/** Un archivo de la Biblioteca, guardado en `objects` como los sube la web. */
+const sembrarArchivo = (
+  p: ProjectId,
+  kind: 'image' | 'audio',
+  filename: string,
+  contenido: string,
+): Promise<string> =>
+  h.db.withProject(p, async (sql) => {
+    const body = new TextEncoder().encode(contenido)
+    const objeto = await guardarObjeto(sql, p, {
+      body,
+      mimeType: kind === 'image' ? 'image/jpeg' : 'audio/mpeg',
+      carpeta: kind === 'image' ? 'imagenes' : 'audio',
+      origin: 'upload',
+    })
+    await sql.query(
+      `insert into assets (project_id, kind, origin, storage_key, filename, bytes, checksum, status)
+       values ($1,$2,'upload',$3,$4,$5,$6,'ready')`,
+      [p, kind, objeto.key, filename, objeto.bytes, Buffer.from(huellaDe(body), 'hex')],
+    )
+    return objeto.key
+  })
+
+const specDelVideo = async (p: ProjectId): Promise<Edl> =>
+  parseEdl(
+    (await h.db.withProject(p, (sql) => sql.one<{ spec: unknown }>(`select spec from video_edls`)))
+      .spec,
+  )
+
+const capa = (edl: Edl, id: string) => edl.layers.find((l) => l.id === id)
+const srcDe = (edl: Edl, id: string): string | null => {
+  const l = capa(edl, id)
+  return l && 'src' in l ? l.src : null
+}
+
+const estadoDelRender = async (p: ProjectId): Promise<string> =>
+  (
+    await h.db.withProject(p, (sql) =>
+      sql.one<{ status: string }>(`select status from video_renders`),
+    )
+  ).status
+
+describe('voz en off, fotos y música', () => {
+  const GUION = { hook: 'Hola a todos', secciones: [{ text: 'Primera idea' }], cta: 'Adiós' }
+
+  it('el guion sale narrado, con subtítulos, las fotos de la marca y su música', async () => {
+    const voz = new VozFalsa()
+    const oido = new OidoFalso()
+    conMedios(voz, oido)
+    const foto = await sembrarArchivo(VACAS, 'image', 'vacas-en-el-prado.jpg', 'foto-1')
+    // Un rótulo más reciente que la foto: lleva su propio texto, no vale de fondo.
+    const rotulo = await sembrarArchivo(VACAS, 'image', 'rotulo.jpg', 'rotulo-1')
+    await h.db.withSystem((sql) =>
+      sql.query(`update assets set generator = 'ffmpeg-rotulo' where storage_key = $1`, [rotulo]),
+    )
+    const musica = await sembrarArchivo(VACAS, 'audio', 'Música de fondo.mp3', 'cancion')
+    // Un audio cualquiera no es música: no puede acabar sonando de fondo.
+    await sembrarArchivo(VACAS, 'audio', 'nota-de-voz.mp3', 'nota')
+    await sembrarGuion(VACAS, GUION)
+
+    await ejecutarGuion(VACAS)
+
+    // Todo de una vez y con la puntuación que marca las pausas.
+    expect(voz.pedidos.map((r) => r.text)).toEqual(['Hola a todos. Primera idea. Adiós.'])
+    expect(oido.pedidos[0]?.wordTimestamps).toBe(true)
+
+    const edl = await specDelVideo(VACAS)
+    expect(srcDe(edl, 'voz')).toMatch(/^objeto:audio\//)
+    expect(srcDe(edl, 'img-0')).toBe(`objeto:${foto}`)
+    expect(srcDe(edl, 'musica')).toBe(`objeto:${musica}`)
+    // La escena entra cuando la voz empieza a decirla (2 s), no a ritmo de lectura.
+    const subs = capa(edl, 'subtitulos')
+    expect(subs?.kind === 'captions' ? subs.cues : []).toEqual([
+      { fromMs: 2000, toMs: 3500, text: 'Primera idea.' },
+    ])
+    expect(edl.durationMs).toBe(4700)
+
+    // La voz queda en la base: el render, en otra máquina, la necesita.
+    const claveVoz = srcDe(edl, 'voz')!.slice('objeto:'.length)
+    const guardada = await h.db.withProject(VACAS, (sql) =>
+      sql.maybeOne<{ mime_type: string }>(`select mime_type from objects where key = $1`, [
+        claveVoz,
+      ]),
+    )
+    expect(guardada?.mime_type).toBe('audio/mpeg')
+
+    // Y el motor la recibe como un archivo normal, ya bajado a la carpeta pública.
+    const recibido = renderer.renders[0]!.edl
+    for (const id of ['voz', 'img-0', 'musica']) {
+      const src = srcDe(recibido, id)!
+      expect(src.startsWith('objetos/'), id).toBe(true)
+      expect(existsSync(join(outDir, src)), id).toBe(true)
+    }
+    expect(await estadoDelRender(VACAS)).toBe('done')
+  })
+
+  it('si la voz falla, el vídeo sale igual, sin voz, y queda avisado', async () => {
+    const voz = new VozFalsa()
+    voz.fallar = true
+    conMedios(voz, new OidoFalso())
+    await sembrarGuion(VACAS, GUION)
+
+    await ejecutarGuion(VACAS)
+
+    const edl = await specDelVideo(VACAS)
+    expect(capa(edl, 'voz')).toBeUndefined()
+    expect(capa(edl, 'texto-1')).toBeDefined()
+    const avisos = await h.db.withProject(VACAS, (sql) =>
+      sql.query(`select id from events where kind = 'video.voz_omitida'`),
+    )
+    expect(avisos).toHaveLength(1)
+    expect(await estadoDelRender(VACAS)).toBe('done')
+  })
+
+  it('el proyecto puede apagar la voz', async () => {
+    const voz = new VozFalsa()
+    conMedios(voz, new OidoFalso())
+    await h.db.withProject(VACAS, (sql) =>
+      sql.query(
+        `insert into project_config_revisions (project_id, revision, config, reason, changed_by)
+         values ($1, 1, $2::jsonb, 'prueba', 'test')`,
+        [VACAS, JSON.stringify({ video: { voz: false } })],
+      ),
+    )
+    await sembrarGuion(VACAS, GUION)
+
+    try {
+      await ejecutarGuion(VACAS)
+    } finally {
+      await h.db.withSystem((sql) => sql.query(`delete from project_config_revisions`))
+    }
+
+    expect(voz.pedidos).toHaveLength(0)
+    expect(capa(await specDelVideo(VACAS), 'voz')).toBeUndefined()
+  })
+
+  it('una foto que ya no está en la Biblioteca no tumba el render', async () => {
+    const foto = await sembrarArchivo(VACAS, 'image', 'borrada.jpg', 'foto-que-se-borra')
+    await sembrarGuion(VACAS, GUION)
+    // La fila del activo sigue, pero su contenido ya no: la carrera entre montar
+    // el vídeo y que alguien limpie la Biblioteca.
+    await h.db.withSystem((sql) => sql.query(`delete from objects where key = $1`, [foto]))
+
+    await ejecutarGuion(VACAS)
+
+    expect(srcDe(await specDelVideo(VACAS), 'img-0')).toBe(`objeto:${foto}`)
+    expect(capa(renderer.renders[0]!.edl, 'img-0')).toBeUndefined()
+    expect(await estadoDelRender(VACAS)).toBe('done')
+    const avisos = await h.db.withProject(VACAS, (sql) =>
+      sql.query(`select id from events where kind = 'video.medio_ausente'`),
+    )
+    expect(avisos).toHaveLength(1)
   })
 })

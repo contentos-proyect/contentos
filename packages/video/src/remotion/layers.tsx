@@ -5,6 +5,7 @@ import {
   Img,
   OffthreadVideo,
   interpolate,
+  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion'
@@ -89,8 +90,10 @@ function useAnimation(layer: Layer): { opacity: number; translate: string; scale
 /** Resuelve el origen de un asset: URL remota tal cual, ruta local vía carpeta pública. */
 export function resolveSrc(src: string): string {
   if (/^https?:\/\//i.test(src) || src.startsWith('data:')) return src
-  // Dentro del bundle de Remotion, la carpeta pública se sirve en la raíz.
-  return src.startsWith('/') ? src : `/${src}`
+  // La carpeta pública NO se sirve en la raíz: Remotion 4 la pone bajo un
+  // prefijo propio (`/static-<hash>`) que solo conoce `staticFile()`. Con
+  // `/${src}` a mano, ninguna foto ni audio local llegaba al render.
+  return staticFile(src.replace(/^\/+/, ''))
 }
 
 function textStyle(
@@ -235,14 +238,25 @@ export const LayerRenderer: React.FC<{ layer: Layer; fontFamily: string }> = ({
       )
     }
 
-    case 'audio':
+    case 'audio': {
+      // Rampas de entrada y salida: el EDL las pedía (`fadeInMs`/`fadeOutMs`)
+      // y aquí se ignoraban, así que la música entraba y cortaba en seco.
+      const totalF = Math.max(1, Math.round((layer.durationMs / 1000) * fps))
+      const entradaF = (layer.fadeInMs / 1000) * fps
+      const salidaF = (layer.fadeOutMs / 1000) * fps
       return (
         <Audio
           src={resolveSrc(layer.src)}
-          volume={layer.volume}
+          volume={(f: number) => {
+            let v = layer.volume
+            if (entradaF > 0 && f < entradaF) v *= f / entradaF
+            if (salidaF > 0 && f > totalF - salidaF) v *= Math.max(0, (totalF - f) / salidaF)
+            return v
+          }}
           startFrom={Math.round((layer.trimStartMs / 1000) * fps)}
         />
       )
+    }
 
     case 'shape': {
       const estilo: React.CSSProperties = {

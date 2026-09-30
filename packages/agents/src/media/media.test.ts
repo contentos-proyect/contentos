@@ -179,6 +179,7 @@ function stack(): MediaStack {
     multimodal: [mm],
     imageGen: [],
     ocr: [],
+    speech: [],
     allowPaid: false,
   }
 }

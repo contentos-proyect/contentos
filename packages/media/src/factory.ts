@@ -2,10 +2,15 @@ import type {
   ImageGenProvider,
   MultimodalProvider,
   OcrProvider,
+  SpeechProvider,
   TranscriptionProvider,
 } from './ports'
 import { MediaProbe } from './probe/probe'
-import { CloudflareImageGen, CloudflareTranscription } from './providers/cloudflare'
+import {
+  CloudflareImageGen,
+  CloudflareSpeech,
+  CloudflareTranscription,
+} from './providers/cloudflare'
 import { GeminiMultimodal, GeminiOcr } from './providers/gemini'
 import { GroqTranscription } from './providers/groq'
 
@@ -29,6 +34,8 @@ export interface MediaStack {
   transcription: TranscriptionProvider[]
   multimodal: MultimodalProvider[]
   imageGen: ImageGenProvider[]
+  /** Voz en off, en orden de preferencia. */
+  speech: SpeechProvider[]
   ocr: OcrProvider[]
   allowPaid: boolean
 }
@@ -58,6 +65,16 @@ export function buildMediaStack(env: EnvLike = process.env): MediaStack {
 
     imageGen: [new CloudflareImageGen(cloudflare)],
 
+    // Aura-2 primero: voces nativas en español y duración exacta por bytes.
+    // MeloTTS detrás, por si Aura falla o cambia; peor voz, pero voz.
+    speech: [
+      new CloudflareSpeech({
+        ...cloudflare,
+        ...(env['CONTENTOS_VOZ'] ? { voice: env['CONTENTOS_VOZ'] } : {}),
+      }),
+      new CloudflareSpeech({ ...cloudflare, speechModel: '@cf/myshell-ai/melotts' }),
+    ],
+
     // Gemini lee mejor el texto sobre imagen compleja, que es el caso real:
     // rótulos y fotogramas, no documentos escaneados.
     ocr: [new GeminiOcr(gemini)],
@@ -86,5 +103,6 @@ export async function describeStack(stack: MediaStack): Promise<string> {
   await listar('transcripción', stack.transcription)
   await listar('multimodal', stack.multimodal)
   await listar('imagen', stack.imageGen)
+  await listar('voz', stack.speech)
   return partes.join(' · ')
 }

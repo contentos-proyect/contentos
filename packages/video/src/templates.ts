@@ -447,6 +447,129 @@ export interface ScriptEdlInput {
   formats?: Aspect[]
   fps?: number
   music?: string | undefined
+  /**
+   * Voz en off. Si está, MANDA EL RITMO: cada bloque dura lo que tarda en
+   * decirse, y el texto de las escenas pasa a subtítulos que resaltan la
+   * palabra que suena. Sin ella, el vídeo es el de siempre, a ritmo de lectura.
+   */
+  narracion?: Narracion | undefined
+  /**
+   * Fondos para las escenas que no traen imagen propia (las fotos de la marca,
+   * de la Biblioteca). Se reparten en orden y se repiten si hay pocas.
+   */
+  fondos?: string[] | undefined
+}
+
+/** Un tramo de tiempo dentro del audio de la voz. */
+export interface Tramo {
+  fromMs: number
+  toMs: number
+}
+
+export interface Narracion {
+  /** El audio (ruta pública u `objeto:<clave>`, que el render materializa). */
+  src: string
+  durationMs: number
+  /** Un tramo por bloque, en orden: portada, cada escena y, si hay, el cierre. */
+  tramos: Tramo[]
+  /** Subtítulos de las escenas, en tiempo absoluto del vídeo. */
+  cues: { fromMs: number; toMs: number; text: string }[]
+}
+
+/** Lo que dura el vídeo tras la última palabra: sin esto, corta en seco. */
+const COLA_VOZ_MS = 700
+
+/**
+ * Dónde cae cada bloque y cada grupo de palabras dentro del audio narrado.
+ *
+ * Con las palabras del transcriptor (tiempos reales), un punto del texto se
+ * sitúa en la palabra que ocupa esa misma fracción de caracteres; sin ellas,
+ * se reparte linealmente sobre la duración, que en una voz sintética —ritmo
+ * constante— se aleja poco. Se mide por caracteres y no por palabras porque
+ * el transcriptor no trocea igual que el guion («2026», «EE. UU.»), y una
+ * palabra de más o de menos no debe desplazar todo lo que viene detrás.
+ *
+ * Devuelve los tramos de cada parte y, por parte, sus subtítulos: grupos de
+ * hasta cuatro palabras, cortados antes si hay puntuación, con el texto del
+ * GUION (bien escrito) y el tiempo de la VOZ.
+ */
+export function alinearNarracion(
+  partes: string[],
+  durationMs: number,
+  palabras: { text: string; fromMs: number; toMs: number }[] = [],
+): { tramos: Tramo[]; cues: { fromMs: number; toMs: number; text: string }[][] } {
+  const total = partes.reduce((n, p) => n + p.length + 1, 0)
+  const acumulado: number[] = []
+  let suma = 0
+  const totalVoz = palabras.reduce((n, w) => n + w.text.length + 1, 0)
+  for (const w of palabras) {
+    acumulado.push(totalVoz > 0 ? suma / totalVoz : 0)
+    suma += w.text.length + 1
+  }
+
+  const instante = (fraccion: number): number => {
+    if (fraccion <= 0) return 0
+    if (fraccion >= 1) return durationMs
+    if (palabras.length === 0) return Math.round(fraccion * durationMs)
+    let i = acumulado.findIndex((a) => a >= fraccion)
+    if (i === -1) i = palabras.length - 1
+    return Math.min(durationMs, palabras[i]!.fromMs)
+  }
+
+  const tramos: Tramo[] = []
+  const cues: { fromMs: number; toMs: number; text: string }[][] = []
+  let offset = 0
+  partes.forEach((parte, idx) => {
+    const inicio = offset / Math.max(1, total)
+    const fin = (offset + parte.length + 1) / Math.max(1, total)
+    const esUltima = idx === partes.length - 1
+    const desde = idx === 0 ? 0 : instante(inicio)
+    const hasta = esUltima ? durationMs : instante(fin)
+    tramos.push({ fromMs: desde, toMs: Math.max(desde + 1, hasta) })
+
+    const grupos: { texto: string; ini: number; fin: number }[] = []
+    let cursor = 0
+    let actual: string[] = []
+    let iniGrupo = 0
+    for (const palabra of parte.split(/\s+/).filter(Boolean)) {
+      const pos = parte.indexOf(palabra, cursor)
+      if (actual.length === 0) iniGrupo = pos
+      actual.push(palabra)
+      cursor = pos + palabra.length
+      if (actual.length >= 4 || /[.,;:!?]$/.test(palabra)) {
+        grupos.push({ texto: actual.join(' '), ini: iniGrupo, fin: cursor })
+        actual = []
+      }
+    }
+    if (actual.length > 0) grupos.push({ texto: actual.join(' '), ini: iniGrupo, fin: cursor })
+
+    const propios: { fromMs: number; toMs: number; text: string }[] = []
+    grupos.forEach((g, gi) => {
+      const de = Math.max(desde, instante((offset + g.ini) / total))
+      const a =
+        gi === grupos.length - 1 ? hasta : Math.min(hasta, instante((offset + g.fin + 1) / total))
+      const previo = propios[propios.length - 1]
+      const fromMs = Math.max(de, previo ? previo.toMs : de)
+      // Un grupo que se queda sin tiempo (la voz lo dijo de corrido) se pega
+      // al anterior en vez de aparecer 0 ms o solaparse.
+      if (a - fromMs < 150 && previo) {
+        previo.text = `${previo.text} ${g.texto}`
+        previo.toMs = Math.max(previo.toMs, a)
+        return
+      }
+      // El primero no tiene a quién pegarse: se queda con un mínimo visible
+      // en vez de perderse (el siguiente empieza donde este acabe).
+      propios.push({
+        fromMs,
+        toMs: Math.max(a, Math.min(hasta, fromMs + 150), fromMs + 1),
+        text: g.texto,
+      })
+    })
+    cues.push(propios)
+    offset += parte.length + 1
+  })
+
+  return { tramos, cues }
 }
 
 /** Palabras por segundo que da tiempo a leer en pantalla, sin ir sobrado. */
@@ -515,9 +638,33 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
   const theme = { ...TEMA_POR_DEFECTO, ...input.theme }
   const fps = input.fps ?? 30
   const escenas = input.scenes.slice(0, 12)
-  const { portadaMs, duraciones } = repartirTiempos(input.hook, escenas)
-  const cierreMs = input.cta ? 3000 : 0
-  const total = portadaMs + duraciones.reduce((a, b) => a + b, 0) + cierreMs
+  // La voz solo vale si trae un tramo por bloque; si no cuadra (un guion que
+  // cambió después de narrarse), se ignora antes que desincronizar el vídeo.
+  const bloques = 1 + escenas.length + (input.cta ? 1 : 0)
+  const narr =
+    input.narracion && input.narracion.tramos.length === bloques && escenas.length > 0
+      ? input.narracion
+      : null
+
+  let portadaMs: number
+  let duraciones: number[]
+  let cierreMs: number
+  let total: number
+  if (narr) {
+    // Cada bloque empieza donde la voz empieza a decirlo y dura hasta que
+    // empieza el siguiente: los silencios entre frases caen dentro del bloque.
+    total = narr.durationMs + COLA_VOZ_MS
+    const inicios = narr.tramos.map((t, i) => (i === 0 ? 0 : t.fromMs))
+    const finDe = (i: number): number => (i + 1 < inicios.length ? inicios[i + 1]! : total)
+    portadaMs = Math.max(1, finDe(0))
+    duraciones = escenas.map((_, i) => Math.max(1, finDe(i + 1) - inicios[i + 1]!))
+    cierreMs = input.cta ? Math.max(1, total - inicios[bloques - 1]!) : 0
+  } else {
+    ;({ portadaMs, duraciones } = repartirTiempos(input.hook, escenas))
+    cierreMs = input.cta ? 3000 : 0
+    total = portadaMs + duraciones.reduce((a, b) => a + b, 0) + cierreMs
+  }
+  const fondos = (input.fondos ?? []).filter(Boolean)
 
   const formats = input.formats ?? ['9:16']
   const referencia: Aspect = formats.includes('9:16') ? '9:16' : (formats[0] as Aspect)
@@ -555,6 +702,24 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
     },
   ]
 
+  // La portada también lleva foto: es el fotograma que decide si alguien se
+  // queda, y un fondo liso ahí es lo primero que delata un vídeo automático.
+  if (fondos.length > 0) {
+    layers.push({
+      id: 'img-0',
+      kind: 'image',
+      startMs: 0,
+      durationMs: portadaMs,
+      src: fondos[0]!,
+      fit: 'cover',
+      kenBurns: 0.1,
+      opacity: 0.45,
+      rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
+      z: 5,
+      animation: { in: 'fade', out: 'fade', inMs: 300, outMs: 400 },
+    })
+  }
+
   let reloj = portadaMs
   escenas.forEach((escena, i) => {
     const dura = duraciones[i]!
@@ -562,13 +727,14 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
     const inicio = reloj
     reloj += dura
 
-    if (escena.image) {
+    const fondo = escena.image ?? (fondos.length > 0 ? fondos[idx % fondos.length] : undefined)
+    if (fondo) {
       layers.push({
         id: `img-${idx}`,
         kind: 'image',
         startMs: inicio,
         durationMs: dura,
-        src: escena.image,
+        src: fondo,
         fit: 'cover',
         kenBurns: 0.08,
         opacity: 0.4,
@@ -592,23 +758,26 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
       })
     }
 
-    layers.push({
-      id: `texto-${idx}`,
-      kind: 'text',
-      startMs: inicio + 120,
-      durationMs: dura - 120,
-      text: escena.text,
-      z: 100,
-      rect: { x: 0.5, y: centro, width: 0.86, height: 0.34, anchor: 'center', rotation: 0 },
-      typography: {
-        size: vertical ? 0.04 : 0.052,
-        weight: 700,
-        color: theme.foreground,
-        stroke: 2,
-        lineHeight: 1.3,
-      },
-      animation: { in: 'slideUp', out: 'fade', inMs: 400, outMs: 250 },
-    })
+    // Con voz, el texto de la escena lo llevan los subtítulos: repetirlo en
+    // grande en el centro serían las mismas palabras dos veces en pantalla.
+    if (!narr)
+      layers.push({
+        id: `texto-${idx}`,
+        kind: 'text',
+        startMs: inicio + 120,
+        durationMs: dura - 120,
+        text: escena.text,
+        z: 100,
+        rect: { x: 0.5, y: centro, width: 0.86, height: 0.34, anchor: 'center', rotation: 0 },
+        typography: {
+          size: vertical ? 0.04 : 0.052,
+          weight: 700,
+          color: theme.foreground,
+          stroke: 2,
+          lineHeight: 1.3,
+        },
+        animation: { in: 'slideUp', out: 'fade', inMs: 400, outMs: 250 },
+      })
 
     if (escena.source) {
       layers.push({
@@ -625,6 +794,24 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
     }
   })
 
+  if (input.cta && fondos.length > 0) {
+    // El cierre también con foto: es el último fotograma, el que se queda
+    // en pantalla cuando el vídeo acaba.
+    layers.push({
+      id: `img-${escenas.length + 1}`,
+      kind: 'image',
+      startMs: reloj,
+      durationMs: cierreMs,
+      src: fondos[(escenas.length + 1) % fondos.length]!,
+      fit: 'cover',
+      kenBurns: 0.08,
+      opacity: 0.4,
+      rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
+      z: 5,
+      animation: { in: 'fade', out: 'none', inMs: 400, outMs: 0 },
+    })
+  }
+
   if (input.cta) {
     layers.push({
       id: 'cierre',
@@ -639,6 +826,47 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
     })
   }
 
+  if (narr) {
+    layers.push({
+      id: 'voz',
+      kind: 'audio',
+      startMs: 0,
+      durationMs: total,
+      src: narr.src,
+      volume: 1,
+    })
+    const cues = narr.cues.filter((c) => c.toMs > c.fromMs && c.fromMs < total)
+    if (cues.length > 0) {
+      layers.push({
+        id: 'subtitulos',
+        kind: 'captions',
+        startMs: 0,
+        durationMs: total,
+        cues: cues.map((c) => ({ ...c, toMs: Math.min(c.toMs, total) })),
+        // Resaltar la palabra que suena es lo que retiene en vertical.
+        highlight: true,
+        highlightColor: theme.primary,
+        z: 120,
+        rect: {
+          x: 0.5,
+          y: centro + 0.02,
+          width: 0.88,
+          height: 0.26,
+          anchor: 'center',
+          rotation: 0,
+        },
+        typography: {
+          size: vertical ? 0.05 : 0.062,
+          weight: 800,
+          color: theme.foreground,
+          stroke: 3,
+          lineHeight: 1.25,
+        },
+        animation: { in: 'none', out: 'none', inMs: 0, outMs: 0 },
+      })
+    }
+  }
+
   if (input.music) {
     layers.push({
       id: 'musica',
@@ -646,7 +874,9 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
       startMs: 0,
       durationMs: total,
       src: input.music,
-      volume: 0.25,
+      // Con voz encima, la música se queda de fondo de verdad: a 0,25 tapaba
+      // la narración.
+      volume: narr ? 0.1 : 0.25,
       fadeInMs: 800,
       fadeOutMs: 1200,
     })
@@ -661,9 +891,12 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
     theme,
     layers,
     // Cada afirmación con su respaldo, cuando lo trae. Es lo que permite
-    // auditar el vídeo sin volver al guion.
+    // auditar el vídeo sin volver al guion. Con voz no hay capa de texto por
+    // escena (lo dicen la voz y los subtítulos), así que la clave es la escena.
     provenance: Object.fromEntries(
-      escenas.flatMap((e, i) => (e.source ? [[`texto-${i + 1}`, e.source] as const] : [])),
+      escenas.flatMap((e, i) =>
+        e.source ? [[narr ? `escena-${i + 1}` : `texto-${i + 1}`, e.source] as const] : [],
+      ),
     ),
   })
 }

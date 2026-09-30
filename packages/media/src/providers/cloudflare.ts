@@ -7,6 +7,9 @@ import type {
   ImageGenProvider,
   ImageGenRequest,
   ProviderResult,
+  SpeechProvider,
+  SpeechRequest,
+  SynthesizedSpeech,
   TranscribeRequest,
   Transcript,
   TranscriptionProvider,
@@ -58,6 +61,41 @@ async function callCloudflare<T>(
   name: string,
   signal?: AbortSignal,
 ): Promise<T> {
+  const res = await pedirCloudflare(config, model, body, headers, name, signal)
+  return await resultadoJson<T>(res, name)
+}
+
+/** El resultado de una respuesta JSON de Workers AI, o el error que toca. */
+async function resultadoJson<T>(res: Response, name: string): Promise<T> {
+  const json = (await res.json()) as CfResponse<T>
+  if (json.success === false) {
+    throw new ContentOsError(`${name}: ${json.errors?.[0]?.message ?? 'error desconocido'}`, {
+      class: 'terminal',
+      provider: name,
+    })
+  }
+  if (json.result === undefined) {
+    throw new ContentOsError(`${name}: respuesta sin resultado`, {
+      class: 'retryable',
+      provider: name,
+    })
+  }
+  return json.result
+}
+
+/**
+ * La petición a Workers AI, ya clasificada si falla. Devuelve la respuesta
+ * cruda porque no todos los modelos contestan JSON: los de voz devuelven el
+ * audio tal cual (`audio/mpeg`), y leerlo como JSON rompería.
+ */
+async function pedirCloudflare(
+  config: CloudflareConfig,
+  model: string,
+  body: string,
+  headers: Record<string, string>,
+  name: string,
+  signal?: AbortSignal,
+): Promise<Response> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), config.timeoutMs ?? 120_000)
   signal?.addEventListener('abort', () => controller.abort())
@@ -102,21 +140,7 @@ async function callCloudflare<T>(
       status: res.status,
     })
   }
-
-  const json = (await res.json()) as CfResponse<T>
-  if (json.success === false) {
-    throw new ContentOsError(`${name}: ${json.errors?.[0]?.message ?? 'error desconocido'}`, {
-      class: 'terminal',
-      provider: name,
-    })
-  }
-  if (json.result === undefined) {
-    throw new ContentOsError(`${name}: respuesta sin resultado`, {
-      class: 'retryable',
-      provider: name,
-    })
-  }
-  return json.result
+  return res
 }
 
 // ---------------------------------------------------------------------------
@@ -282,5 +306,157 @@ export class CloudflareImageGen implements ImageGenProvider {
         elapsedMs: Date.now() - inicio,
       },
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voz
+// ---------------------------------------------------------------------------
+
+/**
+ * Tasa fija del MP3 que se pide. Fijarla no es por calidad —48 kbps sobra para
+ * voz— sino porque, a tasa constante, la duración sale de los bytes sin
+ * decodificar nada: `bytes × 8 / tasa`. Y la duración es lo que marca el ritmo
+ * de todo el vídeo.
+ */
+const TASA_MP3 = 48_000
+
+/** Deepgram corta por encima de ~2000 caracteres por petición. */
+const MAX_CARACTERES = 1800
+
+/** Trozos que caben en una petición, cortados por frase y nunca a media palabra. */
+export function trocearParaVoz(texto: string, max = MAX_CARACTERES): string[] {
+  const limpio = texto.replace(/\s+/g, ' ').trim()
+  if (limpio.length <= max) return limpio ? [limpio] : []
+  const frases = limpio.match(/[^.!?]+[.!?]*\s*/g) ?? [limpio]
+  const trozos: string[] = []
+  let actual = ''
+  for (const frase of frases) {
+    if ((actual + frase).length > max && actual) {
+      trozos.push(actual.trim())
+      actual = ''
+    }
+    // Una frase sola más larga que el tope se parte por palabras.
+    if (frase.length > max) {
+      for (const palabra of frase.split(' ')) {
+        if ((actual + ' ' + palabra).length > max && actual) {
+          trozos.push(actual.trim())
+          actual = ''
+        }
+        actual += (actual ? ' ' : '') + palabra
+      }
+      continue
+    }
+    actual += frase
+  }
+  if (actual.trim()) trozos.push(actual.trim())
+  return trozos
+}
+
+export interface CloudflareSpeechConfig extends CloudflareConfig {
+  /** `@cf/deepgram/aura-2-es` (voces nativas en español) o `@cf/myshell-ai/melotts`. */
+  speechModel?: string
+  /** Voz por defecto del modelo, si la petición no pide otra. */
+  voice?: string
+}
+
+/**
+ * Voz en off con Workers AI, en la misma bolsa diaria de neuronas.
+ *
+ * Dos modelos detrás de la misma clase porque piden cosas distintas:
+ * Aura-2 (Deepgram) tiene diez voces nativas en español y admite fijar el MP3
+ * a tasa constante; MeloTTS es el respaldo barato, con una sola voz por idioma
+ * y sin control del formato. Los dos pueden contestar el audio tal cual o
+ * envuelto en JSON en base64, y se aceptan las dos formas.
+ */
+export class CloudflareSpeech implements SpeechProvider {
+  readonly quotaKey = 'cloudflare'
+  readonly free = true
+  readonly locality = 'cloud' as const
+  readonly dailyLimit: number | null
+  readonly name: string
+  private readonly model: string
+
+  constructor(private readonly config: CloudflareSpeechConfig = {}) {
+    this.model = config.speechModel ?? '@cf/deepgram/aura-2-es'
+    this.name = this.model.includes('melotts') ? 'cloudflare-melotts' : 'cloudflare-aura'
+    // Un guion de un minuto son ~900 caracteres; la bolsa se comparte con las
+    // imágenes y la transcripción.
+    this.dailyLimit = config.dailyLimit ?? 30
+  }
+
+  private get esAura(): boolean {
+    return this.model.includes('aura')
+  }
+
+  async isAvailable(): Promise<Availability> {
+    if (!this.config.accountId || !this.config.apiToken) {
+      return { ok: false, reason: 'Faltan CLOUDFLARE_ACCOUNT_ID y CLOUDFLARE_API_TOKEN' }
+    }
+    return { ok: true, version: this.model }
+  }
+
+  async synthesize(req: SpeechRequest): Promise<ProviderResult<SynthesizedSpeech>> {
+    const inicio = Date.now()
+    const trozos = trocearParaVoz(req.text)
+    if (trozos.length === 0) {
+      throw new ContentOsError(`${this.name}: no hay texto que narrar`, {
+        class: 'terminal',
+        provider: this.name,
+      })
+    }
+
+    const partes: Uint8Array[] = []
+    for (const trozo of trozos) partes.push(await this.unTrozo(trozo, req))
+    // MP3 es una sucesión de tramas: pegar los trozos uno detrás de otro da un
+    // MP3 válido, y a tasa fija la duración sigue saliendo de los bytes.
+    const bytes = Buffer.concat(partes)
+    const durationMs = this.esAura ? Math.round((bytes.byteLength * 8 * 1000) / TASA_MP3) : null
+
+    return {
+      value: { bytes: new Uint8Array(bytes), mimeType: 'audio/mpeg', durationMs },
+      usage: {
+        provider: this.name,
+        locality: 'cloud',
+        free: true,
+        costCents: 0,
+        units: trozos.length,
+        unitType: 'requests',
+        elapsedMs: Date.now() - inicio,
+      },
+    }
+  }
+
+  private async unTrozo(texto: string, req: SpeechRequest): Promise<Uint8Array> {
+    const voz = req.voice ?? this.config.voice
+    const cuerpo = this.esAura
+      ? { text: texto, encoding: 'mp3', bit_rate: TASA_MP3, ...(voz ? { speaker: voz } : {}) }
+      : { prompt: texto, lang: 'es' }
+    const res = await pedirCloudflare(
+      this.config,
+      this.model,
+      JSON.stringify(cuerpo),
+      { 'content-type': 'application/json' },
+      this.name,
+      req.signal,
+    )
+    if ((res.headers.get('content-type') ?? '').includes('json')) {
+      const r = await resultadoJson<{ audio?: string }>(res, this.name)
+      if (!r.audio) {
+        throw new ContentOsError(`${this.name}: respuesta sin audio`, {
+          class: 'retryable',
+          provider: this.name,
+        })
+      }
+      return Uint8Array.from(Buffer.from(r.audio, 'base64'))
+    }
+    const audio = new Uint8Array(await res.arrayBuffer())
+    if (audio.byteLength === 0) {
+      throw new ContentOsError(`${this.name}: audio vacío`, {
+        class: 'retryable',
+        provider: this.name,
+      })
+    }
+    return audio
   }
 }

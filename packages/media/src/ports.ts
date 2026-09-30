@@ -69,6 +69,37 @@ export interface ProviderResult<T> {
 }
 
 // ---------------------------------------------------------------------------
+// Voz (texto a voz)
+// ---------------------------------------------------------------------------
+
+export interface SpeechRequest {
+  text: string
+  /** Voz del proveedor. Sin ella, la que el proveedor tenga por defecto. */
+  voice?: string | null
+  signal?: AbortSignal
+}
+
+export interface SynthesizedSpeech {
+  bytes: Uint8Array
+  mimeType: string
+  /**
+   * Duración, si se puede saber sin decodificar el audio (MP3 a tasa fija).
+   * `null` = hay que medirla de otra forma; quien la necesite, que la pida al
+   * transcriptor, que la devuelve igualmente.
+   */
+  durationMs: number | null
+}
+
+/**
+ * Narrar un guion. Separado de la transcripción aunque sea «lo contrario»:
+ * cada una tiene sus proveedores, su cuota y su forma de fallar.
+ */
+export interface SpeechProvider extends ProviderMeta {
+  isAvailable(): Promise<Availability>
+  synthesize(req: SpeechRequest): Promise<ProviderResult<SynthesizedSpeech>>
+}
+
+// ---------------------------------------------------------------------------
 // Transcripción
 // ---------------------------------------------------------------------------
 
@@ -82,9 +113,18 @@ export interface TranscriptCue {
   speaker?: string
 }
 
+/** Una palabra con su instante, para subtítulos que resaltan al hablar. */
+export interface TranscriptWord {
+  text: string
+  fromMs: number
+  toMs: number
+}
+
 export interface Transcript {
   text: string
   cues: TranscriptCue[]
+  /** Solo si se pidió `wordTimestamps` y el proveedor los da. */
+  words?: TranscriptWord[]
   /** ISO 639-1 detectado. */
   language: string | null
   durationMs: number

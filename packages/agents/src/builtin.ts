@@ -274,7 +274,18 @@ export function createRegistry({
         description: 'Convierte los hallazgos recientes en un timeline',
       })
       .register('video.plan_script', {
-        handler: createVideoPlanFromScript(),
+        // Con la capa de medios, el vídeo lleva voz en off y subtítulos a
+        // tiempo; sin ella, sale como siempre, a ritmo de lectura.
+        handler: createVideoPlanFromScript(
+          media
+            ? {
+                voz: media.stack.speech,
+                transcripcion: media.stack.transcription,
+                quota: media.quota,
+                allowPaid: media.stack.allowPaid,
+              }
+            : {},
+        ),
         description: 'Convierte un guion escrito en un timeline, sin gastar tokens',
       })
       .register('video.render', {
@@ -777,7 +788,7 @@ export const CONTENT_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       uses: 'video.plan_script',
       needs: ['script'],
       priority: 6,
-      timeoutS: 60,
+      timeoutS: 120,
       with: { formats: ['9:16'] },
     },
     {
@@ -991,7 +1002,7 @@ export const PLAN_VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       key: 'video',
       uses: 'video.plan_script',
       priority: 6,
-      timeoutS: 60,
+      timeoutS: 120,
       with: { formats: ['9:16'] },
     },
     {
@@ -1039,7 +1050,7 @@ export const VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
       key: 'video',
       uses: 'video.plan_script',
       priority: 6,
-      timeoutS: 60,
+      timeoutS: 120,
       with: { formats: ['9:16'] },
     },
     {

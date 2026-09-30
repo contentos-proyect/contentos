@@ -8,7 +8,10 @@ export { GroqTranscription, type GroqConfig } from './providers/groq'
 export {
   CloudflareTranscription,
   CloudflareImageGen,
+  CloudflareSpeech,
+  trocearParaVoz,
   type CloudflareConfig,
+  type CloudflareSpeechConfig,
 } from './providers/cloudflare'
 export { GeminiMultimodal, GeminiOcr, type GeminiConfig } from './providers/gemini'
 export * from './factory'

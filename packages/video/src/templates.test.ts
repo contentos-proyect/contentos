@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ASPECTS, outsideSafeArea, type Aspect } from './edl'
-import { captionedClipEdl, newsDigestEdl, quoteCardEdl, safeCenterY, scriptEdl } from './templates'
+import {
+  alinearNarracion,
+  captionedClipEdl,
+  newsDigestEdl,
+  quoteCardEdl,
+  safeCenterY,
+  scriptEdl,
+} from './templates'
 
 describe('resumen de hallazgos', () => {
   const edl = newsDigestEdl({
@@ -271,5 +278,130 @@ describe('guion escrito', () => {
     const sin = scriptEdl({ slug: 'a', hook: 'h', scenes: [{ text: 'uno' }] })
     expect(sin.layers.some((l) => l.id === 'cierre')).toBe(false)
     expect(con.durationMs - sin.durationMs).toBe(3000)
+  })
+})
+
+describe('voz en off', () => {
+  const PARTES = ['Hola a todos.', 'Primera idea.', 'Adiós.']
+  // Como las devuelve el transcriptor: sin puntuación y con una pausa larga
+  // antes de la segunda parte, que un reparto por caracteres no vería.
+  const PALABRAS = [
+    { text: 'Hola', fromMs: 0, toMs: 300 },
+    { text: 'a', fromMs: 300, toMs: 400 },
+    { text: 'todos', fromMs: 400, toMs: 900 },
+    { text: 'Primera', fromMs: 2000, toMs: 2500 },
+    { text: 'idea', fromMs: 2500, toMs: 3000 },
+    { text: 'Adiós', fromMs: 3500, toMs: 4000 },
+  ]
+
+  it('cada parte empieza cuando la voz empieza a decirla', () => {
+    const { tramos, cues } = alinearNarracion(PARTES, 4000, PALABRAS)
+    expect(tramos).toEqual([
+      { fromMs: 0, toMs: 2000 },
+      { fromMs: 2000, toMs: 3500 },
+      { fromMs: 3500, toMs: 4000 },
+    ])
+    expect(cues[1]).toEqual([{ fromMs: 2000, toMs: 3500, text: 'Primera idea.' }])
+  })
+
+  it('sin tiempos por palabra reparte por caracteres, sin huecos ni solapes', () => {
+    const partes = [
+      'Un gancho corto.',
+      'Una escena con bastantes más palabras que contar aquí.',
+      'Fin.',
+    ]
+    const { tramos, cues } = alinearNarracion(partes, 10_000)
+    expect(tramos[0]!.fromMs).toBe(0)
+    expect(tramos.at(-1)!.toMs).toBe(10_000)
+    for (let i = 1; i < tramos.length; i++) expect(tramos[i]!.fromMs).toBe(tramos[i - 1]!.toMs)
+    // La escena larga se lleva más tiempo que el gancho corto.
+    expect(tramos[1]!.toMs - tramos[1]!.fromMs).toBeGreaterThan(tramos[0]!.toMs)
+
+    const todas = cues.flat()
+    for (let i = 1; i < todas.length; i++)
+      expect(todas[i]!.fromMs).toBeGreaterThanOrEqual(todas[i - 1]!.toMs)
+    // Ninguna palabra se pierde por el camino.
+    expect(todas.map((c) => c.text).join(' ')).toBe(partes.join(' '))
+  })
+
+  it('los subtítulos van en grupos cortos, cortados en la puntuación', () => {
+    const { cues } = alinearNarracion(['Uno dos tres cuatro cinco seis, siete ocho.'], 8000)
+    expect(cues[0]!.map((c) => c.text)).toEqual([
+      'Uno dos tres cuatro',
+      'cinco seis,',
+      'siete ocho.',
+    ])
+  })
+
+  const GUION_VOZ = {
+    slug: 'con-voz',
+    hook: 'Hola a todos',
+    scenes: [{ text: 'Primera idea', source: 'Ejemplo Ganadero' }],
+    cta: 'Adiós',
+    formats: ['9:16', '1:1'] as Aspect[],
+  }
+  const narracion = (() => {
+    const { tramos, cues } = alinearNarracion(PARTES, 4000, PALABRAS)
+    return { src: 'objeto:audio/voz.mp3', durationMs: 4000, tramos, cues: cues[1]! }
+  })()
+
+  it('con voz, el vídeo dura lo que la voz y cada escena sigue su tramo', () => {
+    const edl = scriptEdl({ ...GUION_VOZ, narracion })
+    expect(edl.durationMs).toBe(4700)
+    expect(edl.layers.find((l) => l.id === 'gancho')?.durationMs).toBe(2000)
+    expect(edl.layers.find((l) => l.id === 'fuente-1')?.startMs).toBe(2000 + 250)
+    expect(edl.layers.find((l) => l.id === 'cierre')?.startMs).toBe(3500)
+    expect(edl.layers.find((l) => l.id === 'cierre')?.durationMs).toBe(1200)
+  })
+
+  it('con voz, el texto lo llevan los subtítulos y no sale repetido en grande', () => {
+    const edl = scriptEdl({ ...GUION_VOZ, narracion })
+    expect(edl.layers.some((l) => l.id === 'texto-1')).toBe(false)
+    const voz = edl.layers.find((l) => l.id === 'voz')
+    expect(voz?.kind).toBe('audio')
+    const subs = edl.layers.find((l) => l.id === 'subtitulos')
+    expect(subs?.kind === 'captions' && subs.highlight).toBe(true)
+    expect(subs?.kind === 'captions' ? subs.cues : []).toEqual([
+      { fromMs: 2000, toMs: 3500, text: 'Primera idea.' },
+    ])
+    // La procedencia no se pierde aunque no haya capa de texto por escena.
+    expect(edl.provenance['escena-1']).toBe('Ejemplo Ganadero')
+    for (const aspect of edl.formats) expect(outsideSafeArea(edl, aspect), aspect).toEqual([])
+  })
+
+  it('una voz que no cuadra con el guion se ignora antes que desincronizar', () => {
+    const cojo = { ...narracion, tramos: narracion.tramos.slice(0, 2) }
+    const edl = scriptEdl({ ...GUION_VOZ, narracion: cojo })
+    expect(edl.layers.some((l) => l.id === 'voz')).toBe(false)
+    expect(edl.layers.some((l) => l.id === 'texto-1')).toBe(true)
+  })
+
+  it('con voz, la música baja para no taparla', () => {
+    const con = scriptEdl({ ...GUION_VOZ, narracion, music: 'musica.mp3' })
+    const sin = scriptEdl({ ...GUION_VOZ, music: 'musica.mp3' })
+    const vol = (e: typeof con) => {
+      const m = e.layers.find((l) => l.id === 'musica')
+      return m?.kind === 'audio' ? m.volume : null
+    }
+    expect(vol(con)).toBe(0.1)
+    expect(vol(sin)).toBe(0.25)
+  })
+
+  it('las fotos de la marca van de fondo en la portada y en cada escena', () => {
+    const edl = scriptEdl({
+      slug: 'fotos',
+      hook: 'h',
+      scenes: [{ text: 'uno' }, { text: 'dos' }, { text: 'tres', image: 'propia.jpg' }],
+      fondos: ['a.jpg', 'b.jpg'],
+    })
+    const src = (id: string) => {
+      const l = edl.layers.find((x) => x.id === id)
+      return l?.kind === 'image' ? l.src : null
+    }
+    expect(src('img-0')).toBe('a.jpg')
+    expect(src('img-1')).toBe('b.jpg')
+    expect(src('img-2')).toBe('a.jpg')
+    // La imagen que el guion pidió manda sobre las de la Biblioteca.
+    expect(src('img-3')).toBe('propia.jpg')
   })
 })

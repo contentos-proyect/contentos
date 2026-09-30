@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,7 +7,13 @@ import { chooseRenderer } from './ports'
 import { FfmpegRenderer, resolveFfmpeg } from './ffmpeg/renderer'
 import { RemotionRenderer, defaultRemotionPaths } from './remotion/renderer'
 import { cardEdl, collageEdl } from './still'
-import { captionedClipEdl, newsDigestEdl, quoteCardEdl } from './templates'
+import {
+  alinearNarracion,
+  captionedClipEdl,
+  newsDigestEdl,
+  quoteCardEdl,
+  scriptEdl,
+} from './templates'
 
 /**
  * Pruebas de integración: renderizan vídeo DE VERDAD.
@@ -317,4 +323,94 @@ describe.skipIf(EN_CI)('selección entre motores reales', () => {
     expect(elegido?.renderer.name).toBe('ffmpeg')
     expect(elegido?.missing).toEqual([])
   }, 60_000)
+})
+
+/** Corre FFmpeg con estos argumentos y devuelve lo que escribió en stderr. */
+async function ffmpeg(args: string[]): Promise<string> {
+  const bin = await resolveFfmpeg()
+  if (!bin) throw new Error('FFmpeg no disponible')
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, ['-hide_banner', ...args], { shell: false })
+    let salida = ''
+    p.stderr.on('data', (d) => (salida += String(d)))
+    p.on('error', reject)
+    p.on('close', () => resolve(salida))
+  })
+}
+
+describe.skipIf(EN_CI)('un guion narrado renderiza de verdad', () => {
+  /**
+   * El camino entero del vídeo con voz, con archivos de verdad: un MP3 y una
+   * foto en la carpeta pública (donde el paso de render baja los de la base),
+   * subtítulos con resaltado, rampas de volumen y música debajo. Con dobles
+   * todo esto pasa; lo que se comprueba aquí es que Remotion lo come y que el
+   * MP4 sale CON sonido.
+   */
+  it('sale un MP4 con pista de audio, la foto y los subtítulos', async () => {
+    const publico = join(workDir, 'publico-voz')
+    await mkdir(join(publico, 'objetos', 'audio'), { recursive: true })
+    await mkdir(join(publico, 'objetos', 'imagenes'), { recursive: true })
+    const voz = join(publico, 'objetos', 'audio', 'voz.mp3')
+    const musica = join(publico, 'objetos', 'audio', 'musica.mp3')
+    const foto = join(publico, 'objetos', 'imagenes', 'foto.jpg')
+    await ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-b:a', '48k', voz])
+    await ffmpeg([
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=220:duration=5',
+      '-b:a',
+      '48k',
+      musica,
+    ])
+    await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=0x3c8a3c:s=540x960', '-frames:v', '1', foto])
+
+    const partes = ['Hola a todos.', 'Primera idea del vídeo.', 'Adiós.']
+    const { tramos, cues } = alinearNarracion(partes, 3000)
+    const edl = scriptEdl({
+      slug: 'narrado',
+      hook: 'Hola a todos',
+      scenes: [{ text: 'Primera idea del vídeo' }],
+      cta: 'Adiós',
+      formats: ['9:16'],
+      narracion: { src: 'objetos/audio/voz.mp3', durationMs: 3000, tramos, cues: cues[1]! },
+      fondos: ['objetos/imagenes/foto.jpg'],
+      music: 'objetos/audio/musica.mp3',
+    })
+
+    const paths = await defaultRemotionPaths()
+    const out = join(workDir, 'narrado.mp4')
+    const r = await new RemotionRenderer({
+      ...paths,
+      publicDir: publico,
+      concurrency: 2,
+      crf: 30,
+    }).render({ edl, aspect: '9:16', outputPath: out, workDir, scale: 0.5 })
+
+    expect(r.bytes).toBeGreaterThan(1000)
+    const info = await ffmpeg(['-i', out])
+    expect(info, 'el MP4 no lleva audio').toMatch(/Stream #\d+:\d+.*Audio:/)
+    // La foto verde está debajo (medido en el segundo 1: en el primer
+    // fotograma aún está entrando). Un fondo liso del tema sería casi negro.
+    const fotograma = join(workDir, 'narrado-1s.png')
+    await ffmpeg(['-y', '-ss', '1', '-i', out, '-frames:v', '1', fotograma])
+    expect(await luminanciaMedia(fotograma)).toBeGreaterThan(30)
+    // Para mirarlo a ojo: CONTENTOS_FOTOGRAMAS=<carpeta> deja allí tres fotogramas.
+    const carpeta = process.env['CONTENTOS_FOTOGRAMAS']
+    if (carpeta) {
+      for (const s of ['0.6', '1.8', '2.9']) {
+        await ffmpeg([
+          '-y',
+          '-ss',
+          s,
+          '-i',
+          out,
+          '-frames:v',
+          '1',
+          join(carpeta, `narrado-${s}.png`),
+        ])
+      }
+    }
+  }, 900_000)
 })
