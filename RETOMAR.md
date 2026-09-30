@@ -819,6 +819,15 @@ según qué:
 > **Falta:** fotos y música en la Biblioteca de ropa-infantil (sin ellas, fondo
 > liso); el resto de la lista del 28/09 sigue igual.
 >
+> **30/09 — modelos (commit a1ddb4e):** Alberto delegó la decisión y se
+> subieron los dos arreglos del 29/09: Mistral en la cadena de texto (la clave
+> ya estaba en producción) y Groq reintenta sin modo JSON. Motivo: los cuatro
+> últimos `plan.cycle` (28/09 a 30/09) murieron en `social` y no salía ningún
+> texto para redes desde el 27/09. **Comprobar el `plan.cycle` del 30/09 a las
+> 12:00 (Lima):** primero con estos arreglos y con voz. **Metricool:**
+> propuesto como destino de publicación adicional (sobre todo TikTok, sin la
+> auditoría de la app); pendiente de que Alberto diga sí y cree la cuenta.
+>
 > **28/09 — publicar (commit 785c8a8):** Reels de Instagram (contenedor
 > apuntado antes de esperar; si Instagram sigue procesando, `publish.send` se
 > aplaza con `ctx.deferUntil` y el siguiente latido pregunta por el mismo
