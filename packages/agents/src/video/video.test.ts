@@ -25,6 +25,7 @@ import type {
 import { parseEdl } from '@contentos/video'
 import { VIDEO_DIGEST_WORKFLOW, VIDEO_WORKFLOW, createRegistry } from '../builtin'
 import type { MediaDeps } from '../media/handlers'
+import { rotuloDeFuente } from './handlers'
 
 /**
  * Motor de mentira: escribe un fichero minúsculo en vez de codificar.
@@ -851,5 +852,42 @@ describe('voz en off, fotos y música', () => {
       sql.query(`select id from events where kind = 'video.medio_ausente'`),
     )
     expect(avisos).toHaveLength(1)
+  })
+})
+
+describe('el rótulo de la fuente', () => {
+  const sin = { label: null, url: null, uri: null, title: null }
+
+  it('el nombre de la fuente manda', () => {
+    expect(rotuloDeFuente({ ...sin, label: 'Informe Ganadero', url: 'https://www.a.es/x' })).toBe(
+      'Informe Ganadero',
+    )
+  })
+
+  /** El caso del primer vídeo narrado: tres renglones de titular en pantalla. */
+  it('sin nombre, el dominio y no el titular entero', () => {
+    expect(
+      rotuloDeFuente({
+        ...sin,
+        url: 'https://www.hola.com/moda/tendencias/bebe-primavera-verano-2026/',
+        title:
+          'Ligera, delicada y cómoda: la nueva tendencia en ropa de bebé que conquistará la primavera-verano 2026 - HOLA',
+      }),
+    ).toBe('hola.com')
+  })
+
+  it('sin enlace válido, el titular recortado sin partir palabras', () => {
+    const r = rotuloDeFuente({
+      ...sin,
+      uri: 'archivo interno',
+      title: 'Ligera, delicada y cómoda: la nueva tendencia en ropa de bebé',
+    })!
+    expect(r.length).toBeLessThanOrEqual(40)
+    expect(r.endsWith('…')).toBe(true)
+    expect(r).toBe('Ligera, delicada y cómoda: la nueva…')
+  })
+
+  it('sin nada, sin rótulo', () => {
+    expect(rotuloDeFuente(sin)).toBeNull()
   })
 })

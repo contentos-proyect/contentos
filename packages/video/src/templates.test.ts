@@ -4,6 +4,7 @@ import {
   alinearNarracion,
   captionedClipEdl,
   newsDigestEdl,
+  partible,
   quoteCardEdl,
   safeCenterY,
   scriptEdl,
@@ -403,5 +404,33 @@ describe('voz en off', () => {
     expect(src('img-2')).toBe('a.jpg')
     // La imagen que el guion pidió manda sobre las de la Biblioteca.
     expect(src('img-3')).toBe('propia.jpg')
+  })
+})
+
+describe('textos que caben', () => {
+  it('el guion no separable pasa a guion normal para que el renglón pueda cortarse', () => {
+    expect(partible('primavera\u2011verano 2026\u00a0ya')).toBe('primavera-verano 2026 ya')
+    const edl = scriptEdl({
+      slug: 'guiones',
+      hook: '¡Frescura esta primavera\u2011verano!',
+      scenes: [{ text: 'Ropa ligera\u2011fresca', heading: 'Tela\u2011suave' }],
+    })
+    const textos = JSON.stringify(edl.layers)
+    expect(textos).not.toContain('\u2011')
+    expect(textos).toContain('primavera-verano')
+  })
+
+  it('un gancho largo sale más pequeño para no salirse de su hueco', () => {
+    const tam = (hook: string) => {
+      const g = scriptEdl({ slug: 't', hook, scenes: [{ text: 'uno' }] }).layers.find(
+        (l) => l.id === 'gancho',
+      )
+      return g?.kind === 'text' ? g.typography.size : 0
+    }
+    const corto = tam('Gancho corto')
+    const medio = tam('x'.repeat(80))
+    const largo = tam('x'.repeat(120))
+    expect(medio).toBeLessThan(corto)
+    expect(largo).toBeLessThan(medio)
   })
 })

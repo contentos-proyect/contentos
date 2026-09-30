@@ -120,7 +120,12 @@ function textStyle(
     alignItems: 'center',
     justifyContent: t.align === 'left' ? 'flex-start' : t.align === 'right' ? 'flex-end' : 'center',
     flexWrap: 'wrap',
-    gap: size * 0.22,
+    // Holgado a propósito: la palabra resaltada crece un 8 % (ver `captions`)
+    // y con 0,22 se comía el hueco —«tupedido» en el primer vídeo narrado—.
+    gap: size * 0.3,
+    // Red de seguridad: una palabra más ancha que la caja se parte antes que
+    // salirse del lienzo. Solo actúa si de verdad no cabe.
+    overflowWrap: 'anywhere',
     padding: t.background ? size * 0.3 : 0,
     background: t.background ?? undefined,
     borderRadius: t.background ? size * 0.2 : undefined,

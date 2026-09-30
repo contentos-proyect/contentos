@@ -630,15 +630,18 @@ async function construirEscenas(
   const etiquetas = new Map<string, string>()
   if (citas.length > 0) {
     const filas = await ctx.db.run((sql) =>
-      sql.query<{ id: string; label: string | null }>(
-        `select k.id, coalesce(s.label, k.title) as label
+      sql.query<FilaFuente>(
+        `select k.id, s.label, k.url, s.uri, k.title
            from knowledge_items k
            left join sources s on s.id = k.source_id
           where k.id = any($1::uuid[])`,
         [[...new Set(citas.map((c) => c.id))]],
       ),
     )
-    for (const f of filas) if (f.label) etiquetas.set(f.id, f.label)
+    for (const f of filas) {
+      const etiqueta = rotuloDeFuente(f)
+      if (etiqueta) etiquetas.set(f.id, etiqueta)
+    }
   }
 
   return secciones
@@ -655,6 +658,47 @@ async function construirEscenas(
         ...(cita ? { source: etiquetas.get(cita.id)! } : {}),
       }
     })
+}
+
+interface FilaFuente {
+  id: string
+  label: string | null
+  url: string | null
+  uri: string | null
+  title: string | null
+}
+
+/** Más que esto ya no es un rótulo de fuente: es un párrafo encima del vídeo. */
+const MAX_ROTULO_FUENTE = 40
+
+/**
+ * Lo que se escribe en pantalla como fuente: el nombre de la fuente si lo
+ * tiene; si no, el dominio («hola.com»), y solo como último recurso el título,
+ * recortado. Antes caía directamente al título del artículo, y en el primer
+ * vídeo narrado de producción (29/09/2026) salieron tres líneas de titular
+ * debajo de los subtítulos.
+ */
+export function rotuloDeFuente(f: Omit<FilaFuente, 'id'>): string | null {
+  const nombre = f.label?.trim()
+  if (nombre) return recortar(nombre, MAX_ROTULO_FUENTE)
+  for (const enlace of [f.url, f.uri]) {
+    if (!enlace) continue
+    try {
+      const host = new URL(enlace).hostname.replace(/^www\./, '')
+      if (host) return host
+    } catch {
+      // No es una URL (una fuente manual, un fichero): se prueba lo siguiente.
+    }
+  }
+  const titulo = f.title?.trim()
+  return titulo ? recortar(titulo, MAX_ROTULO_FUENTE) : null
+}
+
+function recortar(texto: string, max: number): string {
+  if (texto.length <= max) return texto
+  const corte = texto.slice(0, max - 1)
+  const espacio = corte.lastIndexOf(' ')
+  return `${(espacio > max / 2 ? corte.slice(0, espacio) : corte).replace(/[\s,.;:–-]+$/, '')}…`
 }
 
 /**

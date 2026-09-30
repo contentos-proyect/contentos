@@ -572,6 +572,52 @@ export function alinearNarracion(
   return { tramos, cues }
 }
 
+/**
+ * Espacios y guiones que el navegador no puede partir, cambiados por los que
+ * sí. Los modelos escriben «primavera-verano» con el guion no separable
+ * (U+2011) en vez del normal: el renglón no se puede cortar ahí y, en el
+ * primer vídeo narrado de producción (29/09/2026), la palabra llegó hasta el
+ * borde de la portada. Aquí van escritos como escapes, nunca tal cual: a
+ * simple vista no se distinguen de un guion o un espacio normales.
+ */
+export function partible(texto: string): string {
+  return texto.replace(/\u2011/g, '-').replace(/[\u00a0\u202f]/g, ' ')
+}
+
+function textosPartibles(input: ScriptEdlInput): ScriptEdlInput {
+  const cta = input.cta ? partible(input.cta) : input.cta
+  return {
+    ...input,
+    hook: partible(input.hook),
+    ...(cta !== undefined ? { cta } : {}),
+    scenes: input.scenes.map((e) => ({
+      ...e,
+      text: partible(e.text),
+      ...(e.heading ? { heading: partible(e.heading) } : {}),
+      ...(e.source ? { source: partible(e.source) } : {}),
+    })),
+    ...(input.narracion
+      ? {
+          narracion: {
+            ...input.narracion,
+            cues: input.narracion.cues.map((c) => ({ ...c, text: partible(c.text) })),
+          },
+        }
+      : {}),
+  }
+}
+
+/**
+ * Tamaño de un titular según lo largo que sea. A tamaño fijo, un gancho de
+ * 80 caracteres ocupaba seis renglones y se salía del hueco reservado.
+ */
+function tamanoTitular(texto: string | undefined, base: number): number {
+  const n = texto?.length ?? 0
+  if (n > 100) return Math.round(base * 0.76 * 1000) / 1000
+  if (n > 60) return Math.round(base * 0.88 * 1000) / 1000
+  return base
+}
+
 /** Palabras por segundo que da tiempo a leer en pantalla, sin ir sobrado. */
 const LECTURA_PPS = 2.6
 const MIN_ESCENA_MS = 2500
@@ -634,7 +680,8 @@ function repartirTiempos(
  * de texto— precisamente para que esto fuese un reparto y no una segunda
  * redacción.
  */
-export function scriptEdl(input: ScriptEdlInput): Edl {
+export function scriptEdl(entrada: ScriptEdlInput): Edl {
+  const input = textosPartibles(entrada)
   const theme = { ...TEMA_POR_DEFECTO, ...input.theme }
   const fps = input.fps ?? 30
   const escenas = input.scenes.slice(0, 12)
@@ -692,7 +739,7 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
       z: 100,
       rect: { x: 0.5, y: centro, width: 0.86, height: 0.36, anchor: 'center', rotation: 0 },
       typography: {
-        size: vertical ? 0.052 : 0.07,
+        size: tamanoTitular(input.hook, vertical ? 0.052 : 0.07),
         weight: 800,
         color: theme.foreground,
         stroke: 2,
@@ -821,7 +868,12 @@ export function scriptEdl(input: ScriptEdlInput): Edl {
       text: input.cta,
       z: 100,
       rect: { x: 0.5, y: centro, width: 0.84, height: 0.24, anchor: 'center', rotation: 0 },
-      typography: { size: vertical ? 0.046 : 0.06, weight: 800, color: theme.primary, stroke: 2 },
+      typography: {
+        size: tamanoTitular(input.cta, vertical ? 0.046 : 0.06),
+        weight: 800,
+        color: theme.primary,
+        stroke: 2,
+      },
       animation: { in: 'scale', out: 'fade', inMs: 450, outMs: 400 },
     })
   }
