@@ -819,6 +819,20 @@ según qué:
 > **Falta:** fotos y música en la Biblioteca de ropa-infantil (sin ellas, fondo
 > liso); el resto de la lista del 28/09 sigue igual.
 >
+> **30/09 — Telegram y comentarios (commits 449d8dd y 03e2df8):** lo que tiene
+> Metricool y faltaba. (1) **Aprobar desde el móvil:** lo que espera permiso
+> llega a Telegram con el vídeo y dos botones (0028; `lib/telegram*.ts`,
+> `/api/telegram`). **Falta que Alberto ponga `TELEGRAM_BOT_TOKEN` en Vercel
+> (Production)**, avise para redesplegar y pulse «Conectar Telegram» en
+> Configuración; al vincular llegan solas las aprobaciones pendientes. El token
+> que salió en una captura no se usa: que lo rote en @BotFather. (2) **Bandeja
+> de comentarios** (0029, `packages/agents/src/comentarios/`): lee cada 4 h,
+> un modelo clasifica y propone respuesta, y cada respuesta pide permiso
+> SIEMPRE (origen `untrusted`, probado con autonomía 3). Pantalla
+> `/projects/<slug>/comentarios`; en Telegram, contestando al aviso se cambia
+> el texto. **Para contestar en YouTube hay que reconectar la cuenta** (nuevo
+> permiso `youtube.force-ssl`); Instagram/Facebook esperan a Meta.
+>
 > **30/09 — modelos (commit a1ddb4e):** Alberto delegó la decisión y se
 > subieron los dos arreglos del 29/09: Mistral en la cadena de texto (la clave
 > ya estaba en producción) y Groq reintenta sin modo JSON. Motivo: los cuatro
