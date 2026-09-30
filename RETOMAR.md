@@ -822,10 +822,11 @@ según qué:
 > **30/09 — Telegram y comentarios (commits 449d8dd y 03e2df8):** lo que tiene
 > Metricool y faltaba. (1) **Aprobar desde el móvil:** lo que espera permiso
 > llega a Telegram con el vídeo y dos botones (0028; `lib/telegram*.ts`,
-> `/api/telegram`). **Falta que Alberto ponga `TELEGRAM_BOT_TOKEN` en Vercel
-> (Production)**, avise para redesplegar y pulse «Conectar Telegram» en
-> Configuración; al vincular llegan solas las aprobaciones pendientes. El token
-> que salió en una captura no se usa: que lo rote en @BotFather. (2) **Bandeja
+> `/api/telegram`). **Funcionando en producción desde el 30/09 23:31 UTC:**
+> Alberto puso `TELEGRAM_BOT_TOKEN`, vinculó su chat, le llegaron las 2
+> aprobaciones de YouTube con su vídeo en segundos y las rechazó desde el
+> móvil (envíos cancelados). Sonda sin sesión: `POST /api/telegram` da 401 con
+> clave y 404 sin ella. (2) **Bandeja
 > de comentarios** (0029, `packages/agents/src/comentarios/`): lee cada 4 h,
 > un modelo clasifica y propone respuesta, y cada respuesta pide permiso
 > SIEMPRE (origen `untrusted`, probado con autonomía 3). Pantalla
