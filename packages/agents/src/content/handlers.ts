@@ -36,7 +36,7 @@ export interface ContentDeps {
   router?: ModelRouter
 }
 
-interface Identidad {
+export interface Identidad {
   nombre: string
   voz: VozDeMarca
   descripcion: string
@@ -46,7 +46,7 @@ interface Identidad {
   hoy: string
 }
 
-async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad> {
+export async function leerIdentidad(ctx: Parameters<StepHandler>[0]): Promise<Identidad> {
   const fila = await ctx.db.run((sql) =>
     sql.maybeOne<{ config: JsonObject }>(`select config from project_config limit 1`),
   )

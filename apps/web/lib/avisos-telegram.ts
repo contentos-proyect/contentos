@@ -120,7 +120,21 @@ export function mensajeDeAprobacion(
 
   const construir = (largoDescripcion: number): string => {
     const partes: string[] = []
-    if (ap.envios.length === 0) {
+    if (ap.comentario) {
+      const c = ap.comentario
+      const red = REDES[c.platform] ?? c.platform
+      partes.push(`💬 <b>${html(ap.proyecto)}</b> quiere contestar un comentario`)
+      partes.push(
+        `${ICONOS[c.platform] ?? '•'} <b>${html(red)}</b> · ${html(c.autor ?? 'alguien')}` +
+          (c.tipo ? ` <i>(${html(c.tipo)})</i>` : '') +
+          `\n«${html(recortar(c.texto, Math.max(largoDescripcion, 120)))}»`,
+      )
+      partes.push(`Respuesta:\n<b>«${html(recortar(c.respuesta ?? '', 700))}»</b>`)
+      partes.push('✏️ <i>Para cambiarla, responde a este mensaje con el texto nuevo.</i>')
+      if (!opts.enVivo) {
+        partes.push('🧪 <i>Modo ensayo: si apruebas, la respuesta todavía NO sale de verdad.</i>')
+      }
+    } else if (ap.envios.length === 0) {
       partes.push(`🔔 <b>${html(ap.proyecto)}</b> necesita tu permiso`)
       partes.push(`<b>${html(ap.action)}</b>`)
       if (ap.reason) partes.push(html(recortar(ap.reason, largoDescripcion)))
@@ -160,7 +174,20 @@ export function mensajeDeAprobacion(
   return { html: construir(0).slice(0, max), videoKey }
 }
 
-function textoDeCierre(decision: 'approved' | 'rejected', desde: string, enVivo: boolean): string {
+function textoDeCierre(
+  decision: 'approved' | 'rejected',
+  desde: string,
+  enVivo: boolean,
+  esComentario = false,
+): string {
+  if (esComentario) {
+    if (decision === 'rejected') {
+      return `❌ Rechazado desde ${desde}. Ese comentario se queda sin contestar.`
+    }
+    return enVivo
+      ? `✅ Aprobado desde ${desde}. La respuesta sale ahora.`
+      : `✅ Aprobado desde ${desde}. Modo ensayo: la respuesta no sale de verdad hasta que se encienda la publicación real.`
+  }
   if (decision === 'rejected') {
     return `❌ Rechazado desde ${desde}. Se descartó lo que iba a salir.`
   }
@@ -274,15 +301,16 @@ export async function cerrarAvisoTelegram(
   if (!token) return
   const database = await db()
   const fila = await database.withSystem((sql) =>
-    sql.maybeOne<{ notify_ref: unknown }>(`select notify_ref from approvals where id = $1`, [
-      approvalId,
-    ]),
+    sql.maybeOne<{ notify_ref: unknown; action: string }>(
+      `select notify_ref, action from approvals where id = $1`,
+      [approvalId],
+    ),
   )
   const refs = Array.isArray(fila?.notify_ref) ? (fila.notify_ref as RefAviso[]) : []
   if (refs.length === 0) return
 
   const cliente = clienteTelegram(token)
-  const texto = textoDeCierre(decision, desde, publicarEnVivo())
+  const texto = textoDeCierre(decision, desde, publicarEnVivo(), fila?.action === 'comments.reply')
   for (const ref of refs) {
     await cliente.cambiarTeclado(ref.chat_id, ref.message_id, null).catch(() => {})
     await cliente.enviarMensaje(ref.chat_id, html(texto), undefined, ref.message_id).catch(() => {})

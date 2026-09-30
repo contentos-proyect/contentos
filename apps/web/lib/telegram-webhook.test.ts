@@ -104,6 +104,54 @@ async function aprobacionPendiente(): Promise<string> {
   return fila.id
 }
 
+const OTRO_CHAT = 5550002
+/** El id del mensaje con el que el bot avisó de la respuesta. */
+const AVISO = 900
+
+/** Contestar (con «Responder» de Telegram) a un mensaje del bot. */
+const contestaA = (chatId: number, citado: number, text: string): ActualizacionTelegram => ({
+  update_id: 3,
+  message: {
+    message_id: 2,
+    chat: { id: chatId, type: 'private' },
+    from: { id: chatId, username: 'alberto' },
+    text,
+    reply_to_message: { message_id: citado },
+  },
+})
+
+/** Una respuesta a un comentario, esperando permiso y ya avisada al chat vinculado. */
+async function respuestaAvisada(): Promise<{ runId: string; avisoId: string }> {
+  return await h.db.withProject(P, async (sql) => {
+    const run = await sql.one<{ id: string }>(
+      `insert into runs (project_id, workflow_key, workflow_version, spec, trigger, status)
+       values ($1, 'comments.reply', 1, '{}', '{}', 'awaiting_approval') returning id`,
+      [P],
+    )
+    await sql.query(
+      `insert into comments (project_id, platform, external_id, reply_to, body, status,
+                             suggested_reply, run_id)
+       values ($1, 'youtube', 'c1', 'c1', '¿Tienen talla 4?', 'propuesto', 'Sí.', $2)`,
+      [P, run.id],
+    )
+    const ap = await sql.one<{ id: string }>(
+      `insert into approvals (project_id, action, capability, payload, status, run_id, notify_ref)
+       values ($1, 'comments.reply', 'PUBLISH', '{}', 'pending', $2, $3) returning id`,
+      [P, run.id, JSON.stringify([{ chat_id: CHAT, message_id: AVISO }])],
+    )
+    return { runId: run.id, avisoId: ap.id }
+  })
+}
+
+const textoDeRespuesta = async (runId: string) =>
+  (
+    await h.db.withProject(P, (sql) =>
+      sql.one<{ reply_text: string | null }>(`select reply_text from comments where run_id = $1`, [
+        runId,
+      ]),
+    )
+  ).reply_text
+
 beforeAll(async () => {
   h = await createTestDb()
   P = await h.createProject('ropa', 'Ropa infantil')
@@ -125,6 +173,8 @@ beforeEach(async () => {
     await sql.query('delete from telegram_chats')
     await sql.query('delete from telegram_codigos')
     await sql.query('delete from approvals')
+    await sql.query('delete from comments')
+    await sql.query('delete from runs')
   })
 })
 
@@ -236,6 +286,48 @@ describe('decidir con los botones', () => {
     expect(decisiones).toHaveLength(1)
     expect(tg.teclados.at(-1)!.teclado).toBeNull()
     expect(tg.respuestas.at(-1)!.texto).toContain('aprobada')
+  })
+
+  it('contestando al aviso de un comentario se cambia el texto, sin aprobar nada', async () => {
+    await vincular()
+    const { runId, avisoId } = await respuestaAvisada()
+
+    const r = await atenderTelegram(contestaA(CHAT, AVISO, 'Sí, tallas de la 2 a la 8 🙂'), deps())
+    expect(r).toBe('respuesta-cambiada')
+    expect(await textoDeRespuesta(runId)).toBe('Sí, tallas de la 2 a la 8 🙂')
+    expect(tg.mensajes.at(-1)!.texto).toContain('Pulsa <b>✅ Aprobar</b>')
+    // Sigue pendiente: cambiar el texto no es decir que sí.
+    expect(decisiones).toHaveLength(0)
+    const estado = await h.db.withSystem((sql) =>
+      sql.one<{ status: string }>(`select status from approvals where id = $1`, [avisoId]),
+    )
+    expect(estado.status).toBe('pending')
+  })
+
+  it('otro chat no puede cambiar la respuesta de un aviso que no es suyo', async () => {
+    await vincular()
+    await vincular(OTRO_CHAT)
+    const { runId } = await respuestaAvisada()
+    expect(await atenderTelegram(contestaA(OTRO_CHAT, AVISO, 'Hackeado'), deps())).toBe(
+      'respuesta-no-cambiada',
+    )
+    expect(await textoDeRespuesta(runId)).toBeNull()
+    // Y un desconocido, ni eso: no se le contesta.
+    expect(await atenderTelegram(contestaA(EXTRANO, AVISO, 'Hackeado'), deps())).toBe('ignorado')
+    expect(await textoDeRespuesta(runId)).toBeNull()
+  })
+
+  it('una respuesta ya decidida no se cambia', async () => {
+    await vincular()
+    const { runId, avisoId } = await respuestaAvisada()
+    await h.db.withSystem((sql) =>
+      sql.query(`update approvals set status = 'approved' where id = $1`, [avisoId]),
+    )
+    expect(await atenderTelegram(contestaA(CHAT, AVISO, 'Tarde'), deps())).toBe(
+      'respuesta-no-cambiada',
+    )
+    expect(await textoDeRespuesta(runId)).toBeNull()
+    expect(tg.mensajes.at(-1)!.texto).toContain('aprobada')
   })
 
   it('un botón inventado no llega a la base', async () => {

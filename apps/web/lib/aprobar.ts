@@ -72,6 +72,14 @@ export async function decidirAprobacion(opts: {
             [projectId, quien, `${descartados} envío(s) descartados al rechazar la aprobación`],
           )
         }
+        // Si era la respuesta a un comentario, el comentario sale de la
+        // bandeja de pendientes: rechazar es «a este no se contesta».
+        await sql.query(
+          `update comments
+              set status = 'ignorado', error = jsonb_build_object('motivo', $2::text)
+            where run_id = $1 and status in ('nuevo', 'propuesto')`,
+          [runId, nota || `no se contestó: lo rechazaste desde ${opts.desde}`],
+        )
       })
     }
   }

@@ -37,6 +37,12 @@ import {
   type PublishDeps,
 } from './publish/handlers'
 import { createDescubrirCanales } from './publish/canales'
+import {
+  createComentariosLeer,
+  createComentariosProponer,
+  createComentariosResponder,
+  type ComentariosDeps,
+} from './comentarios/handlers'
 import { createPlanPieza } from './plan/pieza'
 import { createRevisarAvisos } from './avisos/revisar'
 import { createMediaEstilo } from './media/estilo'
@@ -211,6 +217,7 @@ export interface RegistryDeps {
   publish?: PublishDeps
   learning?: LearningDeps
   plan?: PlanDeps
+  comentarios?: ComentariosDeps
 }
 
 export function createRegistry({
@@ -222,6 +229,7 @@ export function createRegistry({
   publish,
   learning,
   plan,
+  comentarios,
 }: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
     .register('system.heartbeat', {
@@ -245,6 +253,22 @@ export function createRegistry({
     .register('competencia.vigilar', {
       handler: createVigilarCompetencia(),
       description: 'Pregunta a Meta cómo les va a los competidores y guarda lo que les funciona',
+    })
+    // Siempre registrados, con o sin modelo: sin él, leer sigue funcionando y
+    // proponer contesta «a mano»; sin `enVivo`, contestar se queda en ensayo.
+    .register('comments.collect', {
+      handler: createComentariosLeer(comentarios),
+      description: 'Lee los comentarios nuevos de las cuentas conectadas',
+    })
+    .register('comments.triage', {
+      handler: createComentariosProponer(comentarios),
+      description: 'Clasifica los comentarios y propone una respuesta a cada uno',
+    })
+    .register('comments.reply', {
+      handler: createComentariosResponder(comentarios),
+      // Contestar habla en nombre de la marca: la misma puerta que publicar.
+      capability: 'PUBLISH',
+      description: 'Contesta un comentario, con permiso y una sola vez',
     })
 
   if (research) {
@@ -1099,6 +1123,65 @@ export const DRIVE_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * La bandeja de comentarios: leer y proponer, cada pocas horas.
+ *
+ * Proponer va detrás de leer pero no depende de que leer traiga algo: lo que
+ * se quedó «nuevo» de una vuelta anterior (el modelo no respondía, se acabó la
+ * cuota) se propone en esta.
+ */
+export const COMMENTS_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'comments.cycle',
+  version: 1,
+  description: 'Lee los comentarios nuevos y propone una respuesta a cada uno',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'leer',
+      uses: 'comments.collect',
+      priority: 5,
+      timeoutS: 90,
+      retries: 1,
+      with: { limite: 50, dias: 7 },
+    },
+    {
+      key: 'proponer',
+      uses: 'comments.triage',
+      needs: ['leer'],
+      priority: 5,
+      timeoutS: 120,
+      retries: 1,
+      with: { lote: 15 },
+    },
+  ],
+})
+
+/**
+ * Contestar UN comentario. Una ejecución por comentario, y no una por vuelta,
+ * para que cada respuesta tenga su propio «sí» o «no»: aprobar la del cliente
+ * que pregunta por tallas no debería arrastrar la del que se queja.
+ *
+ * Nace con origen `untrusted` (la respuesta se redactó leyendo lo que escribió
+ * un desconocido), así que la puerta pide aprobación siempre. `retries: 0`
+ * por lo mismo que publicar: un reintento a ciegas puede contestar dos veces.
+ */
+export const COMMENT_REPLY_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'comments.reply',
+  version: 1,
+  description: 'Contesta un comentario, con permiso y una sola vez',
+  concurrency: { key: 'project', limit: 2 },
+  steps: [
+    {
+      key: 'responder',
+      uses: 'comments.reply',
+      capability: 'PUBLISH',
+      priority: 4,
+      timeoutS: 60,
+      retries: 0,
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   CHANNELS_WORKFLOW,
@@ -1118,4 +1201,6 @@ export const BUILTIN_WORKFLOWS = [
   LEARNING_WORKFLOW,
   PLAN_WORKFLOW,
   PLAN_VIDEO_WORKFLOW,
+  COMMENTS_WORKFLOW,
+  COMMENT_REPLY_WORKFLOW,
 ]

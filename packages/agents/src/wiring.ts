@@ -13,6 +13,7 @@ import { buildMediaStack, type MediaStack } from '@contentos/media'
 import { buildPublishStack, type PublishStack } from '@contentos/publish'
 import {
   BUILTIN_WORKFLOWS,
+  COMMENT_REPLY_WORKFLOW,
   MEDIA_STYLE_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
   PLAN_VIDEO_WORKFLOW,
@@ -207,6 +208,26 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
             ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
           },
           idempotencyKey: `plan.video:${scriptId}`,
+        }),
+    },
+    // La bandeja de comentarios. Leer va siempre; contestar de verdad, solo con
+    // el mismo pestillo que publicar. Cada respuesta propuesta arranca su
+    // propia ejecución con origen `untrusted`: la redactó un modelo leyendo lo
+    // que escribió un desconocido, y por eso pide permiso siempre (ADR-0009).
+    comentarios: {
+      router,
+      env,
+      enVivo: publish.enVivo,
+      proponerRespuesta: (projectId, commentId) =>
+        createRun(db, {
+          projectId,
+          spec: COMMENT_REPLY_WORKFLOW,
+          trigger: {
+            type: 'event',
+            detail: { origin: 'untrusted', source: 'comments.triage' },
+          },
+          input: { commentId },
+          idempotencyKey: `comment-reply:${commentId}`,
         }),
     },
   })

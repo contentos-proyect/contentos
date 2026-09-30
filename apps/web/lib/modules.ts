@@ -52,6 +52,7 @@ export type IconName =
   | 'mas'
   | 'rayo'
   | 'gino'
+  | 'comentario'
 
 /** Secciones de un proyecto concreto. El orden es el del flujo de trabajo. */
 export const MODULOS_PROYECTO: Modulo[] = [
@@ -128,6 +129,15 @@ export const MODULOS_PROYECTO: Modulo[] = [
     descripcion: 'Historial de envíos y su estado real',
     icono: 'enviar',
     estado: 'listo',
+  },
+  {
+    slug: 'comentarios',
+    nombre: 'Comentarios',
+    descripcion: 'Lo que escribe la gente, con una respuesta propuesta para cada uno',
+    icono: 'comentario',
+    estado: 'parcial',
+    pendiente:
+      'YouTube lee y contesta (tras reconectar la cuenta con el permiso de comentarios); Instagram y Facebook, cuando la app de Meta esté desbloqueada. Ninguna respuesta sale sin tu permiso.',
   },
   {
     slug: 'conexiones',

@@ -3,7 +3,7 @@ import { asProjectId } from '@contentos/core'
 import type { Db } from '@contentos/db'
 import type { Decision, ResultadoDecision } from './aprobar'
 import { leerBoton, tecladoConfirmarRechazo, tecladoDeAprobacion } from './avisos-telegram'
-import type { ClienteTelegram } from './telegram'
+import { html, type ClienteTelegram } from './telegram'
 
 /**
  * Lo que llega del bot: un mensaje (para vincular el chat con `/start`) o un
@@ -28,6 +28,8 @@ export interface ActualizacionTelegram {
     chat: { id: number; type: string }
     from?: UsuarioTelegram
     text?: string
+    /** El mensaje al que contesta, si se usó «Responder» en Telegram. */
+    reply_to_message?: { message_id: number }
   }
   callback_query?: {
     id: string
@@ -107,6 +109,8 @@ export type Resultado =
   | 'volver'
   | 'aprobada'
   | 'rechazada'
+  | 'respuesta-cambiada'
+  | 'respuesta-no-cambiada'
 
 export async function atenderTelegram(
   u: ActualizacionTelegram,
@@ -172,11 +176,83 @@ async function atenderMensaje(
 
   // A un desconocido no se le contesta: ni se confirma que el bot hace algo.
   if (!(await chatVinculado(database, chatId))) return 'ignorado'
+
+  const citado = m.reply_to_message?.message_id
+  if (citado && m.text?.trim()) {
+    return await cambiarRespuesta(database, cliente, chatId, citado, m.message_id, m.text)
+  }
+
   await cliente.enviarMensaje(
     chatId,
     'Por ahora aquí te aviso y recojo tus decisiones. Para pedirme cosas, habla con GINO en ContentOS.',
   )
   return 'texto'
+}
+
+/** Lo que puede medir una respuesta escrita desde el móvil. */
+export const MAX_RESPUESTA_TELEGRAM = 1000
+
+/**
+ * Cambiar el texto de una respuesta a un comentario contestando al aviso.
+ *
+ * El aviso se busca por el mensaje citado Y por el chat: un chat solo puede
+ * cambiar lo que se le avisó a él. Cambiar el texto NO aprueba: la respuesta
+ * sigue esperando el botón, y así lo que se lee justo antes de aprobar es lo
+ * que va a salir.
+ */
+async function cambiarRespuesta(
+  database: Db,
+  cliente: ClienteTelegram,
+  chatId: number,
+  citado: number,
+  mensajeId: number,
+  texto: string,
+): Promise<Resultado> {
+  const contestar = (mensaje: string) =>
+    cliente.enviarMensaje(chatId, mensaje, undefined, mensajeId).catch(() => {})
+
+  const ap = await database.withSystem((sql) =>
+    sql.maybeOne<{ run_id: string | null; status: string; action: string }>(
+      `select run_id, status, action from approvals
+        where notify_ref @> $1::jsonb
+        order by requested_at desc limit 1`,
+      [JSON.stringify([{ chat_id: chatId, message_id: citado }])],
+    ),
+  )
+  if (!ap || ap.action !== 'comments.reply' || !ap.run_id) {
+    await contestar(
+      'Contestando a un aviso solo se puede cambiar el texto de una <b>respuesta a un comentario</b>.',
+    )
+    return 'respuesta-no-cambiada'
+  }
+  if (ap.status !== 'pending') {
+    await contestar(`Esa ya estaba ${ESTADOS[ap.status] ?? ap.status}: no cambié nada.`)
+    return 'respuesta-no-cambiada'
+  }
+  const limpio = texto.trim()
+  if (limpio.length > MAX_RESPUESTA_TELEGRAM) {
+    await contestar(
+      `Es demasiado larga (${limpio.length} caracteres; como mucho ${MAX_RESPUESTA_TELEGRAM}). No cambié nada.`,
+    )
+    return 'respuesta-no-cambiada'
+  }
+  const cambiado = await database.withSystem((sql) =>
+    sql.maybeOne<{ id: string }>(
+      `update comments set reply_text = $2
+        where run_id = $1 and status in ('nuevo', 'propuesto')
+        returning id`,
+      [ap.run_id, limpio],
+    ),
+  )
+  if (!cambiado) {
+    await contestar('Ese comentario ya no admite cambios.')
+    return 'respuesta-no-cambiada'
+  }
+  await contestar(
+    `✏️ Hecho. Si apruebas, saldrá esto:\n<b>«${html(limpio)}»</b>\n\n` +
+      'Pulsa <b>✅ Aprobar</b> en el aviso de arriba.',
+  )
+  return 'respuesta-cambiada'
 }
 
 async function atenderBoton(

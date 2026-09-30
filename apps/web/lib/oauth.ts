@@ -51,6 +51,10 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     scopes: [
       'https://www.googleapis.com/auth/youtube.upload',
       'https://www.googleapis.com/auth/youtube.readonly',
+      // Contestar comentarios (la bandeja). Es el único de YouTube que deja
+      // escribir un comentario; quien conectó antes de que existiera tiene que
+      // volver a conectar para que se le pida.
+      'https://www.googleapis.com/auth/youtube.force-ssl',
       'https://www.googleapis.com/auth/drive.readonly',
       'openid',
       'email',
@@ -84,7 +88,16 @@ export const PROVEEDORES: Record<string, ProveedorOAuth> = {
     // Facebook); va aquí y no en `scopes` por el mismo motivo que
     // `instagram_content_publish`: pedirlo sin tenerlo añadido en la app tira
     // abajo el diálogo entero con «Invalid Scopes».
-    publicar: ['instagram_content_publish', 'pages_manage_posts'],
+    // `instagram_manage_comments` y `pages_manage_engagement` son los de la
+    // bandeja de comentarios (leer y contestar en Instagram, contestar en la
+    // página). Van con los de publicar por lo mismo: la app tiene que tenerlos
+    // añadidos o Meta rechaza el diálogo entero.
+    publicar: [
+      'instagram_content_publish',
+      'pages_manage_posts',
+      'instagram_manage_comments',
+      'pages_manage_engagement',
+    ],
     envId: 'META_APP_ID',
     envSecret: 'META_APP_SECRET',
     comoObtener: [

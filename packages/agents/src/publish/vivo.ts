@@ -235,16 +235,7 @@ async function instagramEnVivo(ctx: Ctx, cuenta?: string): Promise<Publisher | n
   }
   return new InstagramPublisher({
     igUserId,
-    acceso: async () => {
-      const cred = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
-      if (!cred?.accessToken) {
-        throw new ContentOsError(
-          'No hay ninguna cuenta de Meta conectada en este proyecto. Conéctala en «Conexiones».',
-          { class: 'needs_auth', provider: 'instagram' },
-        )
-      }
-      return cred.accessToken
-    },
+    acceso: () => tokenDeMeta(ctx, 'instagram'),
     memoria: memoriaEnPublicaciones(ctx.db),
   })
 }
@@ -274,35 +265,51 @@ async function facebookEnVivo(ctx: Ctx, cuenta?: string): Promise<Publisher | nu
     if (canales.length !== 1) return null
     pageId = canales[0]!.external_account_id
   }
+  const pagina = pageId
   return new FacebookPagePublisher({
-    pageId,
-    acceso: async () => {
-      const cred = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
-      if (!cred?.accessToken) {
-        throw new ContentOsError(
-          'No hay ninguna cuenta de Meta conectada en este proyecto. Conéctala en «Conexiones».',
-          { class: 'needs_auth', provider: 'facebook' },
-        )
-      }
-      const res = await fetch(
-        `https://graph.facebook.com/v21.0/me/accounts?fields=id,access_token&limit=50`,
-        { headers: { Authorization: `Bearer ${cred.accessToken}` } },
-      )
-      const cuerpo = (await res.json().catch(() => ({}))) as {
-        data?: { id?: string; access_token?: string }[]
-        error?: { message?: string }
-      }
-      const pagina = cuerpo.data?.find((p) => p.id === pageId)
-      if (!res.ok || !pagina?.access_token) {
-        throw new ContentOsError(
-          `No se pudo conseguir el token de la página de Facebook${
-            cuerpo.error?.message ? `: ${cuerpo.error.message}` : ''
-          }`,
-          { class: 'needs_auth', provider: 'facebook' },
-        )
-      }
-      return pagina.access_token
-    },
+    pageId: pagina,
+    acceso: () => tokenDePagina(ctx, pagina),
     memoria: memoriaEnPublicaciones(ctx.db),
   })
+}
+
+/**
+ * El token de usuario de Meta del proyecto: lo que piden Instagram (publicar,
+ * medir, leer y contestar comentarios) y el paso previo al token de página.
+ */
+export async function tokenDeMeta(ctx: Ctx, provider: 'instagram' | 'facebook'): Promise<string> {
+  const cred = await leerCredencial(ctx.db, ctx.scope.projectId, 'meta')
+  if (!cred?.accessToken) {
+    throw new ContentOsError(
+      'No hay ninguna cuenta de Meta conectada en este proyecto. Conéctala en «Conexiones».',
+      { class: 'needs_auth', provider },
+    )
+  }
+  return cred.accessToken
+}
+
+/**
+ * El token DE LA PÁGINA de Facebook, pedido a `/me/accounts` con el de usuario
+ * (ver `facebookEnVivo`). Lo usan publicar y contestar comentarios.
+ */
+export async function tokenDePagina(ctx: Ctx, pageId: string): Promise<string> {
+  const token = await tokenDeMeta(ctx, 'facebook')
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/me/accounts?fields=id,access_token&limit=50`,
+    { headers: { Authorization: `Bearer ${token}` }, signal: ctx.signal },
+  )
+  const cuerpo = (await res.json().catch(() => ({}))) as {
+    data?: { id?: string; access_token?: string }[]
+    error?: { message?: string }
+  }
+  const pagina = cuerpo.data?.find((p) => p.id === pageId)
+  if (!res.ok || !pagina?.access_token) {
+    throw new ContentOsError(
+      `No se pudo conseguir el token de la página de Facebook${
+        cuerpo.error?.message ? `: ${cuerpo.error.message}` : ''
+      }`,
+      { class: 'needs_auth', provider: 'facebook' },
+    )
+  }
+  return pagina.access_token
 }

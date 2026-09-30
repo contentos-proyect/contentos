@@ -3,6 +3,7 @@ import type { ProjectId } from '@contentos/core'
 import { upsertSchedule } from '@contentos/engine'
 import {
   ALERTS_WORKFLOW,
+  COMMENTS_WORKFLOW,
   COMPETITORS_WORKFLOW,
   CONTENT_WORKFLOW,
   LEARNING_WORKFLOW,
@@ -12,7 +13,7 @@ import {
 } from '@contentos/agents'
 import { db } from './engine'
 import { guardarConfig, leerConfig } from './config'
-import { RITMO_AVISOS_S, ritmoDeInvestigacion } from './ritmos'
+import { RITMO_AVISOS_S, RITMO_COMENTARIOS_S, ritmoDeInvestigacion } from './ritmos'
 
 /**
  * El piloto automático.
@@ -113,6 +114,18 @@ export async function encenderPiloto(
     intervalSeconds: 24 * 3600,
     jitterSeconds: 1800,
     priority: 7,
+  })
+
+  // La bandeja de comentarios: leer y proponer respuestas. Sin cuentas
+  // conectadas la vuelta sale gratis; sin modelo, deja los comentarios para
+  // contestarlos a mano. Contestar nunca va aquí: cada respuesta pide permiso.
+  await upsertSchedule(database, {
+    projectId,
+    key: 'comentarios',
+    workflowKey: COMMENTS_WORKFLOW.key,
+    intervalSeconds: RITMO_COMENTARIOS_S,
+    jitterSeconds: 300,
+    priority: 5,
   })
 
   if (hayFuentes) {

@@ -92,6 +92,7 @@ const APROBACION: AprobacionPendiente = {
   expiresAt: null,
   payload: {},
   zona: 'America/Caracas',
+  comentario: null,
   envios: [
     {
       platform: 'youtube',
@@ -163,6 +164,30 @@ describe('el aviso de una aprobación', () => {
     expect(m.videoKey).toBeNull()
     expect(m.html).toContain('necesita tu permiso')
     expect(m.html).toContain('Subir el tope')
+  })
+
+  it('la respuesta a un comentario enseña el comentario, quién lo escribió y qué se contesta', () => {
+    const resp = {
+      ...APROBACION,
+      action: 'comments.reply',
+      envios: [],
+      comentario: {
+        id: '01a0f050-0bf7-7201-886e-8c8b2bf9c390',
+        platform: 'youtube',
+        autor: 'María <3',
+        texto: '¿Tienen talla 4?',
+        tipo: 'pregunta',
+        respuesta: 'Sí, de la 2 a la 8 & más.',
+      },
+    }
+    const m = mensajeDeAprobacion(resp, { enVivo: false, ahora })
+    expect(m.videoKey).toBeNull()
+    expect(m.html).toContain('<b>Ropa infantil</b> quiere contestar un comentario')
+    expect(m.html).toContain('<b>YouTube</b> · María &lt;3 <i>(pregunta)</i>')
+    expect(m.html).toContain('«¿Tienen talla 4?»')
+    expect(m.html).toContain('<b>«Sí, de la 2 a la 8 &amp; más.»</b>')
+    expect(m.html).toContain('responde a este mensaje')
+    expect(m.html).toContain('Modo ensayo')
   })
 
   it('los botones llevan la aprobación y se leen de vuelta', () => {

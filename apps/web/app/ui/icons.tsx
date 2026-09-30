@@ -34,6 +34,9 @@ const TRAZOS: Record<IconName, string> = {
   // GINO: un bocadillo con dos ojos. Los ojos son trazos de longitud cero
   // (`h.01`) y los dibuja el remate redondo del trazo, como en `agente`.
   gino: 'M5 4h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9.5 9.5h.01M14.5 9.5h.01',
+  // Comentarios: el mismo bocadillo, con dos líneas de texto en vez de ojos.
+  comentario:
+    'M5 4h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 8.5h8M8 11.5h5',
 }
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

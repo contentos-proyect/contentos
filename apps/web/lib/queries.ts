@@ -314,6 +314,18 @@ export interface AprobacionPendiente {
   envios: EnvioPendiente[]
   /** Zona horaria del proyecto, para decir a qué hora sale en SU reloj. */
   zona: string | null
+  /** Si lo que se aprueba es la respuesta a un comentario: cuál y qué se contesta. */
+  comentario: ComentarioPendiente | null
+}
+
+export interface ComentarioPendiente {
+  id: string
+  platform: string
+  autor: string | null
+  texto: string
+  tipo: string | null
+  /** Lo que va a salir: lo que se escribió encima o, si no, la sugerencia. */
+  respuesta: string | null
 }
 
 export async function aprobacionesPendientes(
@@ -338,6 +350,7 @@ export async function aprobacionesPendientes(
       payload: Record<string, unknown>
       envios: EnvioPendiente[] | null
       zona: string | null
+      comentario: ComentarioPendiente | null
     }>(
       // Los envíos que esta aprobación va a soltar, atados por el `run_id` que
       // comparten. «Aprobar» sin saber qué se aprueba es lo único que esta
@@ -361,7 +374,12 @@ export async function aprobacionesPendientes(
                  join channels c on c.id = pu.channel_id
                 where pu.run_id = a.run_id and pu.state = 'planned') as envios,
               (select r.config->'identity'->>'zonaHoraria' from project_config_revisions r
-                where r.project_id = a.project_id order by r.revision desc limit 1) as zona
+                where r.project_id = a.project_id order by r.revision desc limit 1) as zona,
+              (select json_build_object(
+                        'id', cm.id, 'platform', cm.platform, 'autor', cm.author,
+                        'texto', cm.body, 'tipo', cm.kind,
+                        'respuesta', coalesce(cm.reply_text, cm.suggested_reply))
+                 from comments cm where cm.run_id = a.run_id limit 1) as comentario
          from approvals a join projects p on p.id = a.project_id
         where a.status = 'pending'
           and ($1::boolean is not true or a.notified_at is null)
@@ -383,6 +401,7 @@ export async function aprobacionesPendientes(
     payload: f.payload ?? {},
     envios: f.envios ?? [],
     zona: f.zona,
+    comentario: f.comentario ?? null,
   }))
 }
 

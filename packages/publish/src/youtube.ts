@@ -147,7 +147,11 @@ interface RespuestaVideo {
   statistics?: Record<string, unknown>
 }
 
-function comoError(status: number, cuerpo: string, retryAfter: string | null): ContentOsError {
+export function comoError(
+  status: number,
+  cuerpo: string,
+  retryAfter: string | null,
+): ContentOsError {
   const detalle = { muestra: cuerpo.slice(0, 300) }
   if (status === 401) {
     return new ContentOsError(

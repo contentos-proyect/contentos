@@ -93,6 +93,31 @@ export default async function Aprobaciones() {
                   {a.reason}
                 </p>
               )}
+              {/* La respuesta a un comentario: qué dijeron, quién, y qué se
+                  va a contestar. Se lee entero antes de decir que sí. */}
+              {a.comentario && (
+                <div style={{ margin: '10px 0 0' }}>
+                  <div className="between" style={{ fontSize: 13, gap: 8 }}>
+                    <span className="tag">{a.comentario.platform}</span>
+                    <b>{a.comentario.autor ?? 'alguien'}</b>
+                    {a.comentario.tipo && <span className="tag">{a.comentario.tipo}</span>}
+                  </div>
+                  <p style={{ margin: '6px 0 0', fontSize: 13.5, whiteSpace: 'pre-wrap' }}>
+                    «{a.comentario.texto}»
+                  </p>
+                  <p className="muted" style={{ margin: '8px 0 2px', fontSize: 12.5 }}>
+                    Se va a contestar:
+                  </p>
+                  <p style={{ margin: 0, fontSize: 13.5, whiteSpace: 'pre-wrap' }}>
+                    <b>«{a.comentario.respuesta}»</b>
+                  </p>
+                  <p className="muted" style={{ margin: '4px 0 0', fontSize: 12.5 }}>
+                    <Link href={`/projects/${a.slug}/comentarios`}>
+                      Cambiar el texto en la bandeja de comentarios →
+                    </Link>
+                  </p>
+                </div>
+              )}
               {a.envios.length > 0 && (
                 <div style={{ margin: '10px 0 0' }}>
                   <p className="muted" style={{ margin: '0 0 6px', fontSize: 12.5 }}>
