@@ -45,6 +45,7 @@ import {
 } from './comentarios/handlers'
 import { createPlanPieza } from './plan/pieza'
 import { createRevisarAvisos } from './avisos/revisar'
+import { createMaterialLibre } from './biblioteca/material'
 import { createMediaEstilo } from './media/estilo'
 import { createVigilarCompetencia } from './competencia/vigilar'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
@@ -243,6 +244,22 @@ export function createRegistry({
     .register('alerts.check', {
       handler: createRevisarAvisos(),
       description: 'Avisa al móvil de lo que se ha roto o está a punto de caducar',
+    })
+    // Siempre registrado, como los comentarios: va delante del montaje, y sin
+    // bancos o sin modelos contesta «no hay material» en vez de faltar.
+    .register('library.stock', {
+      handler: createMaterialLibre({
+        ...(media
+          ? {
+              bancos: media.stack.bancos,
+              multimodal: media.stack.multimodal,
+              quota: media.quota,
+              allowPaid: media.stack.allowPaid,
+            }
+          : {}),
+        ...(content?.router ? { router: content.router } : {}),
+      }),
+      description: 'Busca clips y fotos libres que encajen, los mira y guarda lo que sirve',
     })
     // Fuera del bloque de medios a propósito: el mantenimiento lo usa, y sin
     // motor de medios contesta «no puedo» en vez de romper el mantenimiento.
@@ -1017,14 +1034,26 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
  */
 export const PLAN_VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'plan.video',
-  version: 1,
+  // v2: entra `material`. Antes del montaje se busca un plano por escena en
+  // los bancos libres (y se reutiliza lo que ya está en la Biblioteca): los
+  // vídeos del 28/09 salieron de texto sobre un color porque no había nada.
+  version: 2,
   description: 'Monta, renderiza y deja en la bandeja el vídeo de un hueco del plan',
   concurrency: { key: 'project', limit: 1 },
   steps: [
+    {
+      key: 'material',
+      uses: 'library.stock',
+      priority: 6,
+      timeoutS: 240,
+      retries: 0,
+      with: { modo: 'guion' },
+    },
     // Montar no gasta cuota: lee el guion y el material que ya existe.
     {
       key: 'video',
       uses: 'video.plan_script',
+      needs: ['material'],
       priority: 6,
       timeoutS: 120,
       with: { formats: ['9:16'] },
@@ -1066,13 +1095,23 @@ export const PLAN_VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
  */
 export const VIDEO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   key: 'video.cycle',
-  version: 1,
-  description: 'Monta el vídeo del último guion escrito, sin gastar tokens',
+  // v2: busca los planos de cada escena antes de montar, como `plan.video`.
+  version: 2,
+  description: 'Monta el vídeo del último guion escrito, con planos de la Biblioteca',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
+      key: 'material',
+      uses: 'library.stock',
+      priority: 6,
+      timeoutS: 240,
+      retries: 0,
+      with: { modo: 'guion' },
+    },
+    {
       key: 'video',
       uses: 'video.plan_script',
+      needs: ['material'],
       priority: 6,
       timeoutS: 120,
       with: { formats: ['9:16'] },
@@ -1182,6 +1221,28 @@ export const COMMENT_REPLY_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+/**
+ * Llenar la Biblioteca con material libre que encaje con la marca: unos
+ * cuantos clips y fotos por vuelta, mirados uno a uno, con tope de espacio.
+ * Lo lanza el piloto una vez por semana y el botón de la Biblioteca.
+ */
+export const LIBRARY_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'library.stock',
+  version: 1,
+  description: 'Busca clips y fotos libres para la marca y guarda en la Biblioteca lo que sirve',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    {
+      key: 'material',
+      uses: 'library.stock',
+      priority: 7,
+      timeoutS: 240,
+      retries: 0,
+      with: { modo: 'marca', videos: 4, fotos: 6 },
+    },
+  ],
+})
+
 export const BUILTIN_WORKFLOWS = [
   MAINTENANCE_WORKFLOW,
   CHANNELS_WORKFLOW,
@@ -1203,4 +1264,5 @@ export const BUILTIN_WORKFLOWS = [
   PLAN_VIDEO_WORKFLOW,
   COMMENTS_WORKFLOW,
   COMMENT_REPLY_WORKFLOW,
+  LIBRARY_WORKFLOW,
 ]

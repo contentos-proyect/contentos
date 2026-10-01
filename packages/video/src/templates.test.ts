@@ -405,6 +405,36 @@ describe('voz en off', () => {
     // La imagen que el guion pidió manda sobre las de la Biblioteca.
     expect(src('img-3')).toBe('propia.jpg')
   })
+
+  it('cada escena puede llevar su clip: sin sonido, repetido si dura menos, con velo encima', () => {
+    const edl = scriptEdl({
+      slug: 'clips',
+      hook: 'Una portada corta',
+      scenes: [{ text: 'una escena que se lee en bastante más de tres segundos, con calma' }],
+      planos: [undefined, { src: 'objetos/clip.mp4', tipo: 'video', durationMs: 2000 }],
+      fondos: ['a.jpg'],
+    })
+    const clips = edl.layers.filter((l) => l.kind === 'video')
+    // La escena dura más que el clip: se encadena, sin huecos.
+    expect(clips.length).toBeGreaterThan(1)
+    expect(clips.every((c) => c.kind === 'video' && c.muted && c.src === 'objetos/clip.mp4')).toBe(
+      true,
+    )
+    const escena = edl.layers.find((l) => l.id === 'texto-1')!
+    const fin = Math.max(...clips.map((c) => c.startMs + c.durationMs))
+    expect(fin).toBeGreaterThanOrEqual(escena.startMs + escena.durationMs)
+    // La portada, sin plano propio, tira de los fondos de la Biblioteca.
+    expect(edl.layers.find((l) => l.id === 'img-0')).toMatchObject({ kind: 'image', src: 'a.jpg' })
+    // El velo va por encima de los fondos y por debajo de todo el texto.
+    const velo = edl.layers.find((l) => l.id === 'velo')!
+    expect(velo.z).toBeGreaterThan(5)
+    expect(edl.layers.filter((l) => l.kind === 'text').every((t) => t.z > velo.z)).toBe(true)
+  })
+
+  it('sin ningún fondo no hay velo que oscurezca nada', () => {
+    const edl = scriptEdl({ slug: 'liso', hook: 'h', scenes: [{ text: 'uno' }] })
+    expect(edl.layers.some((l) => l.id === 'velo')).toBe(false)
+  })
 })
 
 describe('textos que caben', () => {

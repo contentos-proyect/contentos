@@ -22,6 +22,7 @@ import {
   scriptEdl,
   type Aspect,
   type Edl,
+  type Fondo,
   type Narracion,
   type ScriptScene,
   type VideoRenderer,
@@ -269,6 +270,7 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
     const tema = (config?.config?.['video'] ?? {}) as JsonObject
 
     const fondos = await fotosDeLaMarca(ctx)
+    const planos = planosDelMaterial(ctx.outputs)
     const musica = await musicaDeLaMarca(ctx, guion.id)
     // La voz se apaga por proyecto con `video.voz: false`, y nunca tumba el
     // paso: sin voz, el vídeo sale como antes, a ritmo de lectura.
@@ -295,6 +297,7 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
       ...(typeof tema['primary'] === 'string' ? { theme: { primary: tema['primary'] } } : {}),
       ...(narracion ? { narracion } : {}),
       ...(fondos.length > 0 ? { fondos } : {}),
+      ...(planos.some(Boolean) ? { planos } : {}),
       ...(musica ? { music: musica } : {}),
     })
 
@@ -351,20 +354,59 @@ type Ctx = Parameters<StepHandler>[0]
  * imagen, las más recientes primero.
  * Sin ninguna, fondo liso como hasta ahora.
  */
-async function fotosDeLaMarca(ctx: Ctx): Promise<string[]> {
+async function fotosDeLaMarca(ctx: Ctx): Promise<Fondo[]> {
   const filas = await ctx.db.run((sql) =>
-    sql.query<{ storage_key: string }>(
-      `select storage_key from assets
-        where kind = 'image' and storage_key is not null and source_asset_id is null
+    sql.query<{ storage_key: string; kind: string; duration_ms: number | null }>(
+      // Primero lo PROPIO (fotos subidas, de Drive o generadas): es la marca.
+      // Detrás, el material libre de la Biblioteca (0030), clips antes que
+      // fotos: un plano en movimiento se nota mucho menos automático.
+      `select storage_key, kind, duration_ms from assets
+        where storage_key is not null and source_asset_id is null
           and status <> 'failed'
+          and (kind = 'image' or (kind = 'video' and origin = 'external'))
           -- Ni rótulos ni lienzos: llevan su propio texto y, de fondo, se
           -- pisarían con los subtítulos.
           and coalesce(generator, '') not like 'ffmpeg-%'
-        order by created_at desc
+        order by (origin = 'external'), (kind = 'image'), created_at desc
         limit 12`,
     ),
   )
-  return filas.map((f) => `${PREFIJO_OBJETO}${f.storage_key}`)
+  return filas.map((f) =>
+    f.kind === 'video'
+      ? {
+          src: `${PREFIJO_OBJETO}${f.storage_key}`,
+          tipo: 'video' as const,
+          durationMs: f.duration_ms,
+        }
+      : `${PREFIJO_OBJETO}${f.storage_key}`,
+  )
+}
+
+/**
+ * Los planos que `library.stock` eligió para ESTE guion, uno por bloque, si el
+ * paso de material corrió antes del montaje.
+ */
+function planosDelMaterial(outputs: Ctx['outputs']): (Fondo | undefined)[] {
+  const salida = outputs['material']
+  if (!salida || typeof salida !== 'object' || Array.isArray(salida)) return []
+  const lista = (salida as Record<string, unknown>)['planos']
+  if (!Array.isArray(lista)) return []
+  const planos: (Fondo | undefined)[] = []
+  for (const p of lista) {
+    const x = (p ?? {}) as Record<string, unknown>
+    const escena = typeof x['escena'] === 'number' ? x['escena'] : -1
+    if (escena < 0 || escena > MAX_ESCENAS + 1 || typeof x['key'] !== 'string') continue
+    if (planos[escena]) continue
+    planos[escena] =
+      x['tipo'] === 'video'
+        ? {
+            src: `${PREFIJO_OBJETO}${x['key']}`,
+            tipo: 'video',
+            durationMs: typeof x['durationMs'] === 'number' ? x['durationMs'] : null,
+          }
+        : `${PREFIJO_OBJETO}${x['key']}`
+  }
+  return planos
 }
 
 /**

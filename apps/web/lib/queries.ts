@@ -827,6 +827,10 @@ export interface ActivoRow {
    * adaptar invita a pedir lo que ya se tiene.
    */
   variantes: string | null
+  /** De dónde salió: 'external' es material de un banco libre (0030). */
+  origin: string
+  /** Autor, banco y licencia del material libre. */
+  credit: { proveedor?: string; autor?: string | null; pagina?: string; licencia?: string } | null
 }
 
 export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRow[]> {
@@ -835,14 +839,29 @@ export async function bibliotecaProyecto(projectId: ProjectId): Promise<ActivoRo
     sql.query<ActivoRow>(
       `select a.id, a.kind, a.filename, a.bytes::text as bytes, a.duration_ms,
               a.width, a.height, a.status, a.created_at, a.storage_key, a.remote_uri,
-              a.prompt, a.variant, a.source_asset_id,
+              a.prompt, a.variant, a.source_asset_id, a.origin, a.credit,
               (select string_agg(d.variant, ',')
                  from assets d where d.source_asset_id = a.id) as variantes,
               exists(select 1 from transcripts t where t.asset_id = a.id) as transcrito,
               exists(select 1 from asset_analysis n where n.asset_id = a.id) as analizado
-         from assets a order by a.created_at desc limit 60`,
+         from assets a order by a.created_at desc limit 80`,
     ),
   )
+}
+
+/** Lo que ocupa el material libre del proyecto, frente a su tope. */
+export async function materialLibre(
+  projectId: ProjectId,
+): Promise<{ piezas: number; bytes: number; videos: number }> {
+  const database = await db()
+  const fila = await database.withProject(projectId, (sql) =>
+    sql.one<{ piezas: string; bytes: string; videos: string }>(
+      `select count(*)::text as piezas, coalesce(sum(bytes), 0)::text as bytes,
+              count(*) filter (where kind = 'video')::text as videos
+         from assets where origin = 'external' and external_ref is not null`,
+    ),
+  )
+  return { piezas: Number(fila.piezas), bytes: Number(fila.bytes), videos: Number(fila.videos) }
 }
 
 export interface ImagenOriginal {

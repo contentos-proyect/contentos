@@ -454,11 +454,31 @@ export interface ScriptEdlInput {
    */
   narracion?: Narracion | undefined
   /**
-   * Fondos para las escenas que no traen imagen propia (las fotos de la marca,
-   * de la Biblioteca). Se reparten en orden y se repiten si hay pocas.
+   * Fondos para las escenas que no traen imagen propia (las fotos y clips de
+   * la Biblioteca). Se reparten en orden y se repiten si hay pocos.
    */
-  fondos?: string[] | undefined
+  fondos?: Fondo[] | undefined
+  /**
+   * El plano elegido para cada bloque —0 la portada, 1..n las escenas, n+1 el
+   * cierre—: el clip que se buscó para ESA escena. Manda sobre `fondos`; la
+   * imagen propia de una escena manda sobre los dos.
+   */
+  planos?: (Fondo | null | undefined)[] | undefined
 }
+
+/**
+ * Un plano de fondo: una foto (su ruta, tal cual) o un clip de vídeo con lo
+ * que dura, para repetirlo si la escena es más larga que él.
+ */
+export type Fondo = string | { src: string; tipo: 'video' | 'foto'; durationMs?: number | null }
+
+/**
+ * El velo que oscurece el fondo para que el texto se lea. Más oscuro abajo,
+ * donde van los subtítulos, y arriba, donde va el rótulo; casi limpio en el
+ * centro, donde el plano tiene que verse.
+ */
+const VELO =
+  'linear-gradient(180deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.22) 30%, rgba(0,0,0,0.3) 55%, rgba(0,0,0,0.62) 100%)'
 
 /** Un tramo de tiempo dentro del audio de la voz. */
 export interface Tramo {
@@ -712,6 +732,10 @@ export function scriptEdl(entrada: ScriptEdlInput): Edl {
     total = portadaMs + duraciones.reduce((a, b) => a + b, 0) + cierreMs
   }
   const fondos = (input.fondos ?? []).filter(Boolean)
+  const planos = input.planos ?? []
+  /** El fondo de un bloque: el propio de la escena, el buscado para él, o el que toque. */
+  const fondoDe = (bloque: number, propio?: string): Fondo | undefined =>
+    propio ?? planos[bloque] ?? (fondos.length > 0 ? fondos[bloque % fondos.length] : undefined)
 
   const formats = input.formats ?? ['9:16']
   const referencia: Aspect = formats.includes('9:16') ? '9:16' : (formats[0] as Aspect)
@@ -749,23 +773,76 @@ export function scriptEdl(entrada: ScriptEdlInput): Edl {
     },
   ]
 
-  // La portada también lleva foto: es el fotograma que decide si alguien se
-  // queda, y un fondo liso ahí es lo primero que delata un vídeo automático.
-  if (fondos.length > 0) {
+  const pantalla = { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center' as const, rotation: 0 }
+  let conFondo = false
+
+  /**
+   * Pinta el fondo de un bloque a pantalla completa. Una foto, con un zoom
+   * lento; un clip, sin sonido (la voz y la música mandan) y repetido si la
+   * escena dura más que él: congelar el último fotograma se nota mucho más
+   * que volver a empezar.
+   */
+  const pintarFondo = (
+    bloque: number,
+    fondo: Fondo | undefined,
+    inicio: number,
+    dura: number,
+    opts: { kenBurns?: number; salida?: 'fade' | 'none' } = {},
+  ): void => {
+    if (!fondo || dura <= 0) return
+    conFondo = true
+    const f = typeof fondo === 'string' ? { src: fondo, tipo: 'foto' as const } : fondo
+    const salida = opts.salida ?? 'fade'
+    if (f.tipo === 'video') {
+      const largo = f.durationMs && f.durationMs > 1500 ? f.durationMs - 300 : dura
+      let t = 0
+      for (let n = 0; t < dura && n < 8; n++) {
+        const tramo = n === 7 ? dura - t : Math.min(largo, dura - t)
+        const ultimo = t + tramo >= dura
+        layers.push({
+          id: n === 0 ? `clip-${bloque}` : `clip-${bloque}-${n}`,
+          kind: 'video',
+          startMs: inicio + t,
+          durationMs: Math.max(1, tramo),
+          src: f.src,
+          muted: true,
+          volume: 0,
+          fit: 'cover',
+          rect: pantalla,
+          z: 5,
+          animation: {
+            in: n === 0 ? 'fade' : 'none',
+            out: ultimo ? salida : 'none',
+            inMs: n === 0 ? 300 : 0,
+            outMs: ultimo && salida === 'fade' ? 300 : 0,
+          },
+        })
+        t += tramo
+      }
+      return
+    }
     layers.push({
-      id: 'img-0',
+      id: `img-${bloque}`,
       kind: 'image',
-      startMs: 0,
-      durationMs: portadaMs,
-      src: fondos[0]!,
+      startMs: inicio,
+      durationMs: dura,
+      src: f.src,
       fit: 'cover',
-      kenBurns: 0.1,
-      opacity: 0.45,
-      rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
+      kenBurns: opts.kenBurns ?? 0.08,
+      rect: pantalla,
       z: 5,
-      animation: { in: 'fade', out: 'fade', inMs: 300, outMs: 400 },
+      animation: {
+        in: 'fade',
+        out: salida,
+        inMs: bloque === 0 ? 300 : 400,
+        outMs: salida === 'fade' ? 400 : 0,
+      },
     })
   }
+
+  // La portada también lleva plano: es el fotograma que decide si alguien se
+  // queda, y un fondo liso ahí es lo primero que delata un vídeo automático.
+  pintarFondo(0, fondoDe(0), 0, portadaMs, { kenBurns: 0.1 })
 
   let reloj = portadaMs
   escenas.forEach((escena, i) => {
@@ -774,22 +851,7 @@ export function scriptEdl(entrada: ScriptEdlInput): Edl {
     const inicio = reloj
     reloj += dura
 
-    const fondo = escena.image ?? (fondos.length > 0 ? fondos[idx % fondos.length] : undefined)
-    if (fondo) {
-      layers.push({
-        id: `img-${idx}`,
-        kind: 'image',
-        startMs: inicio,
-        durationMs: dura,
-        src: fondo,
-        fit: 'cover',
-        kenBurns: 0.08,
-        opacity: 0.4,
-        rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
-        z: 5,
-        animation: { in: 'fade', out: 'fade', inMs: 400, outMs: 400 },
-      })
-    }
+    pintarFondo(idx, fondoDe(idx, escena.image), inicio, dura)
 
     if (escena.heading) {
       layers.push({
@@ -841,21 +903,24 @@ export function scriptEdl(entrada: ScriptEdlInput): Edl {
     }
   })
 
-  if (input.cta && fondos.length > 0) {
-    // El cierre también con foto: es el último fotograma, el que se queda
+  if (input.cta) {
+    // El cierre también con plano: es el último fotograma, el que se queda
     // en pantalla cuando el vídeo acaba.
+    pintarFondo(escenas.length + 1, fondoDe(escenas.length + 1), reloj, cierreMs, {
+      salida: 'none',
+    })
+  }
+
+  // El velo, por encima de cualquier plano y por debajo de todo el texto: con
+  // el fondo a plena luz (antes iba al 40 %, apagado) es lo que deja leer.
+  if (conFondo) {
     layers.push({
-      id: `img-${escenas.length + 1}`,
-      kind: 'image',
-      startMs: reloj,
-      durationMs: cierreMs,
-      src: fondos[(escenas.length + 1) % fondos.length]!,
-      fit: 'cover',
-      kenBurns: 0.08,
-      opacity: 0.4,
-      rect: { x: 0.5, y: 0.5, width: 1, height: 1, anchor: 'center', rotation: 0 },
-      z: 5,
-      animation: { in: 'fade', out: 'none', inMs: 400, outMs: 0 },
+      id: 'velo',
+      kind: 'solid',
+      durationMs: total,
+      color: 'rgba(0,0,0,0.35)',
+      gradient: VELO,
+      z: 8,
     })
   }
 

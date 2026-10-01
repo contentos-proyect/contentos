@@ -2,7 +2,8 @@ import { nombreDeLienzo, TODOS_LOS_LIENZOS } from '@contentos/agents'
 import { BotonEnviar } from '../../../ui/boton-enviar'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { bibliotecaProyecto, videosDelProyecto } from '../../../../lib/queries'
+import { bibliotecaProyecto, materialLibre, videosDelProyecto } from '../../../../lib/queries'
+import { buscarMaterialAction } from '../../../acciones-material'
 import { tamano, TOPE_BYTES } from '../../../../lib/subida'
 // Lleva el slug porque la ruta resuelve el objeto DENTRO de ese proyecto: la
 // clave sola no abre nada, ni siquiera sabiéndola.
@@ -16,6 +17,14 @@ import {
 import { Subir } from './subir'
 
 export const dynamic = 'force-dynamic'
+// «Buscar material» sigue trabajando después de contestar (`after`): buscar,
+// mirar y descargar unos cuantos clips cabe de sobra en cinco minutos.
+export const maxDuration = 300
+
+/** El tope de material libre por proyecto: el mismo que aplica `library.stock`. */
+const TOPE_MATERIAL_MB = 150
+
+const BANCOS: Record<string, string> = { pexels: 'Pexels', pixabay: 'Pixabay' }
 
 function tam(bytes: string | null): string {
   return tamano(Number(bytes ?? 0))
@@ -86,6 +95,9 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
   const { proyecto } = await cargarProyecto(slug)
   const activos = await bibliotecaProyecto(proyecto.id)
   const videos = await videosDelProyecto(proyecto.id, 20)
+  const material = await materialLibre(proyecto.id)
+  const hayBancos = Boolean(process.env['PEXELS_API_KEY'] || process.env['PIXABAY_API_KEY'])
+  const usadoMb = Math.round((material.bytes / (1024 * 1024)) * 10) / 10
   // Solo originales, y solo lo que esté en el almacén: rotular una derivada
   // sería componer sobre un recorte, y lo que vive en el disco de otra máquina
   // no se puede leer desde aquí. Es la misma condición del botón de adaptar.
@@ -98,6 +110,41 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         migas={proyecto.name}
         lede="Los vídeos, audios e imágenes de este proyecto, y qué ha entendido el sistema de cada uno."
       />
+
+      {/* El material para los vídeos va primero: sin él, los vídeos salen de
+          texto sobre un color, que es lo que pasó el 28/09. */}
+      <div className="card" style={{ marginBottom: 22 }}>
+        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Material libre para los vídeos</h2>
+        <p className="muted" style={{ margin: '0 0 10px', fontSize: 13.5 }}>
+          El sistema busca clips y fotos que encajen con la marca en bancos gratuitos (Pexels y
+          Pixabay), los mira con un modelo que entiende imágenes y guarda aquí solo lo que sirve,
+          con su autor. Cada vídeo busca además los planos de sus escenas al montarse. Tus propias
+          fotos van siempre primero.
+        </p>
+        {hayBancos ? (
+          <div className="between" style={{ gap: 8 }}>
+            <span className="muted mono" style={{ fontSize: 12.5 }}>
+              {material.piezas} piezas ({material.videos} clips) · {usadoMb} de {TOPE_MATERIAL_MB}{' '}
+              MB
+            </span>
+            <span className="spacer" />
+            <form action={buscarMaterialAction}>
+              <input type="hidden" name="projectId" value={proyecto.id} />
+              <input type="hidden" name="slug" value={slug} />
+              <BotonEnviar className="ghost">Buscar material ahora</BotonEnviar>
+            </form>
+          </div>
+        ) : (
+          <p className="aviso warn" style={{ margin: 0 }}>
+            Falta la clave de un banco: pon <span className="mono">PEXELS_API_KEY</span> (o{' '}
+            <span className="mono">PIXABAY_API_KEY</span>) en Vercel y vuelve a desplegar.
+          </p>
+        )}
+        <p className="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>
+          Al pulsar, la búsqueda sigue sola uno o dos minutos: recarga la página para ver lo que
+          vaya entrando.
+        </p>
+      </div>
 
       {/* Generar va primero porque es lo único que se puede hacer aquí sin
           tener ya un archivo a mano. */}
@@ -286,6 +333,18 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                     }}
                   />
                 </a>
+              ) : a.kind === 'video' && a.storage_key && a.origin === 'external' ? (
+                // Un clip libre pesa pocos megas: se enseña su primer fotograma
+                // en vez de la palabra «video».
+                <video
+                  src={urlObjeto(slug, a.storage_key)}
+                  preload="metadata"
+                  muted
+                  playsInline
+                  width={56}
+                  height={56}
+                  style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6 }}
+                />
               ) : (
                 <span className="tag">{a.kind}</span>
               )}
@@ -311,6 +370,17 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   {a.storage_key ? ' · en el almacén' : a.remote_uri ? ' · en Drive' : ''}
                   {a.variantes ? ` · ${formatosHechos(a.variantes).size} formatos` : ''}
                 </p>
+                {/* El crédito no es opcional: Pexels pide citar al autor y
+                    Pixabay decir de dónde sale. */}
+                {a.origin === 'external' && a.credit?.pagina ? (
+                  <p className="muted" style={{ fontSize: 12.5 }}>
+                    {a.kind === 'video' ? 'Vídeo' : 'Foto'}
+                    {a.credit.autor ? ` de ${a.credit.autor}` : ''} en{' '}
+                    <a href={a.credit.pagina} target="_blank" rel="noreferrer">
+                      {BANCOS[a.credit.proveedor ?? ''] ?? a.credit.proveedor ?? 'un banco libre'}
+                    </a>
+                  </p>
+                ) : null}
               </div>
               {/* Adaptar solo se ofrece sobre el original: una derivada ya es un
                   recorte, y recortar un recorte es perder dos veces. */}
@@ -348,10 +418,19 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   es ruido: eso no se transcribe nunca. */}
               {a.kind === 'image' ? (
                 <span className={`tag ${a.variant ? 'ok' : a.prompt ? 'ok' : ''}`}>
-                  {a.variant ? etiquetaDeVariante(a.variant) : a.prompt ? 'generada' : 'imagen'}
+                  {a.variant
+                    ? etiquetaDeVariante(a.variant)
+                    : a.prompt
+                      ? 'generada'
+                      : a.origin === 'external'
+                        ? 'material libre'
+                        : 'imagen'}
                 </span>
               ) : a.kind === 'document' ? (
                 <span className="tag">documento</span>
+              ) : a.origin === 'external' ? (
+                // Un clip de fondo no se transcribe ni se analiza: no dice nada.
+                <span className="tag ok">material libre</span>
               ) : (
                 <>
                   <span className={`tag ${a.transcrito ? 'ok' : ''}`}>

@@ -13,6 +13,7 @@ import {
 } from './providers/cloudflare'
 import { GeminiMultimodal, GeminiOcr } from './providers/gemini'
 import { GroqTranscription } from './providers/groq'
+import { bancosDesdeEntorno, type BancoDeMedios } from './bancos'
 
 /**
  * Arma la capa multimedia desde el entorno.
@@ -37,6 +38,8 @@ export interface MediaStack {
   /** Voz en off, en orden de preferencia. */
   speech: SpeechProvider[]
   ocr: OcrProvider[]
+  /** Bancos de vídeos y fotos gratuitos, con clave puesta o no (`configurado()`). */
+  bancos: BancoDeMedios[]
   allowPaid: boolean
 }
 
@@ -78,6 +81,10 @@ export function buildMediaStack(env: EnvLike = process.env): MediaStack {
     // Gemini lee mejor el texto sobre imagen compleja, que es el caso real:
     // rótulos y fotogramas, no documentos escaneados.
     ocr: [new GeminiOcr(gemini)],
+
+    // Material libre para los fondos: Pexels primero (mejor vertical), Pixabay
+    // de respaldo. Sin clave, la lista sigue ahí y cada uno dice que no.
+    bancos: bancosDesdeEntorno(env as Record<string, string | undefined>),
 
     // Comparación estricta: '1', 'yes' o 'TRUE' dejan el pestillo cerrado.
     // Ante la duda, no se gasta.

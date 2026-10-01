@@ -692,6 +692,7 @@ function conMedios(voz: VozFalsa, oido: OidoFalso): void {
       multimodal: [],
       imageGen: [],
       ocr: [],
+      bancos: [],
       speech: [voz],
       allowPaid: false,
     },

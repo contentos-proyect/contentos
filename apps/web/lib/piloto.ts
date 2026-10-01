@@ -7,6 +7,7 @@ import {
   COMPETITORS_WORKFLOW,
   CONTENT_WORKFLOW,
   LEARNING_WORKFLOW,
+  LIBRARY_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   PLAN_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -126,6 +127,18 @@ export async function encenderPiloto(
     intervalSeconds: RITMO_COMENTARIOS_S,
     jitterSeconds: 300,
     priority: 5,
+  })
+
+  // Material libre para los vídeos, una vez por semana: unos pocos clips y
+  // fotos que encajen con la marca. Cada vídeo busca además los suyos al
+  // montarse; esto es para que la Biblioteca nunca esté vacía.
+  await upsertSchedule(database, {
+    projectId,
+    key: 'biblioteca',
+    workflowKey: LIBRARY_WORKFLOW.key,
+    intervalSeconds: 7 * 24 * 3600,
+    jitterSeconds: 3600,
+    priority: 7,
   })
 
   if (hayFuentes) {
