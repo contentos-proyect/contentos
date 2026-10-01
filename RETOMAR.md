@@ -819,6 +819,18 @@ según qué:
 > **Falta:** fotos y música en la Biblioteca de ropa-infantil (sin ellas, fondo
 > liso); el resto de la lista del 28/09 sigue igual.
 >
+> **30/09 — material libre para los vídeos (commit ffba3cf, migración 0030):**
+> los vídeos del 28/09 eran texto sobre un color (sin voz todavía y con la
+> Biblioteca vacía). Ahora `library.stock` busca clips y fotos en Pexels o
+> Pixabay, un modelo mira las vistas previas antes de bajar nada, guarda lo que
+> sirve con su autor (tope 150 MB por proyecto) y `plan.video`/`video.cycle` v2
+> ponen un plano por escena, a pantalla completa y con velo. Render real
+> comprobado en local. **Falta que Alberto ponga `PEXELS_API_KEY` (y/o
+> `PIXABAY_API_KEY`) en Vercel y pulse «Redeploy».** Programación `biblioteca`
+> de ropa-infantil creada a mano (semanal, primera el 01/10 09:17 UTC); sin
+> clave, la vuelta solo dice que falta. Música: no hay banco con API; que suba
+> 3–5 pistas de la Biblioteca de audio de YouTube con «música» en el nombre.
+>
 > **30/09 — Telegram y comentarios (commits 449d8dd y 03e2df8):** lo que tiene
 > Metricool y faltaba. (1) **Aprobar desde el móvil:** lo que espera permiso
 > llega a Telegram con el vídeo y dos botones (0028; `lib/telegram*.ts`,
