@@ -83,6 +83,10 @@ refleja dificultades de conexión a redes: contexto anecdótico, no prueba técn
 
 ## Cambios relevantes de las plataformas
 
+- Pexels anuncia pausa de nuevas claves API al 02/10. Alternativa ya implementada:
+  Pixabay, pendiente de aportar credencial y verificar descargas reales.
+  [Aviso oficial](https://help.pexels.com/hc/en-us/articles/900004904026-How-do-I-get-an-API-key).
+
 - Next.js 16.3.1 → 16.3.8 tras avisos de seguridad, incluido
   [recorrido de rutas en Windows](https://github.com/advisories/GHSA-p293-qw3h-jr36).
   Producción sin avisos conocidos en `npm audit --omit=dev`; quedan dos moderados

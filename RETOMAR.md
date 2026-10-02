@@ -803,6 +803,17 @@ según qué:
 > implementado» es histórica. Cuatro comprobaciones y comparativa en la revisión.
 > CI/simulacro PostgreSQL de `85f62c7` confirmados satisfactorios (53 tablas);
 > correos de `cbb7c02`/`23d0bd3` son fallos anteriores corregidos.
+> Ampliación subida en `06feb1a`; el intérprete tiene ahora plazo de 8 s para
+> dejar margen a la conversación (25 s) en preguntas que requieren clasificación.
+> Prueba de cancelación añadida, total esperado 1.451 tras esa última regresión.
+> CI `06feb1a` confirmada en verde (36977171108). El backup diario también salió
+> verde, pero no hay `backup_verified`: no equivale a backup de producción.
+> Guía externa con links y pasos: docs/PASO_A_PASO_ALBERTO_2026-10-02.md.
+> Pexels pausó nuevas claves: usar una existente o Pixabay. No se encontraron
+> nombres PEXELS/PIXABAY/R2/OLLAMA en Vercel en la nueva consulta (solo nombres,
+> sin descifrar valores). Sonda: 0 fallos consecutivos del plan, 10 muertos
+> recientes, sin backup certificado/integraciones completas; reloj sin prueba
+> reciente cuando pasa más de 75 min en reposo, no necesariamente una caída.
 
 > **02/10 — Codex, ejecución autorizada de la auditoría:** Alberto pide resolver
 > los once puntos y cualquier defecto crítico relacionado, cuidando el límite

@@ -63,6 +63,11 @@ ningún worker en marcha ni publica nada.
 
 ## Orden de activación con Alberto
 
+Guía con enlaces y pasos por pantalla: [PASO_A_PASO_ALBERTO_2026-10-02.md](PASO_A_PASO_ALBERTO_2026-10-02.md).
+Pexels anuncia emisión de claves nuevas pausada al 02/10: usar una existente o
+la alternativa Pixabay ya soportada; no esperar que el alta entregue una clave.
+Fuente: [ayuda oficial Pexels](https://help.pexels.com/hc/en-us/articles/900004904026-How-do-I-get-an-API-key).
+
 1. Configurar Pexels en Vercel y redesplegar; comprobar descarga y selección reales.
 2. Reconectar YouTube, con los permisos actuales. Si Google sigue en modo Testing,
    su consentimiento temporal no garantiza autonomía indefinida.

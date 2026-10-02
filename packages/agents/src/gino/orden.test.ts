@@ -137,6 +137,22 @@ describe('entenderOrden (reglas)', () => {
 })
 
 describe('entenderConModelo', () => {
+  it('corta un intérprete lento para que no bloquee la conversación posterior', async () => {
+    const lento: ModeloDeTexto = {
+      candidatos: async () => [{ name: 'falso' }],
+      complete: async (req) => {
+        expect(req.signal).toBeDefined()
+        await new Promise<void>((resolve) => {
+          if (req.signal?.aborted) resolve()
+          else req.signal?.addEventListener('abort', () => resolve(), { once: true })
+        })
+        throw new Error('cancelado')
+      },
+    }
+    expect(
+      await interpretarConModelo('una frase abierta', SIN_PROYECTOS, lento, { timeoutMs: 5 }),
+    ).toBeNull()
+  })
   it('con las reglas alcanza, no llama al modelo', async () => {
     const orden = await entenderConModelo('conecta mi instagram', SIN_PROYECTOS, SIN_PROVEEDOR)
     expect(orden?.pasos[0]?.tipo).toBe('conectar')

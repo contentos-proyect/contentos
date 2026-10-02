@@ -598,6 +598,8 @@ export function validarOrden(bruto: unknown, texto: string, contexto: ContextoOr
 export interface InterpretarOptions {
   logger?: Logger
   maxCaracteres?: number
+  /** Deja margen para contestar una consulta abierta después de clasificar. */
+  timeoutMs?: number
 }
 
 /**
@@ -625,6 +627,7 @@ export async function interpretarConModelo(
 
     const respuesta = await modelo.complete({
       task: 'classify',
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
       jsonSchema: ESQUEMA_ORDEN,
       temperature: 0,
       maxOutputTokens: 500,
