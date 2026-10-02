@@ -42,15 +42,21 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Instalar cliente PostgreSQL 17
+      - name: Cliente PostgreSQL 17 oficial
         if: steps.config.outputs.listo == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client-17
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/scripts/pg-docker.sh"
+          mkdir -p "$RUNNER_TEMP/pg-bin"
+          ln -s "$GITHUB_WORKSPACE/scripts/pg-docker.sh" "$RUNNER_TEMP/pg-bin/pg_dump"
+          ln -s "$GITHUB_WORKSPACE/scripts/pg-docker.sh" "$RUNNER_TEMP/pg-bin/pg_restore"
+          echo "$RUNNER_TEMP/pg-bin" >> "$GITHUB_PATH"
+          docker pull postgres:17
       - run: npm ci
         if: steps.config.outputs.listo == 'true'
       - name: Copiar y comprobar restauración
         if: steps.config.outputs.listo == 'true'
         env:
-          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+          TMPDIR: ${{ runner.temp }}
           CONTENTOS_BACKUP_DATABASE_URL: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
           CONTENTOS_BACKUP_KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
           CONTENTOS_RESTORE_DATABASE_URL: postgres://postgres:simulacro-local@127.0.0.1:5432/contentos_restore?sslmode=disable

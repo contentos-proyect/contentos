@@ -141,6 +141,7 @@ async function main() {
       ],
       envPG(sourceUrl),
     )
+    console.log('Snapshot PostgreSQL exportado.')
     const { rows: objects } = await source.query(
       'select external_key,key from objects where external_key is not null',
     )
@@ -197,6 +198,7 @@ async function main() {
       ],
       envPG(restoreUrl),
     )
+    console.log('Archivo cifrado descifrado y restaurado en la base aislada.')
     if (JSON.stringify(await counts(target)) !== JSON.stringify(verified.counts))
       throw new Error('Las cantidades restauradas no coinciden con el snapshot')
     for (const object of verified.objects)
@@ -204,15 +206,21 @@ async function main() {
         throw new Error('No se pudo restaurar un objeto externo')
     // pg_dump no transporta roles ni sus GRANT. Recrear el aislamiento de aplicación y comprobarlo.
     await target.query(`grant usage on schema public,app to app_worker; grant execute on all functions in schema app to app_worker;
-      grant select on projects to app_worker;
-      do $$ declare t record; begin for t in select tablename from pg_tables where schemaname='public' and tablename not in ('projects','schema_migrations','users','sessions','system_locks','system_heartbeat') loop
+      grant select on projects,project_config to app_worker;
+      do $$ declare t record; begin for t in select tablename from pg_tables p where schemaname='public'
+        and exists(select 1 from information_schema.columns c where c.table_schema=p.schemaname and c.table_name=p.tablename and c.column_name='project_id') loop
         execute format('grant select,insert,update,delete on %I to app_worker',t.tablename); end loop; end $$`)
     await target.query(`begin; set local role app_worker`)
     const {
       rows: [isolated],
-    } = await target.query('select count(*)::int as n from assets')
+    } = await target.query('select count(*)::int as n from objects')
     await target.query('rollback')
     if (isolated.n !== 0) throw new Error('El simulacro no mantiene el aislamiento sin proyecto')
+    const localObjects = (await target.query('select key,body from objects where body is not null'))
+      .rows
+    for (const object of localObjects)
+      if (!object.key.includes(hash(object.body)))
+        throw new Error('Un original restaurado no coincide con su huella')
     console.log(
       `Backup cifrado y restauración comprobados: ${Object.keys(manifest.counts).length} tablas, ${objects.length} objetos externos.`,
     )

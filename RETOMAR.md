@@ -12,6 +12,20 @@
 
 ## 1. Estado actual
 
+**Actualización vigente — 02/10/2026.** Las once mejoras autorizadas están
+implementadas; la migración `0031_autonomia_operativa` está aplicada en Supabase.
+Ver [PLAN_AUTONOMIA.md](docs/PLAN_AUTONOMIA.md) y
+[OPERACION_AUTONOMA.md](docs/OPERACION_AUTONOMA.md) para el estado y activación.
+La sonda distingue reloj de producción: que el reloj funcione no oculta trabajos
+muertos, integraciones incompletas ni la falta de backup certificado. R2 y backups
+de producción requieren accesos externos y comprobación real, aún pendientes.
+Se actualiza Next.js a 16.3.8 por avisos de seguridad; las dependencias de producción
+no muestran vulnerabilidades en `npm audit --omit=dev`. Hay dos avisos moderados
+del entorno de pruebas Vitest; no se hizo una migración mayor a ciegas.
+
+**Lo que sigue conserva la instantánea histórica del 14/09; no usar sus cifras o
+bloqueadores como estado actual.** La cronología posterior está en §17.
+
 **14 de septiembre de 2026.** Rama `main` en `contentos-proyect/contentos`
 (privado). Todo commiteado. Comprobar con `git status` y `git log -3` antes de
 nada: el último commit puede estar sin empujar.

@@ -49,10 +49,10 @@ Monorepo npm workspaces + Turborepo, TypeScript estricto, pruebas con Vitest.
 
 | Paquete             | Qué hace                                                                                                                                                                                                                                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`          | Next.js **16.3.1** (App Router). ¡No es el Next que conoces! Lee `node_modules/next/dist/docs/` antes de usar una API. Pantallas, acciones de servidor (`'use server'`, cada una empieza con `await exigirSesion()`; hay una prueba que lo exige), rutas `/api/*`, `proxy.ts` cierra todo salvo rutas nombradas. |
+| `apps/web`          | Next.js **16.3.8** (App Router). ¡No es el Next que conoces! Lee `node_modules/next/dist/docs/` antes de usar una API. Pantallas, acciones de servidor (`'use server'`, cada una empieza con `await exigirSesion()`; hay una prueba que lo exige), rutas `/api/*`, `proxy.ts` cierra todo salvo rutas nombradas. |
 | `packages/engine`   | Motor de flujos (DAG). Pasos con capacidad (READ/WRITE/PUBLISH…), aprobaciones, reintentos, carriles **inline** (Vercel) y **heavy** (GitHub Actions `heavy.yml`). `tick.ts` es el latido. Origen `untrusted` ⇒ siempre pide aprobación (ADR-0009).                                                              |
 | `packages/agents`   | Todos los pasos (`builtin.ts` registra pasos y flujos; `wiring.ts` lo cablea). Carpetas: research, content, plan, video, media, publish, learning, comentarios, biblioteca, gino, drive, avisos.                                                                                                                 |
-| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0030). Tabla `objects`: archivos ≤ 8 MB en la base.                                                                                                |
+| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0031). Tabla `objects`: archivos ≤ 8 MB locales; R2 privado configurable para vídeos y archivos grandes, hasta 512 MB.                             |
 | `packages/video`    | Plantillas → EDL (`templates.ts`) y render con **Remotion 4** (FFmpeg de respaldo).                                                                                                                                                                                                                              |
 | `packages/media`    | Voz (Cloudflare Aura‑2), transcripción (Groq Whisper), visión (Gemini), imagen (Cloudflare), bancos libres (`bancos.ts`: Pexels/Pixabay).                                                                                                                                                                        |
 | `packages/publish`  | YouTube, Instagram, Facebook (+ ensayo). Bandeja de comentarios (`comentarios.ts`).                                                                                                                                                                                                                              |
@@ -122,7 +122,8 @@ webhook `/api/telegram` (secreto HMAC derivado del token). Chat de Alberto
 vinculado y verificado el 30/09 (`telegram_chats`). Sonda sin sesión:
 `POST /api/telegram` da 401 con clave puesta y 404 sin ella.
 
-**Sondas** — `GET /api/worker/tick` (`healthy: true` = sin trabajo vencido);
+**Sondas** — `GET /api/worker/tick` separa reloj, producción, integraciones y backup;
+`healthy: true` exige las cuatro comprobaciones satisfactorias, no solo el reloj.
 una ruta con cookie inventada debe dar 307 a `/login`.
 
 ## 6. Estado a 01/10/2026
@@ -178,6 +179,8 @@ con velo).
 
 ## 8. Dónde leer más
 
+- [docs/OPERACION_AUTONOMA.md](docs/OPERACION_AUTONOMA.md): mejoras del 02/10,
+  activación de R2/backups y orden de comprobaciones externas.
 - [RETOMAR.md](RETOMAR.md): §17 notas fechadas de cada día (lo más reciente
   arriba), §18 instrucciones para retomar, §14 errores conocidos, §16 qué no tocar.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/WORKFLOW_ENGINE.md](docs/WORKFLOW_ENGINE.md),

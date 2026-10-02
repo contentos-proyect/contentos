@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'scripts/backup*.mjs'
+      - 'scripts/pg-docker.sh'
       - 'packages/db/src/backup*'
       - 'packages/db/migrations/**'
       - '.github/workflows/backup*.yml'
@@ -39,11 +40,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Cliente PostgreSQL 17
-        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client-17
+      - name: Cliente PostgreSQL 17 oficial
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/scripts/pg-docker.sh"
+          mkdir -p "$RUNNER_TEMP/pg-bin"
+          ln -s "$GITHUB_WORKSPACE/scripts/pg-docker.sh" "$RUNNER_TEMP/pg-bin/pg_dump"
+          ln -s "$GITHUB_WORKSPACE/scripts/pg-docker.sh" "$RUNNER_TEMP/pg-bin/pg_restore"
+          echo "$RUNNER_TEMP/pg-bin" >> "$GITHUB_PATH"
+          docker pull postgres:17
       - run: npm ci
       - run: npx tsx scripts/backup-fixture.mjs
       - name: Cifrar y restaurar en PostgreSQL real
         env:
-          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+          TMPDIR: ${{ runner.temp }}
         run: npx tsx scripts/backup.mjs
