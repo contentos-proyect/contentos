@@ -2,7 +2,7 @@ import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ContentOsError, type JsonObject } from '@contentos/core'
-import { guardarObjeto, leerObjeto } from '@contentos/db'
+import { guardarObjeto, leerObjeto, r2Configurado, TOPE_OBJETO_EXTERNO } from '@contentos/db'
 import type { StepHandler } from '@contentos/engine'
 import {
   chooseProvider,
@@ -854,7 +854,7 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
       // no tenerlo. Eso no es «un formato que falló» —es el vídeo entero que
       // no queda en ningún sitio— así que aquí SÍ se deja caer el paso entero
       // en vez de seguir con el siguiente formato como si nada.
-      if (r.bytes <= TECHO_ALMACEN) {
+      if (r.bytes <= (r2Configurado() ? TOPE_OBJETO_EXTERNO : TECHO_ALMACEN)) {
         try {
           const cuerpo = await readFile(r.outputPath)
           const objeto = await ctx.db.run((sql) =>

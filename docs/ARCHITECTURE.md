@@ -122,7 +122,7 @@ sequenceDiagram
   W->>Q: ack / retry / dead-letter
 ```
 
-**Por qué `pg_cron` y no Vercel Cron:** el tick vive dentro de Supabase, así que no depende del plan de Vercel ni de su límite de cron jobs, y sobrevive a un despliegue roto del frontend. Vercel Cron queda como red de seguridad redundante cada 15 min.
+**Por qué `pg_cron` y no Vercel Cron:** Supabase programa la llamada HTTP al tick en Vercel. El horario no depende del plan de Vercel, pero ejecutar el tick sí depende de que ese endpoint esté disponible. No hay un Vercel Cron redundante en la configuración actual. GitHub Actions tiene un cron cada seis horas de respaldo exclusivo para el carril pesado, no para el tick completo.
 
 **Por qué la cola es `pgmq` y no un servicio externo:** encolar el job y escribir el estado del paso ocurren en **la misma transacción**. Sin cola externa no hay estado dividido, no hay "el job se encoló pero la fila no se escribió". Esa clase de desincronización es el origen de la mayoría de bugs fantasma en sistemas así.
 

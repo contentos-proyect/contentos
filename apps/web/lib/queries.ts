@@ -4,6 +4,26 @@ import { leerObjeto } from '@contentos/db'
 import { enEspera, lastHeartbeat, queueStats } from '@contentos/engine'
 import { db } from './engine'
 
+export async function projectAudioOriginals(projectId: ProjectId) {
+  return (await db()).withProject(projectId, (sql) =>
+    sql.query<{ id: string; filename: string | null }>(
+      `select id,filename from assets where kind='audio' and status='ready' and source_asset_id is null order by created_at desc limit 50`,
+    ),
+  )
+}
+export async function projectIntegrationHealth(projectId: ProjectId) {
+  return (await db()).withProject(projectId, (sql) =>
+    sql.query<{
+      provider: string
+      status: string
+      updated_at: string
+      consecutive_failures: number
+    }>(
+      `select provider,status,updated_at,consecutive_failures from integration_health order by provider`,
+    ),
+  )
+}
+
 export interface ProjectSummary {
   id: ProjectId
   slug: string

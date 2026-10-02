@@ -1,9 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
+import { guardarObjeto, huellaDe } from '@contentos/db'
 import { createRun, tick, type EngineDeps } from '@contentos/engine'
 import {
   MediaProbe,
@@ -19,7 +20,7 @@ import {
   type Transcript,
   type TranscriptionProvider,
 } from '@contentos/media'
-import { MEDIA_UNDERSTAND_WORKFLOW, createRegistry } from '../builtin'
+import { AUDIO_WORKFLOW, MEDIA_UNDERSTAND_WORKFLOW, createRegistry } from '../builtin'
 
 /**
  * Sonda REAL contra FFmpeg, proveedores de IA falsos.
@@ -483,6 +484,56 @@ describe('degradación sin claves', () => {
 })
 
 describe('aislamiento del material', () => {
+  it.skipIf(!ffmpegDisponible)(
+    'el agente Audio procesa con FFmpeg real, conserva el original y reutiliza la derivada',
+    async () => {
+      const path = join(workDir, 'voz-original.wav')
+      await runFfmpeg(ffmpegBin!, [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=2',
+        path,
+      ])
+      const body = await readFile(path)
+      const asset = await h.db.withProject(VACAS, async (sql) => {
+        const object = await guardarObjeto(sql, VACAS, {
+          body,
+          mimeType: 'audio/wav',
+          carpeta: 'audio',
+        })
+        return sql.one<{ id: string }>(
+          `insert into assets(project_id,kind,origin,storage_key,filename,bytes,checksum,status) values($1,'audio','upload',$2,'voz-original.wav',$3,$4,'ready') returning id`,
+          [VACAS, object.key, body.length, Buffer.from(huellaDe(body), 'hex')],
+        )
+      })
+      for (let i = 0; i < 2; i++) {
+        await createRun(h.db, {
+          projectId: VACAS,
+          spec: AUDIO_WORKFLOW,
+          input: { assetId: asset.id },
+          trigger: { type: 'manual', detail: { origin: 'user' } },
+        })
+        await tick(deps(), { batch: 5, lanes: ['heavy', 'inline'] })
+      }
+      const assets = await h.db.withProject(VACAS, (sql) =>
+        sql.query<{ source_asset_id: string | null; variant: string | null }>(
+          'select source_asset_id,variant from assets',
+        ),
+      )
+      expect(assets).toHaveLength(2)
+      expect(assets.some((a) => a.source_asset_id === null)).toBe(true)
+      expect(
+        assets.some((a) => a.source_asset_id === asset.id && a.variant === 'audio:voz-v1'),
+      ).toBe(true)
+      expect(await h.db.withProject(OTRO, (sql) => sql.query('select id from assets'))).toEqual([])
+      expect(
+        await h.db.withProject(VACAS, (sql) => sql.query('select status from runs')),
+      ).toMatchObject([{ status: 'succeeded' }, { status: 'succeeded' }])
+    },
+    60_000,
+  )
   it.runIf(ffmpegDisponible)(
     'el vídeo de Vacas no lo ve Ropa infantil',
     async () => {

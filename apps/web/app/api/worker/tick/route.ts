@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
-import { tick } from '@contentos/engine'
+import { tick, systemHealth } from '@contentos/engine'
 import { avisarAprobacionesPorTelegram } from '../../../../lib/avisos-telegram'
 import { db, engineDeps, latido } from '../../../../lib/engine'
 
@@ -67,34 +67,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 export async function GET(): Promise<NextResponse> {
   try {
     const database = await db()
-    // Con el reloj bajo demanda, un latido viejo suele ser «no había nada que
-    // hacer»: el reloj solo despierta a la web cuando hay trabajo. Hasta el
-    // 27/09/2026 esto decía `healthy: false` a la hora de silencio con todo en
-    // orden. Lo que sí delata un fallo es trabajo vencido sin drenar: trabajos
-    // listos o programaciones de proyectos activos que llevan esperando más de
-    // lo que el reloj tarda en recogerlos (15 min entre llamadas, con margen).
-    // El carril pesado no cuenta: lo drena GitHub Actions, no este reloj.
-    const row = await database.withSystem((sql) =>
-      sql.one<{ at: string | null; vencidos: string }>(
-        `select (select at from system_heartbeat where key = 'tick') as at,
-                ((select count(*) from jobs j join projects p on p.id = j.project_id
-                   where p.status = 'active' and j.state = 'ready' and j.queue <> 'heavy'
-                     and j.run_after < now() - interval '30 minutes')
-               + (select count(*) from schedules s join projects p on p.id = s.project_id
-                   where p.status = 'active' and s.enabled
-                     and s.next_run_at < now() - interval '45 minutes'))::text as vencidos`,
-      ),
-    )
-    const lastTick = row.at ? new Date(row.at) : null
-    const ageS = lastTick ? Math.round((Date.now() - lastTick.getTime()) / 1000) : null
-    const vencidos = Number(row.vencidos)
-    return NextResponse.json({
-      ok: true,
-      lastTick,
-      ageSeconds: ageS,
-      vencidos,
-      healthy: lastTick !== null && vencidos === 0,
-    })
+    return NextResponse.json(await systemHealth(database))
   } catch (err) {
     console.error('[sonda]', err)
     return NextResponse.json(

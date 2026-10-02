@@ -20,6 +20,7 @@ import {
 } from '@contentos/engine'
 import {
   CONTENT_WORKFLOW,
+  AUDIO_WORKFLOW,
   CHANNELS_WORKFLOW,
   DRIVE_WORKFLOW,
   entender,
@@ -370,6 +371,31 @@ async function lanzarCiclo(
 export async function crearContenidoAction(formData: FormData): Promise<void> {
   await exigirSesion()
   await lanzarCiclo(formData, CONTENT_WORKFLOW, 'contenido')
+}
+
+export async function limpiarAudioAction(formData: FormData): Promise<void> {
+  await exigirSesion()
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const assetId = String(formData.get('assetId') ?? '')
+  if (!/^[a-f0-9-]{36}$/i.test(assetId)) return
+  const database = await db()
+  const asset = await database.withProject(projectId, (sql) =>
+    sql.maybeOne(
+      `select id from assets where id=$1 and kind='audio' and status='ready' and source_asset_id is null`,
+      [assetId],
+    ),
+  )
+  if (!asset) return
+  await createRun(database, {
+    projectId,
+    spec: AUDIO_WORKFLOW,
+    input: { assetId },
+    trigger: { type: 'manual', detail: { origin: 'user' } },
+    idempotencyKey: `audio.clean:${assetId}:v1`,
+  })
+  await tick(await engineDeps(), latido({ batch: 5, lanes: ['inline'], budgetMs: 10_000 }))
+  revalidatePath(`/projects/${slug}`, 'layout')
 }
 
 /**

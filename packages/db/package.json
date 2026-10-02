@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@contentos/core": "*",
+    "aws4fetch": "^1.0.20",
     "pg": "^8.23.0"
   },
   "devDependencies": {

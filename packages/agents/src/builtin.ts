@@ -15,6 +15,7 @@ import {
 } from './video/handlers'
 import {
   createMediaImage,
+  createMediaAudio,
   createMediaImageCard,
   createMediaImageFormat,
   createMediaIngest,
@@ -48,6 +49,7 @@ import { createRevisarAvisos } from './avisos/revisar'
 import { createMaterialLibre } from './biblioteca/material'
 import { createMediaEstilo } from './media/estilo'
 import { createVigilarCompetencia } from './competencia/vigilar'
+import { createTendencias } from './tendencias/recoger'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
 import {
   createPlanDraft,
@@ -138,7 +140,7 @@ const PODAS: readonly { parte: string; sql: string }[] = [
     parte: 'objetos',
     sql: `delete from objects where id in (
              select o.id from objects o
-              where o.created_at < now() - interval '7 days'
+              where o.created_at < now() - interval '7 days' and o.external_key is null
                 and not exists (select 1 from assets a where a.storage_key = o.key)
                 and not exists (select 1 from video_renders r where r.object_key = o.key)
               limit 5000)
@@ -271,6 +273,10 @@ export function createRegistry({
       handler: createVigilarCompetencia(),
       description: 'Pregunta a Meta cómo les va a los competidores y guarda lo que les funciona',
     })
+    .register('trends.collect', {
+      handler: createTendencias(),
+      description: 'Mide tendencias reales de YouTube, sin modelos ni inferencias inventadas',
+    })
     // Siempre registrados, con o sin modelo: sin él, leer sigue funcionando y
     // proponer contesta «a mano»; sin `enVivo`, contestar se queda en ensayo.
     .register('comments.collect', {
@@ -337,6 +343,10 @@ export function createRegistry({
 
   if (media) {
     registry
+      .register('media.audio', {
+        handler: createMediaAudio(media),
+        description: 'Limpia y normaliza una copia de voz conservando el original',
+      })
       .register('media.ingest', {
         handler: createMediaIngest(media),
         description: 'Registra el activo y lo sonda con FFmpeg, sin coste',
@@ -1243,7 +1253,24 @@ export const LIBRARY_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   ],
 })
 
+export const AUDIO_WORKFLOW = parseWorkflowSpec({
+  key: 'audio.clean',
+  version: 1,
+  description: 'Limpia y normaliza voz con FFmpeg; conserva el original',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'audio', uses: 'media.audio', lane: 'heavy', timeoutS: 600, retries: 1 }],
+})
+export const TRENDS_WORKFLOW = parseWorkflowSpec({
+  key: 'trends.cycle',
+  version: 1,
+  description: 'Mide popularidad real de YouTube; solo añade temas relevantes',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [{ key: 'trends', uses: 'trends.collect', timeoutS: 90, retries: 1 }],
+})
+
 export const BUILTIN_WORKFLOWS = [
+  AUDIO_WORKFLOW,
+  TRENDS_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   CHANNELS_WORKFLOW,
   ALERTS_WORKFLOW,

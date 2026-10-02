@@ -1,5 +1,12 @@
 # ContentOS — Sistema de agentes
 
+> Este documento conserva el diseño original. Estado implementado al 02/10/2026:
+> workflows deterministas, router directo de proveedores gratuitos con máximo
+> cuatro intentos; IA de pago bloqueada por defecto. Audio usa FFmpeg sin modelos;
+> Tendencias mide YouTube sin modelos y no simula señales de otras plataformas.
+> Los contratos/capacidades reales están en `packages/agents/src/builtin.ts` y
+> el procedimiento actual en [OPERACION_AUTONOMA.md](OPERACION_AUTONOMA.md).
+
 ---
 
 ## 1. Qué es un agente aquí
@@ -34,7 +41,7 @@ interface Agent<I, O> {
 | `ctx.spend(cost)`     | Registra en `cost_ledger`; lanza excepción si excede presupuesto      |
 | `ctx.untrusted(text)` | Envuelve contenido externo como DATO (§6)                             |
 
-**Salida estructurada siempre.** Nada de parsear prosa. Si el modelo devuelve algo que no valida contra el esquema, se reintenta con el error de validación; a la tercera, falla el paso. Parsear texto libre es la fuente número uno de fragilidad en sistemas de agentes.
+**Salida estructurada siempre.** El router extrae JSON y ejecuta el validador dentro de cada intento. Una salida vacía, ilegible o incompatible pasa al siguiente proveedor (máximo cuatro). Si toda la cadena falla, el paso social conserva continuidad con textos deterministas tomados del guion; los demás pasos aplican sus reglas de degradación/reintento. No se conserva la salida cruda inválida en los errores.
 
 ## 2. El orquestador es determinista
 
@@ -94,7 +101,7 @@ const MODEL_POLICY = {
 }
 ```
 
-Todo pasa por **Vercel AI Gateway**: una sola clave, fallback automático entre proveedores, y uso contabilizado por petición — que es justo lo que `cost_ledger` necesita para atribuir gasto por proyecto y agente. [ADR-0010](ADR/0010-router-de-modelos.md)
+El diseño inicial proponía Vercel AI Gateway. La implementación usa un router propio con proveedores directos gratuitos (Groq, Gemini, Mistral, OpenRouter y Ollama opcional), fallback validado y uso registrado. Los modelos de pago requieren habilitación explícita, además de la clave. Ver [ADR-0014](ADR/0014-prioridad-coste-cero.md).
 
 Palancas de ahorro, en orden de rentabilidad:
 

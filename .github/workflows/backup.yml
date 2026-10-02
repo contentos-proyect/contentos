@@ -1,0 +1,76 @@
+name: Copia y restauración aislada
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 7 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: contentos-backup
+  cancel-in-progress: false
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      restauracion:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: contentos_restore
+          POSTGRES_PASSWORD: simulacro-local
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d contentos_restore"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - name: Comprobar configuración
+        id: config
+        env:
+          SOURCE: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
+          KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+        run: |
+          if [ -z "$SOURCE" ] || [ -z "$KEY" ]; then
+            echo "::warning::Backup no configurado; health permanecerá degradado."
+            echo "listo=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "listo=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.listo == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.listo == 'true'
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Instalar cliente PostgreSQL 17
+        if: steps.config.outputs.listo == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client-17
+      - run: npm ci
+        if: steps.config.outputs.listo == 'true'
+      - name: Copiar y comprobar restauración
+        if: steps.config.outputs.listo == 'true'
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+          CONTENTOS_BACKUP_DATABASE_URL: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
+          CONTENTOS_BACKUP_KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+          CONTENTOS_RESTORE_DATABASE_URL: postgres://postgres:simulacro-local@127.0.0.1:5432/contentos_restore?sslmode=disable
+          CONTENTOS_BACKUP_DIR: .data/backups/${{ github.run_id }}
+          CONTENTOS_R2_ACCOUNT_ID: ${{ secrets.CONTENTOS_R2_ACCOUNT_ID }}
+          CONTENTOS_R2_ACCESS_KEY_ID: ${{ secrets.CONTENTOS_R2_ACCESS_KEY_ID }}
+          CONTENTOS_R2_SECRET_ACCESS_KEY: ${{ secrets.CONTENTOS_R2_SECRET_ACCESS_KEY }}
+          CONTENTOS_R2_BUCKET: ${{ secrets.CONTENTOS_R2_BUCKET }}
+        run: npx tsx scripts/backup.mjs
+      - uses: actions/upload-artifact@v4
+        if: steps.config.outputs.listo == 'true' && success()
+        with:
+          name: backup-cifrado-${{ github.run_id }}
+          path: .data/backups/${{ github.run_id }}/*.enc
+          if-no-files-found: error
+          retention-days: 14
+      - name: Registrar copia almacenada y restaurada
+        if: steps.config.outputs.listo == 'true' && success()
+        env:
+          CONTENTOS_BACKUP_DATABASE_URL: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
+          CONTENTOS_BACKUP_KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+          CONTENTOS_BACKUP_DIR: .data/backups/${{ github.run_id }}
+        run: npx tsx scripts/backup.mjs --certify

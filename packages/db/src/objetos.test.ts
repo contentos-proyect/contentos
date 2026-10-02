@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ProjectId } from '@contentos/core'
-import { guardarObjeto, leerObjetoParcial, medidaDeObjeto } from './objetos'
+import { guardarObjeto, leerObjeto, leerObjetoParcial, medidaDeObjeto } from './objetos'
 import { createTestDb, type TestHarness } from './testing'
 
 /**
@@ -24,6 +24,54 @@ afterAll(async () => {
 })
 
 const CUERPO = Buffer.from('0123456789abcdefghij')
+
+it('R2 guarda más de 8 MB fuera de Postgres y mantiene Range, identidad y aislamiento', async () => {
+  vi.stubEnv('CONTENTOS_R2_ACCOUNT_ID', 'a'.repeat(32))
+  vi.stubEnv('CONTENTOS_R2_ACCESS_KEY_ID', 'fake')
+  vi.stubEnv('CONTENTOS_R2_SECRET_ACCESS_KEY', 'fake')
+  vi.stubEnv('CONTENTOS_R2_BUCKET', 'contentos-test')
+  const body = Buffer.alloc(9 * 1024 * 1024, 7)
+  const buscar = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+    const r = request as Request
+    if (r.method === 'PUT') return new Response(null, { status: 200 })
+    if (r.headers.has('range')) return new Response(body.subarray(1, 5), { status: 206 })
+    return new Response(body)
+  })
+  vi.stubGlobal('fetch', buscar)
+  try {
+    const object = await h.db.withProject(A, (sql) =>
+      guardarObjeto(sql, A, { body, mimeType: 'video/mp4', carpeta: 'large' }),
+    )
+    expect(object.bytes).toBe(body.length)
+    expect(
+      await h.db.withProject(A, (sql) =>
+        sql.one('select body,external_bytes from objects where key=$1', [object.key]),
+      ),
+    ).toMatchObject({ body: null, external_bytes: body.length })
+    expect((await h.db.withProject(A, (sql) => leerObjeto(sql, object.key)))?.body.length).toBe(
+      body.length,
+    )
+    expect(
+      Buffer.from(
+        (await h.db.withProject(A, (sql) => leerObjetoParcial(sql, object.key, 1, 4)))!.body,
+      ),
+    ).toEqual(body.subarray(1, 5))
+    const requests = buscar.mock.calls.length
+    expect(
+      (
+        await h.db.withProject(A, (sql) =>
+          guardarObjeto(sql, A, { body, mimeType: 'video/mp4', carpeta: 'large' }),
+        )
+      ).nuevo,
+    ).toBe(false)
+    const b = await h.createProject('r2-other')
+    expect(await h.db.withProject(b, (sql) => leerObjeto(sql, object.key))).toBeNull()
+    expect(buscar.mock.calls.length).toBe(requests)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+}, 30_000)
 
 describe('medidaDeObjeto', () => {
   it('da el tamaño y el tipo sin traer el cuerpo', async () => {

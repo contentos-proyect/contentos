@@ -170,9 +170,11 @@ con velo).
   el tiempo de GitHub Actions y que el vídeo se vea bien.
 - Revisar que `plan.cycle` saque el paso `social` (Mistral/Groq arreglados el
   30/09).
-- Huecos conocidos: estadísticas de Facebook, publicador de TikTok, vídeos de
-  más de 8 MB (almacenamiento externo tipo R2), secretos que faltan en GitHub
-  Actions, posible `GITHUB_DISPATCH_TOKEN` caducado.
+- Huecos externos: estadísticas de Facebook, publicador de TikTok y secretos
+  que faltan en GitHub Actions; comprobar disparo bajo demanda. R2 y backup
+  están implementados desde el 02/10, pero no operativos sin configurar sus
+  secretos y verificar las cuentas. Migraciones actuales: 0001–0031; Postgres
+  conserva objetos pequeños y referencias a R2 para vídeos/archivos grandes.
 
 ## 8. Dónde leer más
 

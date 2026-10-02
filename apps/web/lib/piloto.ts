@@ -8,6 +8,7 @@ import {
   CONTENT_WORKFLOW,
   LEARNING_WORKFLOW,
   LIBRARY_WORKFLOW,
+  TRENDS_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   PLAN_WORKFLOW,
   RESEARCH_WORKFLOW,
@@ -141,6 +142,14 @@ export async function encenderPiloto(
     priority: 7,
   })
 
+  await upsertSchedule(database, {
+    projectId,
+    key: 'tendencias',
+    workflowKey: TRENDS_WORKFLOW.key,
+    intervalSeconds: 24 * 3600,
+    jitterSeconds: 1800,
+    priority: 7,
+  })
   if (hayFuentes) {
     await upsertSchedule(database, {
       projectId,

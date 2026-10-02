@@ -605,6 +605,42 @@ describe('voz del proyecto', () => {
 })
 
 describe('degradación', () => {
+  it('si los modelos no producen títulos, los textos salen del guion sin detener el ciclo', async () => {
+    const k = await sembrar(VACAS, 'Una explicación contrastada')
+    router
+      .responder({ ideas: [{ title: 'Idea', evidence: [k], format: 'short' }] })
+      .responder({
+        hook: 'Una voz clara',
+        sections: [{ text: 'Una explicación contrastada.' }],
+        citations: [{ text: 'Una explicación contrastada', knowledgeItemId: k }],
+      })
+      .siempre({ title: '', description: 'inventado' })
+    await ejecutar(VACAS)
+    const copies = await h.db.withProject(VACAS, (sql) =>
+      sql.query<{ title: string; description: string }>(
+        'select title,description from social_copy',
+      ),
+    )
+    expect(copies.length).toBeGreaterThan(0)
+    expect(
+      copies.every(
+        (c) =>
+          c.title === 'Una voz clara' && c.description.includes('Una explicación contrastada.'),
+      ),
+    ).toBe(true)
+    expect(
+      await h.db.withProject(VACAS, (sql) =>
+        sql.one<{ status: string }>('select status from runs'),
+      ),
+    ).toMatchObject({ status: 'succeeded' })
+    expect(
+      (
+        await h.db.withProject(VACAS, (sql) =>
+          sql.query("select id from events where kind='content.social_fallback'"),
+        )
+      ).length,
+    ).toBeGreaterThan(0)
+  }, 60_000)
   it('sin proveedor de modelo el run termina bien y no inventa nada', async () => {
     await sembrar(VACAS, 'Un hallazgo')
     const sinModelo = new RouterFalso(false)

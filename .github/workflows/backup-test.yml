@@ -1,0 +1,49 @@
+name: Prueba del backup PostgreSQL
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/backup*.mjs'
+      - 'packages/db/src/backup*'
+      - 'packages/db/migrations/**'
+      - '.github/workflows/backup*.yml'
+permissions:
+  contents: read
+jobs:
+  simulacro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      fuente:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: contentos_fixture
+          POSTGRES_PASSWORD: fixture-local
+        ports: ['5433:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
+      destino:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: contentos_restore
+          POSTGRES_PASSWORD: simulacro-local
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      CONTENTOS_BACKUP_DATABASE_URL: postgres://postgres:fixture-local@127.0.0.1:5433/contentos_fixture?sslmode=disable
+      CONTENTOS_RESTORE_DATABASE_URL: postgres://postgres:simulacro-local@127.0.0.1:5432/contentos_restore?sslmode=disable
+      # Clave de fixture pública: jamás cifra datos ni credenciales reales.
+      CONTENTOS_BACKUP_KEY: abababababababababababababababababababababababababababababababab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Cliente PostgreSQL 17
+        run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client-17
+      - run: npm ci
+      - run: npx tsx scripts/backup-fixture.mjs
+      - name: Cifrar y restaurar en PostgreSQL real
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: npx tsx scripts/backup.mjs

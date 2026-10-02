@@ -2,7 +2,7 @@
 
 Plataforma personal, privada y modular para crear, investigar, editar, publicar, medir y aprender — **por proyecto**, en aislamiento estricto, y **sin necesidad de estar conectado**.
 
-> **Estado: arquitectura propuesta, pendiente de revisión.** No hay código todavía. Es deliberado: primero se acuerda el diseño, después se implementa por fases.
+> **Estado al 02/10/2026: implementado y desplegado, con integraciones externas pendientes de activación/verificación.** La web, el motor durable y el corredor multimedia existen. El estado operativo y la línea de tiempo están en [RETOMAR.md](RETOMAR.md); no confundir capacidades implementadas con cuentas conectadas.
 
 ---
 
@@ -51,6 +51,9 @@ Si ContentOS se cae, DinerControl no se entera. Y al revés. El porqué de cada 
 
 ## Siguiente paso
 
-Revisar la arquitectura. Después, fase 0.
+Ver [operación autónoma](docs/OPERACION_AUTONOMA.md) y [plan de las once mejoras](docs/PLAN_AUTONOMIA.md).
+Desarrollo local: `npm ci`, `npm run dev`. Verificación completa: `npm run verify`.
+R2, backup diario, Pexels y permisos de plataformas necesitan configuración externa;
+ninguna publicación real ni API de pago se activa por instalar dependencias.
 
 Para trabajar en este proyecto hay que abrir una sesión en `Desktop/ContentOS` — esta carpeta es un repositorio independiente.

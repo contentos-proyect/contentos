@@ -66,6 +66,62 @@ export interface MediaDeps {
   still?: MotorDeImagen
 }
 
+/** Derivada de voz: conserva el original y no vuelve a limpiar una derivada. */
+export function createMediaAudio(deps: MediaDeps): StepHandler {
+  return async (ctx): Promise<JsonValue> => {
+    const assetId = ctx.input['assetId'] ?? ctx.params['assetId']
+    const asset = await ctx.db.run((sql) =>
+      sql.maybeOne<DondeEsta & { id: string; filename: string | null }>(
+        `select id,path,storage_key,remote_uri,filename from assets
+       where kind='audio' and source_asset_id is null and status='ready'
+         and ($1::uuid is null or id=$1) order by created_at desc limit 1`,
+        [assetId ?? null],
+      ),
+    )
+    if (!asset) return { assetId: null, motivo: 'no hay audio original listo en la Biblioteca' }
+    // La música no se procesa automáticamente con filtros de voz.
+    if (!assetId && /m[uú]sica/i.test(asset.filename ?? ''))
+      return { assetId: null, motivo: 'elige explícitamente el audio; el último archivo es música' }
+    const previo = await ctx.db.run((sql) =>
+      sql.maybeOne<{ id: string }>(
+        `select id from assets where source_asset_id=$1 and variant='audio:voz-v1' limit 1`,
+        [asset.id],
+      ),
+    )
+    if (previo) return { assetId: previo.id, sourceAssetId: asset.id, reutilizado: true }
+    const input = await rutaLocal(ctx, deps, asset)
+    await mkdir(deps.workDir, { recursive: true })
+    const output = join(deps.workDir, `${asset.id}-voz-v1.wav`)
+    await deps.stack.probe.cleanAudio(input, output, 0, ctx.signal)
+    const body = await readFile(output)
+    const objeto = await ctx.db.run((sql) =>
+      guardarObjeto(sql, ctx.scope.projectId, { body, mimeType: 'audio/wav', carpeta: 'audio' }),
+    )
+    const fila = await ctx.db.run((sql) =>
+      sql.one<{ id: string }>(
+        `insert into assets(project_id,kind,origin,path,storage_key,filename,bytes,checksum,status,has_audio,source_asset_id,variant)
+       values($1,'audio','generated',null,$2,$3,$4,$5,'ready',true,$6,'audio:voz-v1')
+       on conflict(project_id,checksum) do update set checksum=excluded.checksum returning id`,
+        [
+          ctx.scope.projectId,
+          objeto.key,
+          `voz-${asset.filename ?? 'audio'}.wav`,
+          body.length,
+          Buffer.from(huellaDe(body), 'hex'),
+          asset.id,
+        ],
+      ),
+    )
+    await ctx.emit({
+      kind: 'audio.cleaned',
+      severity: 'info',
+      summary: 'Voz limpiada y normalizada; original conservado',
+      data: { assetId: fila.id, sourceAssetId: asset.id },
+    })
+    return { assetId: fila.id, sourceAssetId: asset.id, reutilizado: false }
+  }
+}
+
 /** Lo único que el rótulo necesita de un motor: escribir un fotograma. */
 export interface MotorDeImagen {
   renderStill(req: StillRequest): Promise<StillResult>

@@ -75,6 +75,12 @@ jobs:
           # RLS, que depende de que SET LOCAL muera con la transacción.
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CONTENTOS_KEK: ${{ secrets.CONTENTOS_KEK }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          CONTENTOS_R2_ACCOUNT_ID: ${{ secrets.CONTENTOS_R2_ACCOUNT_ID }}
+          CONTENTOS_R2_ACCESS_KEY_ID: ${{ secrets.CONTENTOS_R2_ACCESS_KEY_ID }}
+          CONTENTOS_R2_SECRET_ACCESS_KEY: ${{ secrets.CONTENTOS_R2_SECRET_ACCESS_KEY }}
+          CONTENTOS_R2_BUCKET: ${{ secrets.CONTENTOS_R2_BUCKET }}
 
           # Capa multimedia. Lo que no esté configurado simplemente no aparece
           # como candidato; no rompe nada.

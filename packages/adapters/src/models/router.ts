@@ -105,6 +105,13 @@ export class ModelRouter {
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
+    return (await this.completarValidado(req, (result) => result)).value
+  }
+
+  private async completarValidado<T>(
+    req: CompletionRequest,
+    validar: (result: CompletionResult) => T,
+  ): Promise<{ value: T; result: CompletionResult }> {
     const tier = TASK_TIER[req.task]
     const cadena = await this.candidatos(tier)
 
@@ -123,14 +130,18 @@ export class ModelRouter {
     for (const provider of cadena) {
       if (intentos >= this.maxAttempts) break
       intentos++
+      let resultado: CompletionResult | undefined
       try {
         const result = await provider.complete(req)
+        resultado = result
+        // La validación forma parte del intento: HTTP 200 no garantiza una salida útil.
+        const value = validar(result)
         await this.usage.record(provider.name, {
           requests: 1,
           inputTokens: result.usage.inputTokens,
           outputTokens: result.usage.outputTokens,
         })
-        return result
+        return { value, result }
       } catch (err) {
         const error =
           err instanceof ContentOsError
@@ -138,6 +149,12 @@ export class ModelRouter {
             : new ContentOsError(String(err), { class: 'retryable' })
         await this.usage.record(provider.name, {
           requests: 1,
+          ...(resultado
+            ? {
+                inputTokens: resultado.usage.inputTokens,
+                outputTokens: resultado.usage.outputTokens,
+              }
+            : {}),
           errors: 1,
           lastError: sanearMensajeDeError(provider.name, error),
         })
@@ -181,16 +198,19 @@ export class ModelRouter {
     req: CompletionRequest,
     parse: (value: unknown) => T,
   ): Promise<{ value: T; result: CompletionResult }> {
-    const result = await this.complete({ ...req, jsonSchema: req.jsonSchema ?? {} })
-    const crudo = extraerJson(result.text)
-    if (crudo === null) {
-      throw new ContentOsError('El modelo no devolvió JSON reconocible', {
-        class: 'retryable',
-        provider: result.provider,
-        detail: { muestra: result.text.slice(0, 200) },
-      })
-    }
-    return { value: parse(crudo), result }
+    return this.completarValidado({ ...req, jsonSchema: req.jsonSchema ?? {} }, (result) => {
+      try {
+        const crudo = extraerJson(result.text)
+        if (crudo === null) throw new Error('JSON ausente')
+        return parse(crudo)
+      } catch {
+        // No persistir salida cruda: podría contener datos privados o instrucciones externas.
+        throw new ContentOsError('El modelo no devolvió JSON válido para el esquema', {
+          class: 'retryable',
+          provider: result.provider,
+        })
+      }
+    })
   }
 
   descripcion(): string {

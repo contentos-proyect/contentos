@@ -1,5 +1,6 @@
 import { leerObjetoParcial, medidaDeObjeto } from '@contentos/db'
-import { findProjectBySlug, objetoDelProyecto } from '../../../../../../lib/queries'
+import { findProjectBySlug } from '../../../../../../lib/queries'
+import { flujoObjeto } from '../../../../../../lib/flujo-objeto'
 import { sesionActual } from '../../../../../../lib/auth'
 import { db } from '../../../../../../lib/engine'
 import { resolverRango } from '../../../../../../lib/rango'
@@ -44,9 +45,10 @@ export async function GET(
 
   const cabeceraRango = req.headers.get('range')
   if (!cabeceraRango) {
-    const objeto = await objetoDelProyecto(proyecto.id, key)
+    const database = await db()
+    const objeto = await database.withProject(proyecto.id, (sql) => medidaDeObjeto(sql, key))
     if (!objeto) return new Response('No existe', { status: 404 })
-    return new Response(Buffer.from(objeto.body), {
+    return new Response(flujoObjeto(database, proyecto.id, key, objeto.bytes), {
       headers: {
         'content-type': objeto.mimeType,
         'content-length': String(objeto.bytes),

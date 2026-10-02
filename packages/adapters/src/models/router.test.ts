@@ -305,6 +305,24 @@ describe('construcción desde el entorno', () => {
 })
 
 describe('extracción de JSON', () => {
+  it.each(['', 'no es JSON', '{"ok":"incorrecto"}'])(
+    'prueba el siguiente proveedor ante salida inválida: %s',
+    async (text) => {
+      const first = new FakeProvider('primero', true)
+      const original = first.complete.bind(first)
+      first.complete = async (request) => ({ ...(await original(request)), text })
+      const next = new FakeProvider('respaldo', true)
+      const usage = new MemoryUsageStore()
+      const router = new ModelRouter({ providers: [first, next], usage })
+      const response = await router.completeJson(req(), (value) => {
+        if ((value as { ok?: unknown })?.ok !== true) throw new Error('esquema inválido')
+        return value
+      })
+      expect(response.result.provider).toBe('respaldo')
+      expect(next.llamadas).toBe(1)
+      expect((await usage.usedToday('primero')).errors).toBe(1)
+    },
+  )
   it('JSON limpio', () => {
     expect(extraerJson('{"a":1}')).toEqual({ a: 1 })
   })

@@ -1,5 +1,7 @@
 import {
   CONTENT_WORKFLOW,
+  AUDIO_WORKFLOW,
+  TRENDS_WORKFLOW,
   IMAGE_WORKFLOW,
   MAINTENANCE_WORKFLOW,
   LEARNING_WORKFLOW,
@@ -111,11 +113,12 @@ export const AGENTES: Agente[] = [
   {
     clave: 'tendencias',
     nombre: 'Tendencias',
-    hace: 'Detectar qué sube, qué formatos funcionan y qué sonidos se están usando.',
+    hace: 'Mide vídeos populares de YouTube y su evolución diaria. Incorpora solo los títulos que coinciden con los temas configurados; no inventa tendencias de otras redes ni de sonidos.',
     icono: 'grafico',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta: 'Necesita acceso a las APIs de tendencias de cada plataforma, que van con la cuenta.',
+    cadencia: 'programable',
+    workflowKey: TRENDS_WORKFLOW.key,
+    scheduleKey: 'tendencias',
+    sugerido: 24 * 3600,
   },
   {
     clave: 'estrategia',
@@ -144,11 +147,10 @@ export const AGENTES: Agente[] = [
   {
     clave: 'audio',
     nombre: 'Audio',
-    hace: 'Limpiar la voz, nivelar el volumen y poner música.',
+    hace: 'Limpia y nivela una copia de voz con FFmpeg, conservando el original. La música se incorpora en el montaje de vídeo.',
     icono: 'actividad',
-    cadencia: 'pendiente',
-    workflowKey: '',
-    falta: 'La limpieza y el nivelado ya existen en el motor; falta exponerlos como paso propio.',
+    cadencia: 'a-demanda',
+    workflowKey: AUDIO_WORKFLOW.key,
   },
   {
     clave: 'analista',

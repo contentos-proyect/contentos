@@ -764,6 +764,19 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **02/10 — Codex, ejecución autorizada de la auditoría:** Alberto pide resolver
+> los once puntos y cualquier defecto crítico relacionado, cuidando el límite
+> semanal. Plan en `docs/PLAN_AUTONOMIA.md`. Primero router/plan/social/salud y
+> recuperación; luego R2/copias/integraciones/audio/tendencias/documentación.
+> Las credenciales externas y publicación real se revisarán al finalizar.
+
+> **02/10 — continuidad de las once mejoras:** código del router, ausencia de
+> hueco, respaldo social, salud real, recuperación limitada, R2 privado, backup
+> cifrado/simulacro, integración de estados, documentación, Audio y Tendencias
+> implementado. Detalle y activación en `docs/OPERACION_AUTONOMA.md`.
+> No asegurar R2/copias de producción operativos sin configurar sus secretos y
+> hacer una prueba real. La migración nueva es `0031_autonomia_operativa`.
+
 > **Actualizado el 27/09/2026 tras la auditoría completa** (migraciones 0024 y
 > 0025 aplicadas en Supabase, con su checksum). En producción:
 >

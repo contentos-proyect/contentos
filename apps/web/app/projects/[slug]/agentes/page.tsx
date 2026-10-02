@@ -1,9 +1,13 @@
 import { BotonEnviar } from '../../../ui/boton-enviar'
-import { agenteAction } from '../../../acciones'
+import { agenteAction, limpiarAudioAction } from '../../../acciones'
 import { Cabecera, cadaCuanto, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
-import { projectSchedules } from '../../../../lib/queries'
+import {
+  projectSchedules,
+  projectAudioOriginals,
+  projectIntegrationHealth,
+} from '../../../../lib/queries'
 import { AGENTES, OPCIONES_INTERVALO } from '../../../../lib/agentes'
 
 export const dynamic = 'force-dynamic'
@@ -23,6 +27,10 @@ export default async function Agentes({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
   const horarios = await projectSchedules(proyecto.id)
+  const [audios, integraciones] = await Promise.all([
+    projectAudioOriginals(proyecto.id),
+    projectIntegrationHealth(proyecto.id),
+  ])
   const porClave = new Map(horarios.map((h) => [h.key, h]))
 
   const activos = AGENTES.filter(
@@ -79,6 +87,26 @@ export default async function Agentes({ params }: ParamsProyecto) {
                   )}
                 </div>
 
+                {a.clave === 'audio' && (
+                  <form action={limpiarAudioAction} style={{ flex: 'none' }}>
+                    <input type="hidden" name="projectId" value={proyecto.id} />
+                    <input type="hidden" name="slug" value={slug} />
+                    <select
+                      name="assetId"
+                      aria-label="Audio original para limpiar"
+                      required
+                      disabled={!audios.length}
+                    >
+                      {!audios.length && <option value="">Sube una voz a la Biblioteca</option>}
+                      {audios.map((audio) => (
+                        <option key={audio.id} value={audio.id}>
+                          {audio.filename ?? 'Audio original'}
+                        </option>
+                      ))}
+                    </select>
+                    <BotonEnviar disabled={!audios.length}>Limpiar voz</BotonEnviar>
+                  </form>
+                )}
                 {a.cadencia === 'programable' && a.scheduleKey && (
                   <form action={agenteAction} style={{ flex: 'none' }}>
                     <input type="hidden" name="projectId" value={proyecto.id} />
@@ -115,6 +143,29 @@ export default async function Agentes({ params }: ParamsProyecto) {
         })}
       </div>
 
+      <div className="card" style={{ marginTop: 16 }}>
+        <h2>Estado de integraciones</h2>
+        <p className="muted">
+          {integraciones.length
+            ? 'Resultado de las últimas comprobaciones; un trabajo terminado no garantiza que su conexión haya funcionado.'
+            : 'Todavía no hay comprobaciones registradas. El siguiente ciclo las guardará aquí.'}
+        </p>
+        {integraciones.map((i) => (
+          <p key={i.provider}>
+            <span className={i.status === 'ok' ? 'tag ok' : 'tag'}>
+              {i.status === 'ok'
+                ? 'Operativa'
+                : i.status === 'needs_auth'
+                  ? 'Requiere conexión'
+                  : 'Degradada'}
+            </span>{' '}
+            {i.provider} · {hace(i.updated_at)}
+            {i.consecutive_failures > 0
+              ? ` · ${i.consecutive_failures} comprobaciones sin éxito`
+              : ''}
+          </p>
+        ))}
+      </div>
       <div className="aviso" style={{ marginTop: 24 }}>
         <b>Cómo funciona esto por dentro.</b>
         <p>

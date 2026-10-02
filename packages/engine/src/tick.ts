@@ -11,6 +11,7 @@ import {
 } from './reaper'
 import { processJob, type EngineDeps } from './runner'
 import { runDueSchedules } from './scheduler'
+import { recoverDeadJobs } from './recovery'
 
 export interface TickOptions {
   worker?: string
@@ -46,6 +47,7 @@ export interface TickReport {
   approvalsResumed: number
   approvalsRejected: number
   runsRepaired: number
+  jobsRecovered: number
   processed: number
   succeeded: number
   failed: number
@@ -83,6 +85,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
     approvalsResumed: 0,
     approvalsRejected: 0,
     runsRepaired: 0,
+    jobsRecovered: 0,
     processed: 0,
     succeeded: 0,
     failed: 0,
@@ -118,6 +121,7 @@ export async function tick(deps: EngineDeps, opts: TickOptions = {}): Promise<Ti
       report.workflowsMissing = scheduled.skippedMissingWorkflow
 
       report.runsRepaired = await repairStalledRuns(deps.db)
+      report.jobsRecovered = await recoverDeadJobs(deps.db)
 
       // Se avisa desde DENTRO del cerrojo, y solo si este tick no está
       // drenando ya el carril pesado. Sin el cerrojo, varios latidos

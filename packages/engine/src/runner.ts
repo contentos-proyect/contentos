@@ -23,6 +23,7 @@ import {
 } from '@contentos/core'
 import { createProjectScope } from '@contentos/core/internal'
 import type { Db, Sql } from '@contentos/db'
+import { recordIntegration } from './health'
 import type { HandlerRegistry } from './registry'
 import {
   capabilitiesForStep,
@@ -450,6 +451,7 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
   let output: JsonValue
   try {
     output = await definition.handler(ctx)
+    await sdb.run((sql) => recordIntegration(sql, specStep.uses, job.projectId, output))
   } catch (err) {
     clearTimeout(timer)
     const error = controller.signal.aborted
@@ -459,6 +461,9 @@ export async function executeStep(deps: EngineDeps, job: LeasedJob): Promise<Exe
       : toStepError(err)
 
     const agotado = job.attempts >= job.maxAttempts
+    await sdb.run((sql) =>
+      recordIntegration(sql, specStep.uses, job.projectId, null, error.message),
+    )
     const reintentable = error.isRetryable && !agotado
 
     await db.withProject(job.projectId, async (sql) => {

@@ -1,4 +1,9 @@
-import { fechaLocalDeHoy, type JsonObject, type ModelMessage } from '@contentos/core'
+import {
+  fechaLocalDeHoy,
+  type JsonObject,
+  type ModelMessage,
+  type CompletionResult,
+} from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import type { ModelRouter } from '@contentos/adapters'
 import { zonaHorariaDelProyecto } from '../config-proyecto'
@@ -324,6 +329,14 @@ const VACIO_GUION = (motivo: string) => ({
 
 export function createContentScript(deps: ContentDeps): StepHandler {
   return async (ctx) => {
+    if (
+      Object.values(ctx.outputs).some(
+        (v) =>
+          v && typeof v === 'object' && 'ideaId' in v && (v as { ideaId: unknown }).ideaId === null,
+      )
+    ) {
+      return VACIO_GUION('el paso anterior no produjo una idea')
+    }
     const router = deps.router
     if (!router) return VACIO_GUION('sin router de modelos')
     if ((await router.candidatos('deep')).length === 0) {
@@ -586,9 +599,16 @@ const VACIO_SOCIAL = (motivo: string) => ({ copies: 0, motivo, scriptId: null })
 export function createContentSocial(deps: ContentDeps): StepHandler {
   return async (ctx) => {
     const router = deps.router
-    if (!router) return VACIO_SOCIAL('sin router de modelos')
-    if ((await router.candidatos('fast')).length === 0) {
-      return VACIO_SOCIAL('ningún proveedor configurado')
+    if (
+      Object.values(ctx.outputs).some(
+        (v) =>
+          v &&
+          typeof v === 'object' &&
+          'scriptId' in v &&
+          (v as { scriptId: unknown }).scriptId === null,
+      )
+    ) {
+      return VACIO_SOCIAL('el paso anterior no produjo un guion')
     }
 
     const scriptId = leerScriptId(ctx.params, ctx.outputs)
@@ -620,43 +640,83 @@ export function createContentSocial(deps: ContentDeps): StepHandler {
     for (const plataforma of plataformas) {
       if (ctx.signal.aborted) break
       const limite = LIMITES[plataforma]!
-
-      const { value, result } = await router.completeJson<{
-        title?: unknown
-        description?: unknown
-        hashtags?: unknown
-      }>(
-        {
-          task: 'write',
-          jsonSchema: ESQUEMA_SOCIAL,
-          maxOutputTokens: 500,
-          messages: [
-            {
-              role: 'system',
-              content:
-                `Escribes el texto de publicación para ${plataforma} de "${id.nombre}". ` +
-                `${vozEnPalabras(id)}\n\n` +
-                `Devuelve SOLO un objeto JSON con title (máx ${limite.title} caracteres), ` +
-                `description (máx ${limite.description}) y hashtags (máx ${limite.hashtags}, ` +
-                `sin la almohadilla).\n` +
-                `No inventes datos que no estén en el guion.`,
-            },
-            { role: 'user', content: resumen },
-          ],
-        },
-        (v) => v as { title?: unknown; description?: unknown; hashtags?: unknown },
+      const existente = await ctx.db.run((sql) =>
+        sql.maybeOne(`select id from social_copy where script_id = $1 and platform = $2`, [
+          guion.id,
+          plataforma,
+        ]),
       )
+      if (existente) {
+        guardadas++
+        continue
+      }
 
-      await ctx.spend({
-        category: 'llm',
-        provider: result.provider,
-        model: result.model,
-        units: result.usage.inputTokens + result.usage.outputTokens,
-        unitType: 'tokens_in',
-        costCents: result.costCents,
-        free: result.free,
-        meta: { paso: 'content.social', plataforma },
-      })
+      let value: { title?: unknown; description?: unknown; hashtags?: unknown }
+      let result: CompletionResult | undefined
+      try {
+        if (!router) throw new Error('sin router')
+        const respuesta = await router.completeJson<{
+          title?: unknown
+          description?: unknown
+          hashtags?: unknown
+        }>(
+          {
+            task: 'write',
+            jsonSchema: ESQUEMA_SOCIAL,
+            maxOutputTokens: 500,
+            messages: [
+              {
+                role: 'system',
+                content:
+                  `Escribes el texto de publicación para ${plataforma} de "${id.nombre}". ` +
+                  `${vozEnPalabras(id)}\n\n` +
+                  `Devuelve SOLO un objeto JSON con title (máx ${limite.title} caracteres), ` +
+                  `description (máx ${limite.description}) y hashtags (máx ${limite.hashtags}, ` +
+                  `sin la almohadilla).\n` +
+                  `No inventes datos que no estén en el guion.`,
+              },
+              { role: 'user', content: resumen },
+            ],
+          },
+          (v) => {
+            if (
+              !v ||
+              typeof v !== 'object' ||
+              typeof (v as { title?: unknown }).title !== 'string' ||
+              !(v as { title: string }).title.trim()
+            )
+              throw new Error('título ausente')
+            return v as { title?: unknown; description?: unknown; hashtags?: unknown }
+          },
+        )
+        value = respuesta.value
+        result = respuesta.result
+      } catch {
+        if (ctx.signal.aborted) throw new Error('generación cancelada')
+        value = {
+          title: guion.hook,
+          description: guion.sections.map((s) => s.text).join('\n\n'),
+          hashtags: [],
+        }
+        await ctx.emit({
+          kind: 'content.social_fallback',
+          severity: 'warn',
+          summary: `Texto de ${plataforma} preparado desde el guion: proveedores no disponibles`,
+          data: { scriptId: guion.id, plataforma },
+        })
+      }
+
+      if (result)
+        await ctx.spend({
+          category: 'llm',
+          provider: result.provider,
+          model: result.model,
+          units: result.usage.inputTokens + result.usage.outputTokens,
+          unitType: 'tokens_in',
+          costCents: result.costCents,
+          free: result.free,
+          meta: { paso: 'content.social', plataforma },
+        })
 
       const title =
         typeof value.title === 'string' ? recortar(value.title.trim(), limite.title) : ''

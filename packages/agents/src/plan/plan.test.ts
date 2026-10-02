@@ -430,6 +430,24 @@ describe('gestiona los próximos treinta días', () => {
     const atado = await salida<{ estado: string; scriptId: string | null }>(VACAS, 'plan.bind')
     expect(atado.estado).toBe('scripted')
     expect(atado.scriptId).toBe(primero.script_id)
+    // Regresión de producción: sin hueco pendiente no se reescribe ni se reutiliza el guion anterior.
+    await h.db.withProject(VACAS, (sql) =>
+      sql.query(`update content_plan_slots set status='skipped' where status='planned'`),
+    )
+    const calls = router.peticiones.length
+    const copies = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ n: string }>('select count(*)::text as n from social_copy'),
+    )
+    await ejecutar(VACAS, PLAN_WORKFLOW)
+    expect(router.peticiones.length).toBe(calls)
+    expect(
+      await h.db.withProject(VACAS, (sql) =>
+        sql.one<{ n: string }>('select count(*)::text as n from social_copy'),
+      ),
+    ).toEqual(copies)
+    expect(await salida<{ scriptId: null }>(VACAS, 'content.social')).toMatchObject({
+      scriptId: null,
+    })
   }, 90_000)
 
   /**
