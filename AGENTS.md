@@ -1,6 +1,9 @@
 # ContentOS — traspaso para el agente que toma el control
 
 Escrito el 01/10/2026 por Claude (que llevó el proyecto hasta aquí) para Codex.
+**Desde hoy el responsable de todo el proyecto eres tú**, de principio a fin:
+código, pruebas, base de datos, despliegues, conexiones y seguimiento de lo que
+el sistema hace solo. Alberto decide; tú ejecutas y le informas.
 Es el punto de entrada. El detalle histórico está en [RETOMAR.md](RETOMAR.md);
 la arquitectura, en [docs/](docs/). Cuando algo de aquí choque con el código,
 manda el código: compruébalo antes de afirmarlo.
@@ -179,3 +182,7 @@ con velo).
   [docs/SECURITY.md](docs/SECURITY.md), [docs/ADR/](docs/ADR/),
   [docs/ACCIONES_DE_ALBERTO.md](docs/ACCIONES_DE_ALBERTO.md).
 - `.env.example`: todas las variables, con enlaces para conseguir cada clave.
+- Notas de trabajo de Claude (accesos, trampas, preferencias de Alberto), una
+  por fichero: `C:\Users\Alberto Local\.claude\projects\C--Users-Alberto-Local-Desktop-ContentOS\memory\`
+  (índice en `MEMORY.md`). Lo esencial ya está resumido arriba.
+- `apps/web/AGENTS.md` y `docs/AGENTS.md`: reglas específicas de esas carpetas.
