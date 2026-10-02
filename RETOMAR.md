@@ -783,6 +783,20 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **02/10 — cierre verificado:** código de producción `11c52b8`, GINO
+> conversacional `06feb1a`. CI 37024410379: 28 tareas satisfactorias,
+> 1.429 pruebas aprobadas y 22 multimedia omitidas por ausencia de FFmpeg en CI;
+> esas multimedia sí pasaron en la suite local de 1.450. Último ajuste GINO:
+> 23 pruebas específicas aprobadas (18 órdenes + 5 conversación). Catálogo total
+> actual: 1.451 casos. Backup de fixture: 53 tablas restauradas, no backup real.
+> Vercel conserva solo `11c52b8` en producción y `06feb1a` de respaldo.
+> Los dos despliegues anteriores retirados conservan su código en GitHub.
+> Publicación y gasto no se han activado. Valoración operativa provisional 82/100.
+> Pendiente: prueba humana de GINO/bot, banco Pexels existente o Pixabay, reconectar
+> YouTube/consentimiento, música/licencias, rotar secretos coordinadamente,
+> R2/backup de producción, Meta y prueba completa con clips. Pasos en la guía
+> de Alberto del 02/10; nunca descifrar variables de Vercel ni pedir claves en chat.
+
 > **02/10 07:05 UTC — prueba real de recuperación:** el tick recuperó el último
 > `plan.cycle` fallido y terminó `succeeded`. `social` y `pieza` terminaron sin
 > producir: no había guion de esa vuelta, y ahora no reutilizan uno antiguo.

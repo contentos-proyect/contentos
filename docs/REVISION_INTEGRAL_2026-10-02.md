@@ -112,3 +112,9 @@ refleja dificultades de conexión a redes: contexto anecdótico, no prueba técn
    inequívoca equivalentes a la web.
 
 Activación: [OPERACION_AUTONOMA.md](OPERACION_AUTONOMA.md).
+
+Cierre de código `11c52b8`: [CI final satisfactoria](https://github.com/contentos-proyect/contentos/actions/runs/37024410379),
+28 tareas; 1.429 pruebas aprobadas y 22 multimedia omitidas en CI (sí pasaron
+localmente). Última regresión: 23 pruebas GINO aprobadas. Producción y respaldo
+listos en Vercel, sin activar publicación ni gasto. Pasos externos completos:
+[guía de Alberto](PASO_A_PASO_ALBERTO_2026-10-02.md).
