@@ -68,6 +68,14 @@ const req = (): CompletionRequest => ({
 })
 
 describe('el pestillo del dinero', () => {
+  it('una petición cancelada no arranca proveedores', async () => {
+    const gratis = new FakeProvider('gratis', true)
+    const router = new ModelRouter({ providers: [gratis] })
+    await expect(router.complete({ ...req(), signal: AbortSignal.abort() })).rejects.toThrow(
+      'cancelada',
+    )
+    expect(gratis.llamadas).toBe(0)
+  })
   /** La propiedad de seguridad más importante para la prioridad de coste. */
   it('NO usa un proveedor de pago aunque esté configurado y sea el único', async () => {
     const pago = new FakeProvider('de-pago', false)

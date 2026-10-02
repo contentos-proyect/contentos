@@ -36,6 +36,28 @@ async function claseDelFallo(): Promise<string> {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('openai-compat · clase del fallo', () => {
+  it('Ollama recibe el esquema completo para restringir su salida local', async () => {
+    responder(200, { choices: [{ message: { content: '{"ok":true}' } }], usage: {} })
+    const local = new OpenAiCompatProvider({
+      name: 'ollama',
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      model: 'local-fixture',
+      free: true,
+      tiers: ['fast'],
+      requiresKey: false,
+    })
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] }
+    await local.complete({
+      task: 'classify',
+      messages: [{ role: 'user', content: 'hola' }],
+      jsonSchema: schema,
+    })
+    const [, init] = vi.mocked(fetch).mock.calls[0]!
+    expect(JSON.parse(String(init?.body)).response_format).toEqual({
+      type: 'json_schema',
+      json_schema: { name: 'contentos', schema },
+    })
+  })
   // El caso de producción del 27/09/2026: el modelo no supo devolver el JSON y
   // el paso de textos murió sin que el router probara a nadie más.
   it('un JSON que el modelo no supo generar deja pasar al siguiente proveedor', async () => {

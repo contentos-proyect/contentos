@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server'
 import { decidirAprobacion, empujarTrasAprobar } from '../../../lib/aprobar'
 import { avisarAprobacionesPorTelegram } from '../../../lib/avisos-telegram'
 import { db } from '../../../lib/engine'
+import { consultaInformativa } from '../../../lib/gino-consulta'
 import { urlBase } from '../../../lib/oauth'
 import { clienteTelegram, secretoValido, tokenTelegram } from '../../../lib/telegram'
 import { atenderTelegram, type ActualizacionTelegram } from '../../../lib/telegram-webhook'
@@ -43,6 +44,8 @@ export async function POST(request: Request): Promise<NextResponse> {
           empujarTrasAprobar().catch((err) => console.error('[telegram] latido tras aprobar', err)),
         ),
       urlWeb: urlBase(),
+      consultar: (userId, texto) => consultaInformativa(userId, texto),
+      diferirConsulta: (trabajo) => after(trabajo),
     })
     // Recién vinculado: lo que ya esperaba aprobación llega ahora, sin
     // esperar al siguiente latido.

@@ -54,7 +54,8 @@ export class GoogleAiStudioProvider implements ModelProvider {
   async complete(req: CompletionRequest): Promise<CompletionResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 60_000)
-    req.signal?.addEventListener('abort', () => controller.abort())
+    if (req.signal?.aborted) controller.abort()
+    req.signal?.addEventListener('abort', () => controller.abort(), { once: true })
 
     // Gemini separa la instrucción de sistema del historial de turnos.
     const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content)

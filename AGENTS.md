@@ -128,6 +128,13 @@ una ruta con cookie inventada debe dar 307 a `/login`.
 
 ## 6. Estado a 01/10/2026
 
+> Esta sección es histórica. Actualización 02/10: once mejoras implementadas,
+> migración 0031 aplicada y simulacro PostgreSQL real en verde (53 tablas,
+> commit 85f62c7). GINO conversa también por Telegram, con historial y salud;
+> conversar nunca ejecuta acciones y las órdenes siguen en la web. No hay Ollama
+> ni navegación web conversacional. R2/backup de producción pendientes. Leer
+> primero la actualización vigente de RETOMAR y la revisión integral del 02/10.
+
 Funciona en producción: investigación, plan con calendario, guiones, textos
 por red, vídeo con **voz en off + subtítulos** (Remotion en GitHub Actions),
 aprobaciones en la web y **por Telegram** (vídeo + Aprobar/Rechazar), **bandeja

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { asProjectId } from '@contentos/core'
 import type { Db } from '@contentos/db'
+import { acquireLock } from '@contentos/engine'
 import type { Decision, ResultadoDecision } from './aprobar'
 import { leerBoton, tecladoConfirmarRechazo, tecladoDeAprobacion } from './avisos-telegram'
 import { html, type ClienteTelegram } from './telegram'
@@ -52,6 +53,9 @@ export interface DepsWebhook {
   /** Tras aprobar: un latido corto, fuera de la respuesta a Telegram. */
   alAprobar: () => void
   urlWeb: string
+  /** Conversación solo para el usuario que vinculó el chat; no ejecuta órdenes. */
+  consultar?: (userId: string, texto: string) => Promise<{ titular: string; lineas: string[] }>
+  diferirConsulta?: (trabajo: () => Promise<void>) => void
 }
 
 /** Minutos que vale un código de vinculación. */
@@ -100,6 +104,7 @@ export type Resultado =
   | 'ya-vinculado'
   | 'codigo-invalido'
   | 'texto'
+  | 'consulta'
   | 'ignorado'
   | 'no-autorizado'
   | 'boton-invalido'
@@ -117,16 +122,19 @@ export async function atenderTelegram(
   deps: DepsWebhook,
 ): Promise<Resultado> {
   if (u.callback_query) return atenderBoton(u.callback_query, deps)
-  if (u.message) return atenderMensaje(u.message, deps)
+  if (u.message) return atenderMensaje(u.message, deps, u.update_id)
   return 'ignorado'
 }
 
 async function atenderMensaje(
   m: NonNullable<ActualizacionTelegram['message']>,
-  { database, cliente }: DepsWebhook,
+  deps: DepsWebhook,
+  updateId: number,
 ): Promise<Resultado> {
+  const { database, cliente } = deps
   // Solo chats privados: en un grupo, cualquiera del grupo podría pulsar.
   if (m.chat.type !== 'private') return 'ignorado'
+  if (!m.from || m.from.id !== m.chat.id) return 'ignorado'
   const chatId = m.chat.id
   const inicio = /^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{8,64}))?\s*$/.exec((m.text ?? '').trim())
 
@@ -154,7 +162,8 @@ async function atenderMensaje(
           chatId,
           '✅ <b>Listo.</b> Este chat queda vinculado a ContentOS.\n\n' +
             'Aquí te llegará lo que necesite tu aprobación —el vídeo, el texto y la hora— ' +
-            'con dos botones: <b>Aprobar</b> y <b>Rechazar</b>.',
+            'con dos botones: <b>Aprobar</b> y <b>Rechazar</b>. ' +
+            'También puedes conversar conmigo, escribir /estado o /ayuda. Las órdenes se ejecutan desde GINO en la web.',
         )
         return 'vinculado'
       }
@@ -162,7 +171,7 @@ async function atenderMensaje(
     if (await chatVinculado(database, chatId)) {
       await cliente.enviarMensaje(
         chatId,
-        'Ya estás vinculado. Te aviso aquí cuando haya algo que aprobar.',
+        'Ya estás vinculado. Puedes conversar conmigo, escribir /estado o /ayuda. También te aviso cuando haya algo que aprobar.',
       )
       return 'ya-vinculado'
     }
@@ -179,7 +188,63 @@ async function atenderMensaje(
 
   const citado = m.reply_to_message?.message_id
   if (citado && m.text?.trim()) {
-    return await cambiarRespuesta(database, cliente, chatId, citado, m.message_id, m.text)
+    const aviso = await database.withSystem((sql) =>
+      sql.maybeOne(`select id from approvals where notify_ref @> $1::jsonb limit 1`, [
+        JSON.stringify([{ chat_id: chatId, message_id: citado }]),
+      ]),
+    )
+    if (aviso || !deps.consultar)
+      return await cambiarRespuesta(database, cliente, chatId, citado, m.message_id, m.text)
+  }
+
+  if (deps.consultar && m.text?.trim()) {
+    if (!Number.isSafeInteger(updateId) || updateId < 0) return 'ignorado'
+    // Caducidad efectiva: no acumular una fila por mensaje indefinidamente.
+    await database.withSystem((sql) =>
+      sql.query(
+        "delete from system_locks where key like 'telegram:consulta:%' and expires_at < now()",
+      ),
+    )
+    // Telegram puede reenviar una actualización. No gastar cuota ni responder dos veces.
+    if (!(await acquireLock(database, `telegram:consulta:${updateId}`, String(chatId), 7 * 86400)))
+      return 'ignorado'
+    const vinculo = await database.withSystem((sql) =>
+      sql.maybeOne<{ user_id: string }>('select user_id from telegram_chats where chat_id=$1', [
+        chatId,
+      ]),
+    )
+    if (!vinculo) return 'ignorado'
+    const responder = async () => {
+      try {
+        const r = await deps.consultar!(vinculo.user_id, m.text!.slice(0, 2000))
+        // Acotar después de escapar sin cortar entidades HTML ni puntos Unicode.
+        const acotarHTML = (texto: string, max: number) => {
+          let salida = ''
+          for (const c of texto) {
+            const e = html(c)
+            if (salida.length + e.length > max) return salida + '…'
+            salida += e
+          }
+          return salida
+        }
+        await cliente.enviarMensaje(
+          chatId,
+          `<b>${acotarHTML(r.titular, 600)}</b>\n\n${acotarHTML(r.lineas.join('\n\n'), 2600)}\n\nPara ejecutar órdenes: <a href="${html(deps.urlWeb)}">GINO en la web</a>.`,
+          undefined,
+          m.message_id,
+        )
+      } catch {
+        await cliente
+          .enviarMensaje(
+            chatId,
+            'No pude completar esta consulta. Las aprobaciones siguen disponibles; vuelve a escribir o abre GINO en la web.',
+          )
+          .catch(() => {})
+      }
+    }
+    if (deps.diferirConsulta) deps.diferirConsulta(responder)
+    else await responder()
+    return 'consulta'
   }
 
   await cliente.enviarMensaje(

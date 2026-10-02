@@ -31,3 +31,12 @@ Para la operación y activación externa, consultar [OPERACION_AUTONOMA.md](OPER
 Pendientes de verificación real: cuenta/bucket R2, secretos del backup y copia de
 producción almacenada, consentimiento de YouTube, Pexels, pistas musicales y
 rotación coordinada. No confundir implementación terminada con conexiones activadas.
+
+## Ampliación solicitada: GINO y revisión integral
+
+Conversación general web/Telegram, historial de seis turnos, contexto de salud,
+límites de cuota/concurrencia y separación de acciones. Ollama opcional recibe
+JSON Schema; no se instaló ni se certifica un modelo local. Diagnóstico de GINO
+unificado con la sonda; corregida la interpretación de tendencias YouTube.
+Comparativa, cuatro comprobaciones y límites en
+[REVISION_INTEGRAL_2026-10-02.md](REVISION_INTEGRAL_2026-10-02.md).

@@ -99,7 +99,8 @@ export class OpenAiCompatProvider implements ModelProvider {
   ): Promise<CompletionResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs ?? 60_000)
-    req.signal?.addEventListener('abort', () => controller.abort())
+    if (req.signal?.aborted) controller.abort()
+    req.signal?.addEventListener('abort', () => controller.abort(), { once: true })
 
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (this.config.apiKey) headers['authorization'] = `Bearer ${this.config.apiKey}`
@@ -112,7 +113,11 @@ export class OpenAiCompatProvider implements ModelProvider {
     }
     // No todos los proveedores gratuitos soportan `response_format`. Se pide,
     // y si lo ignoran el extractor tolerante del router se encarga.
-    if (req.jsonSchema && !sinFormato) body['response_format'] = { type: 'json_object' }
+    if (req.jsonSchema && !sinFormato)
+      body['response_format'] =
+        this.name === 'ollama'
+          ? { type: 'json_schema', json_schema: { name: 'contentos', schema: req.jsonSchema } }
+          : { type: 'json_object' }
 
     let res: Response
     try {

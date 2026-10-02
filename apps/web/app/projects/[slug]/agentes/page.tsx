@@ -170,7 +170,7 @@ export default async function Agentes({ params }: ParamsProyecto) {
         <b>Cómo funciona esto por dentro.</b>
         <p>
           Encender un agente no deja nada corriendo en tu ordenador: escribe una cita en la base de
-          datos. Un reloj en la nube la mira cada minuto y, cuando toca, ejecuta el trabajo. Por eso
+          datos. Un reloj en la nube comprueba cada cinco minutos si hace falta trabajar. Por eso
           sigue funcionando con el navegador cerrado y con el portátil apagado.
         </p>
       </div>

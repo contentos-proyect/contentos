@@ -1,5 +1,11 @@
 # GINO, la puerta de entrada — diseño
 
+> **Implementación vigente al 02/10/2026:** además del catálogo de órdenes,
+> conversación general en web y Telegram con historial y estado real. Conversar
+> no ejecuta herramientas; Telegram mantiene aprobaciones y consultas, y remite
+> las órdenes a la web. No hay navegación web ni modelo local instalado.
+> Ver [REVISION_INTEGRAL_2026-10-02.md](REVISION_INTEGRAL_2026-10-02.md).
+
 Lo pidió Alberto (dueño) el 26/09/2026, con sus palabras: «un panel inicial tipo
 Claude o cualquier IA que me diga HOLA, ¿QUÉ HACEMOS?, vinculado con todo el
 proyecto y todas las funciones; GINO en mascota —un perrito, como la mascota de

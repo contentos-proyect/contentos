@@ -1,8 +1,9 @@
 import 'server-only'
 import { asProjectId, type ProjectId } from '@contentos/core'
 import { leerObjeto } from '@contentos/db'
-import { enEspera, lastHeartbeat, queueStats } from '@contentos/engine'
+import { enEspera, queueStats, systemHealth } from '@contentos/engine'
 import { db } from './engine'
+import { explicarSalud } from './salud'
 
 export async function projectAudioOriginals(projectId: ProjectId) {
   return (await db()).withProject(projectId, (sql) =>
@@ -108,8 +109,9 @@ export async function trabajosEnEspera(projectId: ProjectId): Promise<number> {
 export interface SystemStatus {
   lastTickAt: Date | null
   secondsSinceTick: number | null
-  /** El latido es la señal más importante: si muere, el sistema deja de trabajar en silencio. */
+  /** Reloj, producción, conexiones y recuperación; el latido solo no basta. */
   healthy: boolean
+  diagnostico: ReturnType<typeof explicarSalud>
   queue: { ready: number; running: number; dead: number }
   pendingApprovals: number
   usingLocalDb: boolean
@@ -117,30 +119,16 @@ export interface SystemStatus {
 
 export async function systemStatus(): Promise<SystemStatus> {
   const database = await db()
-  const at = await lastHeartbeat(database, 'tick')
+  const health = await systemHealth(database)
   const queue = await queueStats(database)
   const approvals = await database.withSystem((sql) =>
     sql.one<{ n: string }>(`select count(*)::text as n from approvals where status = 'pending'`),
   )
-  // Con el reloj bajo demanda, un latido de hace una hora suele ser «no había
-  // nada que hacer», y hasta el 27/09/2026 esto decía «el latido está parado»
-  // casi siempre —GINO lo repetía—. Lo que delata un fallo es trabajo vencido
-  // sin drenar; es el mismo criterio que la sonda de `/api/worker/tick`.
-  const vencidos = await database.withSystem((sql) =>
-    sql.one<{ n: string }>(
-      `select ((select count(*) from jobs j join projects p on p.id = j.project_id
-                 where p.status = 'active' and j.state = 'ready' and j.queue <> 'heavy'
-                   and j.run_after < now() - interval '30 minutes')
-             + (select count(*) from schedules s join projects p on p.id = s.project_id
-                 where p.status = 'active' and s.enabled
-                   and s.next_run_at < now() - interval '45 minutes'))::text as n`,
-    ),
-  )
-  const seconds = at ? Math.round((Date.now() - at.getTime()) / 1000) : null
   return {
-    lastTickAt: at,
-    secondsSinceTick: seconds,
-    healthy: at !== null && Number(vencidos.n) === 0,
+    lastTickAt: health.lastTick,
+    secondsSinceTick: health.ageSeconds,
+    healthy: health.healthy,
+    diagnostico: explicarSalud(health),
     queue,
     pendingApprovals: Number(approvals.n),
     usingLocalDb: !process.env['DATABASE_URL'],
@@ -1758,6 +1746,21 @@ export async function estadoGeneral(): Promise<EstadoGeneral> {
     return { animo: 'alerta', motivo: grave.titulo, ...(proyecto ? { proyecto } : {}) }
   }
 
+  const activos = await database.withSystem((sql) =>
+    sql.one<{ n: string; total: string }>(
+      `select count(*) filter (where status = 'active')::text as n, count(*)::text as total from projects`,
+    ),
+  )
+  if (Number(activos.total) === 0)
+    return { animo: 'dormido', motivo: 'Crea tu primer proyecto para empezar.' }
+  if (Number(activos.n) === 0) return { animo: 'dormido', motivo: 'No hay ningún proyecto activo.' }
+
+  const health = await systemHealth(database)
+  if (!health.healthy) {
+    const diagnostico = explicarSalud(health)
+    return { animo: 'alerta', motivo: diagnostico.lineas[0] ?? diagnostico.titular }
+  }
+
   const trabajo = await database.withSystem((sql) =>
     sql.one<{ n: string }>(
       `select count(*)::text as n from jobs where state in ('running', 'ready')`,
@@ -1782,16 +1785,6 @@ export async function estadoGeneral(): Promise<EstadoGeneral> {
       motivo: `Publicó «${publicado.titulo}»`,
       proyecto: publicado.proyecto,
     }
-  }
-
-  const activos = await database.withSystem((sql) =>
-    sql.one<{ n: string; total: string }>(
-      `select count(*) filter (where status = 'active')::text as n, count(*)::text as total
-         from projects`,
-    ),
-  )
-  if (Number(activos.total) > 0 && Number(activos.n) === 0) {
-    return { animo: 'dormido', motivo: 'No hay ningún proyecto activo.' }
   }
 
   return { animo: 'bien', motivo: 'Todo en orden.' }

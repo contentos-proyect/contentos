@@ -128,6 +128,8 @@ export class ModelRouter {
     let intentos = 0
 
     for (const provider of cadena) {
+      if (req.signal?.aborted)
+        throw new ContentOsError('Petición de modelo cancelada', { class: 'retryable' })
       if (intentos >= this.maxAttempts) break
       intentos++
       let resultado: CompletionResult | undefined

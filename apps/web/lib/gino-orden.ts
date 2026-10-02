@@ -12,6 +12,7 @@ import {
   buscarFicha,
   detectaSecreto,
   enmascararSecretos,
+  preguntaAbierta,
   entenderConModelo,
   necesitaConfirmacion,
   suficiente,
@@ -57,6 +58,7 @@ import { db, engineDeps, latido, modelRouter } from './engine'
 import { guardarConfig, horizontePilotoValido, leerConfig, type ProjectConfig } from './config'
 import { encenderPiloto } from './piloto'
 import { responderLectura } from './gino'
+import { consultaInformativa } from './gino-consulta'
 import {
   avisos,
   estadoGeneral,
@@ -87,6 +89,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export interface RespuestaGino {
+  modo?: 'consulta'
   titular: string
   lineas: string[]
   enlace: { href: string; texto: string } | null
@@ -1154,6 +1157,8 @@ export async function hablar(
   }
 
   const proyectosResumen = await listProjects()
+  if (preguntaAbierta(enmascarado))
+    return consultaInformativa(usuario.id, enmascarado, proyectoActual ? { proyectoActual } : {})
   const proyectos = proyectosResumen.map((p) => ({ slug: p.slug, name: p.name }))
   const contexto: ContextoOrden = {
     proyectos,
@@ -1170,22 +1175,7 @@ export async function hablar(
 
   const orden = await entenderConModelo(enmascarado, contexto, modelo)
   if (!orden || orden.pasos.length === 0) {
-    const respuesta: RespuestaGino = {
-      titular: 'No te he entendido.',
-      lineas: [
-        'Prueba con algo como «nuevo proyecto para…», «qué se ha publicado hoy» o «prepara contenido para…».',
-      ],
-      enlace: null,
-    }
-    await guardarTurno({
-      usuario,
-      proyectoId: null,
-      pregunta: enmascarado,
-      respuesta,
-      orden: null,
-      estado: 'respondido',
-    })
-    return respuesta
+    return consultaInformativa(usuario.id, enmascarado, proyectoActual ? { proyectoActual } : {})
   }
 
   // Un saludo no necesita proyecto: con varios proyectos, resolverProyecto()

@@ -682,6 +682,7 @@ export async function responderLectura(
         (c) => c.status === 'connected' && c.platform !== 'dry-run',
       ).length
       const lineas = [
+        ...s.diagnostico.lineas,
         s.secondsSinceTick === null
           ? 'El latido nunca ha sonado: el reloj no está activo todavía.'
           : `Último latido ${hace(s.lastTickAt)}.`,
@@ -699,11 +700,7 @@ export async function responderLectura(
           : '',
         s.usingLocalDb ? 'Estás sobre la base local, no la de producción.' : '',
       ].filter(Boolean)
-      return con(
-        s.healthy ? 'Todo en orden.' : 'Algo no va: hay trabajo vencido que nadie ha hecho.',
-        lineas,
-        AJUSTES,
-      )
+      return con(s.diagnostico.titular, lineas, AJUSTES)
     }
 
     case 'biblioteca': {

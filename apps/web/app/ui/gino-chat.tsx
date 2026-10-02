@@ -76,7 +76,7 @@ export function GinoChat({
           name="pregunta"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder="vamos a hacer un nuevo proyecto, prepara contenido, programa la investigación…"
+          placeholder="Pregúntame algo, explícame una idea, prepara contenido o programa la investigación…"
           aria-label="Dile algo a GINO"
         />
         <div className="gino-caja-pie">

@@ -115,8 +115,9 @@ export default async function Inicio() {
             <div className="aviso warn">
               <b>El sistema todavía no ha dado señales de vida.</b>
               <p>
-                En producción lo despierta un reloj cada minuto. Aquí, en local, pulsa{' '}
-                <b>Trabajar ahora</b> o deja corriendo <code>npm run worker</code> en otra terminal.
+                En producción un reloj comprueba cada cinco minutos si hace falta trabajar. Aquí, en
+                local, pulsa <b>Trabajar ahora</b> o deja corriendo <code>npm run worker</code> en
+                otra terminal.
               </p>
             </div>
           )}

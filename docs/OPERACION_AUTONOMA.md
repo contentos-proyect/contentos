@@ -14,7 +14,7 @@ No hay Vercel Cron de respaldo. Cerrar el navegador no detiene el sistema.
 - Recuperación: solo `content.social`, `research.enrich`, `video.render`; errores transitorios, menos de 48 horas, espera una hora, máximo dos recuperaciones y tres trabajos por tick. No cancela permisos ni repite publicaciones/comentarios. No revive ejecuciones canceladas ni obsoletas respecto a una posterior.
 - `integration_health` se actualiza desde resultados reales de conexiones, biblioteca, comentarios, métricas, competencia y tendencias. El centro de agentes muestra el resultado, la fecha y los fallos consecutivos.
 - Audio: elegir una voz original en Agentes → Audio → Limpiar voz. FFmpeg conserva el original y guarda una derivada reutilizable. Los filtros son de voz, no mastering musical.
-- Tendencias: YouTube `videos.list(chart=mostPopular)`, región VE por defecto (parámetro `region`), 25 resultados y una muestra diaria. Solo títulos que coinciden con `content.topics` alimentan la investigación. Diferencias de visitas requieren dos muestras; popularidad regional no equivale a eficacia para la marca. Instagram/TikTok/sonidos no se simulan.
+- Tendencias: YouTube `videos.list(chart=mostPopular)`, región VE por defecto (parámetro `region`), 25 resultados y una muestra diaria. Solo títulos que coinciden con `content.topics` alimentan la investigación. Diferencias de visitas requieren dos muestras. Desde el 21/07/2025 esa selección es de música, cine y videojuegos: **no es un ranking general del nicho de la marca**. Instagram/TikTok/sonidos no se simulan. Fuente: [historial oficial de YouTube](https://developers.google.com/youtube/v3/revision_history?hl=en).
 
 ## R2 privado — requiere configuración externa
 

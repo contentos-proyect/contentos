@@ -16,6 +16,9 @@ it('no convierte estadísticas ausentes en visitas ni inventa IDs', () => {
       items: [
         { id: 'dQw4w9WgXcQ', snippet: { title: 'x' }, statistics: { viewCount: '20' } },
         { id: 'dQw4w9WgXcQ', snippet: { title: 'x' } },
+        { id: 'dQw4w9WgXcQ', snippet: { title: 'x' }, statistics: { viewCount: null } },
+        { id: 'dQw4w9WgXcQ', snippet: { title: 'x' }, statistics: { viewCount: '' } },
+        null,
       ],
     }),
   ).toEqual([{ id: 'dQw4w9WgXcQ', title: 'x', views: 20, likes: null }])

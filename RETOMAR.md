@@ -22,6 +22,11 @@ de producción requieren accesos externos y comprobación real, aún pendientes.
 Se actualiza Next.js a 16.3.8 por avisos de seguridad; las dependencias de producción
 no muestran vulnerabilidades en `npm audit --omit=dev`. Hay dos avisos moderados
 del entorno de pruebas Vitest; no se hizo una migración mayor a ciegas.
+El simulacro real de backup pasó en `85f62c7`: exportación cifrada y restauración
+aislada de 53 tablas. No es todavía backup de producción. GINO incorpora consultas
+generales en web/Telegram con historial y salud real; órdenes/permisos siguen en
+el catálogo confirmado. No hay IA local instalada. Ver
+[REVISION_INTEGRAL_2026-10-02.md](docs/REVISION_INTEGRAL_2026-10-02.md).
 
 **Lo que sigue conserva la instantánea histórica del 14/09; no usar sus cifras o
 bloqueadores como estado actual.** La cronología posterior está en §17.
@@ -777,6 +782,27 @@ según qué:
 ---
 
 ## 17. Próximas acciones prioritarias
+
+> **02/10 07:05 UTC — prueba real de recuperación:** el tick recuperó el último
+> `plan.cycle` fallido y terminó `succeeded`. `social` y `pieza` terminaron sin
+> producir: no había guion de esa vuelta, y ahora no reutilizan uno antiguo.
+> Cero fallos consecutivos del plan; siguen diez trabajos muertos recientes y
+> conexiones/backup pendientes. No confundir este éxito sin pieza con un render
+> completo con clips. Verificación local final: 1.450 pruebas, lint/tipos/formato
+> y build satisfactorios, 28 tareas; casos de Telegram de caducidad/suplantación
+> comprobados también. Auditoría de dependencias de producción: cero avisos.
+> Limpieza Vercel: retirados despliegues cancelado 85f62c7 y antiguos ffba3cf/c799c15;
+> conservados producción cbb7c02 y respaldo 23d0bd3 antes de subir GINO.
+
+> **02/10 — GINO e investigación:** Alberto pide asistente general y Telegram.
+> Conversación informativa compartida, historial, salud real, diez consultas/5 min,
+> bloqueo por usuario, secretos rechazados/enmascarados y mensajes deduplicados.
+> `/estado` y `/ayuda` disponibles. Ninguna conversación ejecuta herramientas;
+> los botones anteriores se conservan. No hay navegación web ni Ollama funcionando.
+> El catálogo web ya tiene cobertura de ejecución: la nota del 27/09 «todavía no
+> implementado» es histórica. Cuatro comprobaciones y comparativa en la revisión.
+> CI/simulacro PostgreSQL de `85f62c7` confirmados satisfactorios (53 tablas);
+> correos de `cbb7c02`/`23d0bd3` son fallos anteriores corregidos.
 
 > **02/10 — Codex, ejecución autorizada de la auditoría:** Alberto pide resolver
 > los once puntos y cualquier defecto crítico relacionado, cuidando el límite

@@ -52,7 +52,9 @@ jobs:
       # Aquí viven los canarios de aislamiento. No necesitan servicios: PGlite
       # levanta un Postgres real dentro del proceso de Node.
       #
-      # Si algo de esto se pone rojo, NO se despliega. Un fallo de aislamiento
+      # Si algo se pone rojo, no debe promoverse como versión verificada.
+      # Vercel despliega desde Git por separado: esto no es una compuerta técnica.
+      # Un fallo de aislamiento
       # no lanza excepción en producción: devuelve datos de más, en silencio.
       - name: Verificación (la misma orden que en local)
         run: npm run verify

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { ClienteTelegram, Teclado } from './telegram'
@@ -175,10 +175,74 @@ beforeEach(async () => {
     await sql.query('delete from approvals')
     await sql.query('delete from comments')
     await sql.query('delete from runs')
+    await sql.query("delete from system_locks where key like 'telegram:consulta:%'")
   })
 })
 
 describe('vincular el chat', () => {
+  it('conversa solo con el usuario vinculado y no repite actualizaciones', async () => {
+    await vincular()
+    const consultar = vi.fn(async () => ({
+      titular: 'Una explicación',
+      lineas: ['Información, no acciones.'],
+    }))
+    const d = { ...deps(), consultar }
+    await h.db.withSystem((sql) =>
+      sql.query(
+        "insert into system_locks(key,holder,expires_at) values('telegram:consulta:caducada','fixture',now()-interval '1 day')",
+      ),
+    )
+    expect(await atenderTelegram(mensaje(EXTRANO, 'explícame una idea'), d)).toBe('ignorado')
+    expect(consultar).not.toHaveBeenCalled()
+    const suplantado = mensaje(CHAT, 'hola')
+    suplantado.message!.from!.id = EXTRANO
+    expect(await atenderTelegram(suplantado, d)).toBe('ignorado')
+    expect(await atenderTelegram(mensaje(CHAT, 'explícame una idea'), d)).toBe('consulta')
+    expect(await atenderTelegram(mensaje(CHAT, 'explícame una idea'), d)).toBe('ignorado')
+    expect(consultar).toHaveBeenCalledOnce()
+    expect(consultar).toHaveBeenCalledWith(USUARIO, 'explícame una idea')
+    expect(decisiones).toHaveLength(0)
+    expect(
+      await h.db.withSystem((sql) =>
+        sql.maybeOne("select key from system_locks where key='telegram:consulta:caducada'"),
+      ),
+    ).toBeNull()
+  })
+  it('contestar a GINO conversa, pero contestar a un aviso conserva la edición sin aprobar', async () => {
+    await vincular()
+    const consultar = vi.fn(async () => ({
+      titular: 'Sigo la conversación',
+      lineas: ['Sin ejecutar.'],
+    }))
+    const d = { ...deps(), consultar }
+    expect(await atenderTelegram(contestaA(CHAT, 77777, '¿y por qué?'), d)).toBe('consulta')
+    await respuestaAvisada()
+    const editar = contestaA(CHAT, AVISO, 'Sí, disponible.')
+    editar.update_id = 4
+    expect(await atenderTelegram(editar, d)).toBe('respuesta-cambiada')
+    expect(consultar).toHaveBeenCalledOnce()
+    expect(decisiones).toHaveLength(0)
+  })
+  it('la consulta diferida contesta rápido al webhook y limita HTML sin inyectar etiquetas', async () => {
+    await vincular()
+    let trabajo: (() => Promise<void>) | undefined
+    const consultar = vi.fn(async () => ({
+      titular: '<script>texto</script>',
+      lineas: ['<'.repeat(6000)],
+    }))
+    const d = {
+      ...deps(),
+      consultar,
+      diferirConsulta: (f: () => Promise<void>) => {
+        trabajo = f
+      },
+    }
+    expect(await atenderTelegram(mensaje(CHAT, 'explícame algo'), d)).toBe('consulta')
+    expect(consultar).not.toHaveBeenCalled()
+    await trabajo!()
+    expect(tg.mensajes.at(-1)!.texto).not.toContain('<script>')
+    expect(tg.mensajes.at(-1)!.texto.length).toBeLessThan(4096)
+  })
   it('con un código válido, el chat queda vinculado a su usuario', async () => {
     await vincular()
     const fila = await h.db.withSystem((sql) =>
