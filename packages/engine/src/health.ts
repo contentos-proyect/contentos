@@ -71,8 +71,11 @@ export async function systemHealth(db: Db) {
     ),
   )
   const lastTick = r.at ? new Date(r.at) : null
+  // El reloj limita llamadas a 15 min (inline) o 60 min (heavy).
+  // Una ventana de 10 min marcaría fallo durante pausas deliberadas de ahorro.
+  // Los trabajos vencidos se evalúan por separado y nunca quedan ocultos.
   const clockHealthy =
-    !!lastTick && Date.now() - lastTick.getTime() < 10 * 60_000 && Number(r.vencidos) === 0
+    !!lastTick && Date.now() - lastTick.getTime() < 75 * 60_000 && Number(r.vencidos) === 0
   const productionHealthy =
     Number(r.plan_failures) === 0 && Number(r.dead) === 0 && Number(r.heavy) === 0
   const integrationsHealthy = Number(r.integrations) === 0

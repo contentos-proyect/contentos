@@ -46,6 +46,10 @@ describe('salud real', () => {
     await h.db.withSystem((sql) =>
       sql.query("update system_heartbeat set at=now()-interval '20 minutes' where key='tick'"),
     )
+    expect((await systemHealth(h.db)).clockHealthy).toBe(true)
+    await h.db.withSystem((sql) =>
+      sql.query("update system_heartbeat set at=now()-interval '90 minutes' where key='tick'"),
+    )
     expect((await systemHealth(h.db)).clockHealthy).toBe(false)
   })
   it('persistencia por integración; no confunde falta de publicaciones con autorización', async () => {

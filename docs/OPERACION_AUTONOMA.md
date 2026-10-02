@@ -10,6 +10,7 @@ No hay Vercel Cron de respaldo. Cerrar el navegador no detiene el sistema.
 - Un ciclo sin hueco no recupera guiones antiguos ni gasta en textos sociales.
 - Social reutiliza copias existentes; sin modelos copia y recorta el guion aprobado por los guardarraíles. No añade datos.
 - `GET /api/worker/tick` separa `clockHealthy`, `productionHealthy`, `integrationsHealthy` y `backupHealthy`. `healthy` exige todas. Un fallo histórico no desaparece porque el reloj siga latiendo.
+- La frescura del reloj usa el último tick efectivo con margen de 75 minutos: las llamadas se espacian deliberadamente 15/60 minutos para ahorrar. Los trabajos inline vencidos y horarios atrasados tienen sus propias ventanas menores; no se ocultan por ese margen. Sin actividad durante más tiempo no hay prueba reciente del reloj, aunque esté en reposo.
 - Recuperación: solo `content.social`, `research.enrich`, `video.render`; errores transitorios, menos de 48 horas, espera una hora, máximo dos recuperaciones y tres trabajos por tick. No cancela permisos ni repite publicaciones/comentarios. No revive ejecuciones canceladas ni obsoletas respecto a una posterior.
 - `integration_health` se actualiza desde resultados reales de conexiones, biblioteca, comentarios, métricas, competencia y tendencias. El centro de agentes muestra el resultado, la fecha y los fallos consecutivos.
 - Audio: elegir una voz original en Agentes → Audio → Limpiar voz. FFmpeg conserva el original y guarda una derivada reutilizable. Los filtros son de voz, no mastering musical.
