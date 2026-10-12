@@ -26,7 +26,9 @@ Alberto autorizó publicar el 12/10. Se revisaron también los cambios de Crear
 vídeos del 05/10: 623 pruebas de agentes y 70 del motor aprobadas; Supabase ya
 tiene las columnas necesarias. Commit del estudio: `314e517`; rediseño: `06c1b77`.
 GitHub CI del rediseño terminó en verde (ejecución `38276041542`). Vercel sirve
-`06c1b77` en el dominio principal: `dpl_CKSXkz8SMYdvtgiTqim2i8YNCtoS`, READY.
+el rediseño de `06c1b77` en el dominio principal. Los commits posteriores sólo
+actualizan documentación; pueden generar otro despliegue del mismo código.
+Consultar el alias para su identificador vigente, no tomar el ID inicial como fijo.
 Se conserva como único respaldo `dpl_6fdEXarjTnLYbDRGeL1X7ZTykbgp` (`11c52b8`).
 Acceso rediseñado comprobado en producción; icono HTTP 200 y cookie inventada
 rechazada con 307 a `/login`. La revisión interior autenticada fue local.

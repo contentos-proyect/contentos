@@ -104,8 +104,10 @@ completa de GitHub terminó correctamente:
 Se inició el despliegue desde esa referencia exacta mediante la API existente de
 Vercel, porque el envío a Git no había creado un despliegue automático.
 
-El alias `contentos-web.vercel.app` sirve el despliegue READY
-`dpl_CKSXkz8SMYdvtgiTqim2i8YNCtoS`. Se comprobó el acceso rediseñado en el navegador
+El alias `contentos-web.vercel.app` sirve el rediseño verificado de `06c1b77`.
+El primer despliegue fue `dpl_CKSXkz8SMYdvtgiTqim2i8YNCtoS`, READY; los commits
+posteriores sólo de documentación pueden reemplazarlo con el mismo código.
+El identificador vigente se obtiene del alias de Vercel. Se comprobó el acceso rediseñado en el navegador
 de producción y se guardó `publicado-acceso.jpg` en la carpeta local de capturas.
 El icono devuelve HTTP 200 y una cookie inventada recibe 307 hacia `/login`.
 No había sesión de propietario en ese navegador: no se afirma una revisión
