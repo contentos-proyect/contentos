@@ -4,6 +4,7 @@ import { envolver } from '../content/guardrails'
 import { CATALOGO, buscarFicha, type ArgDef, type FichaCatalogo } from './catalogo'
 import { entender, normalizarFrase, suficiente } from './intencion'
 import type { ModeloDeTexto } from './traductor'
+import { temasDePedidoVideo } from './pedido-videos'
 
 /**
  * GINO · entender una ORDEN, no solo una pregunta.
@@ -306,6 +307,19 @@ function porReglas(texto: string, contexto: ContextoOrden): ResultadoReglas {
     }
   }
 
+  const temasVideo = temasDePedidoVideo(original)
+  if (temasVideo) {
+    return {
+      alta: true,
+      orden: {
+        proyecto,
+        pasos: [{ tipo: 'crear_videos', args: { temas: temasVideo } }],
+        soloLectura: false,
+        porque: 'Encargo explícito de vídeos; requiere confirmación de las opciones',
+        fuente: 'reglas',
+      },
+    }
+  }
   const handles = extraerHandles(original)
   const urls = extraerUrlsDePerfil(original)
   const cuentas = [...handles, ...urls]

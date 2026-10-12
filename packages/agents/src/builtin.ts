@@ -50,6 +50,13 @@ import { createMaterialLibre } from './biblioteca/material'
 import { createMediaEstilo } from './media/estilo'
 import { createVigilarCompetencia } from './competencia/vigilar'
 import { createTendencias } from './tendencias/recoger'
+import {
+  createEstudioGuion,
+  createMuestraVoz,
+  ESTUDIO_WORKFLOW,
+  MUESTRA_VOZ_WORKFLOW,
+} from './video/estudio'
+import { createRevisionEstudio } from './video/revision'
 import { createAnalyticsCollect, learningAnalyze, type LearningDeps } from './learning/handlers'
 import {
   createPlanDraft,
@@ -235,6 +242,20 @@ export function createRegistry({
   comentarios,
 }: RegistryDeps = {}): HandlerRegistry {
   const registry = new HandlerRegistry()
+    .register('studio.script', {
+      handler: createEstudioGuion(content),
+      description: 'Prepara el guion del encargo con controles de contenido',
+    })
+    .register('studio.verify', {
+      handler: createRevisionEstudio(),
+      description: 'Decodifica el archivo final y comprueba vídeo, audio, formato y duración',
+    })
+    .register('studio.voice', {
+      handler: createMuestraVoz(
+        media ? { voz: media.stack.speech, quota: media.quota, allowPaid: false } : {},
+      ),
+      description: 'Muestra breve de la voz elegida',
+    })
     .register('system.heartbeat', {
       handler: systemHeartbeat,
       description: 'Registra que el sistema sigue trabajando',
@@ -1269,6 +1290,8 @@ export const TRENDS_WORKFLOW = parseWorkflowSpec({
 })
 
 export const BUILTIN_WORKFLOWS = [
+  ESTUDIO_WORKFLOW,
+  MUESTRA_VOZ_WORKFLOW,
   AUDIO_WORKFLOW,
   TRENDS_WORKFLOW,
   MAINTENANCE_WORKFLOW,

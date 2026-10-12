@@ -389,6 +389,16 @@ export const CATALOGO: FichaCatalogo[] = [
     ejemplo: 'monta el vídeo del guion',
   },
   {
+    tipo: 'crear_videos',
+    titulo: 'Crear vídeos por encargo',
+    descripcion:
+      'Preparar de uno a cinco vídeos sobre temas explícitos. No publica. Usa 30 s, vertical, sin narración ni música, material propio y sin textos de redes; las demás opciones se eligen en Crear vídeos.',
+    ambito: 'proyecto',
+    riesgo: 'confirmar',
+    args: { temas: listaAnclada('de uno a cinco temas explícitos, literales de la frase') },
+    ejemplo: 'crea vídeos: ropa infantil; cuidado de prendas',
+  },
+  {
     tipo: 'planificar',
     titulo: 'Planificar',
     descripcion: 'trazar o repasar el plan de los próximos treinta días',

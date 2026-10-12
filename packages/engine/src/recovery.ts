@@ -1,9 +1,74 @@
 import type { Db } from '@contentos/db'
-import { asProjectId, asRunId } from '@contentos/core'
+import { asProjectId, asRunId, type ProjectId } from '@contentos/core'
 import { advanceRun } from './runner'
 
 // Solo operaciones que guardan por identidad y pueden repetirse sin envío externo.
 export const RECUPERABLES = ['content.social', 'research.enrich', 'video.render']
+
+/** Reanudación manual del encargo, nunca de una publicación. Conserva los pasos correctos. */
+export async function retryStudioRun(
+  db: Db,
+  projectId: ProjectId,
+  runId: string,
+): Promise<boolean> {
+  const ok = await db.withProject(projectId, async (sql) => {
+    const run = await sql.maybeOne(
+      `select r.id from runs r join projects p on p.id=r.project_id
+       where r.id=$1 and r.workflow_key='video.studio' and r.status='failed'
+       and not r.cancel_requested and p.status='active' for update of r`,
+      [runId],
+    )
+    if (!run) return false
+    const steps = await sql.query<{ uses: string; status: string }>(
+      'select uses,status from run_steps where run_id=$1',
+      [runId],
+    )
+    const seguros = [
+      'studio.script',
+      'library.stock',
+      'content.social',
+      'video.plan_script',
+      'video.render',
+      'studio.verify',
+    ]
+    if (steps.some((s) => !seguros.includes(s.uses) || s.status === 'running')) return false
+    const jobs = await sql.query<{ id: string; step_key: string; recovery_count: number }>(
+      `select j.id,s.step_key,j.recovery_count from jobs j join run_steps s
+       on s.run_id::text=j.payload->>'runId' and s.step_key=j.payload->>'stepKey'
+       where s.run_id=$1 and s.status='failed' and j.state='dead'`,
+      [runId],
+    )
+    if (!jobs.length || jobs.some((j) => j.recovery_count >= 3)) return false
+    for (const j of jobs) {
+      await sql.query(
+        `update jobs set state='ready',attempts=0,run_after=now(),finished_at=null,last_error=null,recovered_at=now(),recovery_count=recovery_count+1 where id=$1`,
+        [j.id],
+      )
+      await sql.query(
+        `update run_steps set status='ready',attempt=0,error=null,finished_at=null,lease_until=null,locked_by=null where run_id=$1 and step_key=$2`,
+        [runId, j.step_key],
+      )
+      await sql.query(
+        'update dead_letters set resolved_at=now() where job_id=$1 and resolved_at is null',
+        [j.id],
+      )
+    }
+    await sql.query(
+      `update run_steps set status='pending',finished_at=null where run_id=$1 and status='skipped'`,
+      [runId],
+    )
+    await sql.query(`update runs set status='running',error=null,finished_at=null where id=$1`, [
+      runId,
+    ])
+    await sql.query(
+      `insert into events(project_id,kind,severity,actor,summary,data) values($1,'studio.retry','info','user:studio','Reintento manual de los pasos fallidos del vídeo',$2)`,
+      [projectId, JSON.stringify({ runId })],
+    )
+    return true
+  })
+  if (ok) await advanceRun(db, projectId, asRunId(runId))
+  return ok
+}
 
 export async function recoverDeadJobs(db: Db, limit = 3): Promise<number> {
   const candidatos = await db.withSystem((sql) =>

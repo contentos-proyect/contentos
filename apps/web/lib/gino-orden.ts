@@ -1,4 +1,5 @@
 import 'server-only'
+import { randomUUID } from 'node:crypto'
 import { isRedirectError } from 'next/dist/client/components/redirect-error'
 import { getURLFromRedirectError } from 'next/dist/client/components/redirect'
 import {
@@ -59,6 +60,8 @@ import { guardarConfig, horizontePilotoValido, leerConfig, type ProjectConfig } 
 import { encenderPiloto } from './piloto'
 import { responderLectura } from './gino'
 import { consultaInformativa } from './gino-consulta'
+import { encolarEstudio } from './estudio'
+import { validarEncargoVideo } from '@contentos/agents'
 import {
   avisos,
   estadoGeneral,
@@ -178,6 +181,8 @@ export function describirPaso(paso: PasoOrden): string {
   const ficha = buscarFicha(paso.tipo)
   const titulo = ficha?.titulo ?? paso.tipo
   switch (paso.tipo) {
+    case 'crear_videos':
+      return `Preparar vídeos sobre: ${(paso.args['temas'] as string[] | undefined)?.join('; ') ?? ''}. Vertical, 30 s objetivo, sin voz ni música, material propio. No publica`
     case 'crear_proyecto':
       return `Crear el proyecto «${String(paso.args['nombre'] ?? '')}»`
     case 'competidores':
@@ -451,6 +456,7 @@ async function ejecutarPasos(
   orden: Orden,
   proyectoSlugInicial: string | null,
   actor: string,
+  encargoId?: string,
 ): Promise<PasoResultado[]> {
   const resultados: PasoResultado[] = []
   let slug = proyectoSlugInicial
@@ -478,7 +484,7 @@ async function ejecutarPasos(
       break
     }
 
-    const r = await ejecutarPaso(paso, proyecto, actor)
+    const r = await ejecutarPaso(paso, proyecto, actor, encargoId)
     resultados.push(r)
     if (!r.ok) break
   }
@@ -629,6 +635,7 @@ async function ejecutarPaso(
   paso: PasoOrden,
   proyecto: ProjectSummary,
   actor: string,
+  encargoId?: string,
 ): Promise<PasoResultado> {
   const fdBase = () => {
     const fd = new FormData()
@@ -639,6 +646,41 @@ async function ejecutarPaso(
 
   try {
     switch (paso.tipo) {
+      case 'crear_videos': {
+        const temas = paso.args['temas']
+        if (
+          !Array.isArray(temas) ||
+          !temas.length ||
+          temas.length > 5 ||
+          temas.some((t) => typeof t !== 'string')
+        )
+          return {
+            tipo: paso.tipo,
+            ok: false,
+            motivo: 'Indica de uno a cinco temas separados por punto y coma',
+          }
+        const encargos = temas.map((texto) =>
+          validarEncargoVideo({
+            texto,
+            modo: 'tema',
+            durationS: 30,
+            estilo: 'claro',
+            voz: false,
+            subtitulos: false,
+            musica: false,
+            material: 'biblioteca',
+            formato: '9:16',
+            plataformas: [],
+          }),
+        )
+        await encolarEstudio(await db(), proyecto.id, encargoId ?? randomUUID(), encargos)
+        await tick(await engineDeps(), latido({ batch: 5, lanes: ['inline'], budgetMs: 20_000 }))
+        return {
+          tipo: paso.tipo,
+          ok: true,
+          motivo: `${encargos.length} vídeo(s) en cola. Sigue el avance en Crear vídeos; no se han publicado`,
+        }
+      }
       case 'competidores': {
         const cuentas = (paso.args['cuentas'] as string[] | undefined) ?? []
         const config = await leerConfig(proyecto.id)
@@ -1272,7 +1314,13 @@ export async function hablar(
     const respuesta: RespuestaGino = {
       titular: '¿Lo hago?',
       lineas: pasos,
-      enlace: null,
+      enlace:
+        orden.pasos.some((p) => p.tipo === 'crear_videos') && proyecto
+          ? {
+              href: `/projects/${proyecto.slug}/crear-videos`,
+              texto: 'Cambiar las opciones en Crear vídeos',
+            }
+          : null,
       pasos,
     }
     const turnoId = await guardarTurno({
@@ -1365,7 +1413,7 @@ export async function ejecutar(usuario: Usuario, turnoId: string): Promise<Resul
   // marcado como «hecha»: se apunta como un paso fallido más, con su motivo.
   let resultados: PasoResultado[]
   try {
-    resultados = await ejecutarPasos(turno.orden, slugInicial, `user:${usuario.email}`)
+    resultados = await ejecutarPasos(turno.orden, slugInicial, `user:${usuario.email}`, turnoId)
   } catch (err) {
     resultados = [
       {

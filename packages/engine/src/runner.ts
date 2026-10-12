@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { randomUUID } from 'node:crypto'
 import {
   ContentOsError,
   DEFAULT_POLICY,
@@ -24,6 +26,7 @@ import {
 import { createProjectScope } from '@contentos/core/internal'
 import type { Db, Sql } from '@contentos/db'
 import { recordIntegration } from './health'
+import { acquireLock, releaseLock } from './locks'
 import type { HandlerRegistry } from './registry'
 import {
   capabilitiesForStep,
@@ -71,37 +74,104 @@ function originOf(trigger: RunTrigger): Origin {
 }
 
 export async function createRun(db: Db, opts: CreateRunOptions): Promise<RunId | null> {
+  const runId = await db.withProject(opts.projectId, (sql) => insertRun(sql, opts))
+  if (runId) await advanceRun(db, opts.projectId, runId)
+  return runId
+}
+
+async function insertRun(sql: Sql, opts: CreateRunOptions): Promise<RunId | null> {
   const spec = opts.spec
-  const runId = await db.withProject(opts.projectId, async (sql) => {
-    const run = await sql.maybeOne<{ id: string }>(
-      `insert into runs (project_id, workflow_key, workflow_version, spec, trigger, priority, idempotency_key, status)
+  const run = await sql.maybeOne<{ id: string }>(
+    `insert into runs (project_id, workflow_key, workflow_version, spec, trigger, priority, idempotency_key, status)
        values ($1,$2,$3,$4,$5,$6,$7,'pending')
        on conflict do nothing
        returning id`,
-      [
-        opts.projectId,
-        spec.key,
-        spec.version,
-        JSON.stringify(spec),
-        JSON.stringify({ ...opts.trigger, input: opts.input ?? {} }),
-        opts.priority ?? 5,
-        opts.idempotencyKey ?? null,
-      ],
-    )
-    if (!run) return null // colisión de idempotencia: ya existe ese run
+    [
+      opts.projectId,
+      spec.key,
+      spec.version,
+      JSON.stringify(spec),
+      JSON.stringify({ ...opts.trigger, input: opts.input ?? {} }),
+      opts.priority ?? 5,
+      opts.idempotencyKey ?? null,
+    ],
+  )
+  if (!run) return null // colisión de idempotencia: ya existe ese run
 
-    for (const step of spec.steps) {
-      await sql.query(
-        `insert into run_steps (run_id, project_id, step_key, uses, lane, priority, max_attempts)
+  for (const step of spec.steps) {
+    await sql.query(
+      `insert into run_steps (run_id, project_id, step_key, uses, lane, priority, max_attempts)
          values ($1,$2,$3,$4,$5,$6,$7)`,
-        [run.id, opts.projectId, step.key, step.uses, step.lane, step.priority, step.retries + 1],
-      )
-    }
-    return asRunId(run.id)
-  })
+      [run.id, opts.projectId, step.key, step.uses, step.lane, step.priority, step.retries + 1],
+    )
+  }
+  return asRunId(run.id)
+}
 
-  if (runId) await advanceRun(db, opts.projectId, runId)
-  return runId
+/** Lote atómico, limitado y repetible. No ejecuta los pasos ni publica. */
+export async function createRunBatch(db: Db, items: CreateRunOptions[]): Promise<RunId[]> {
+  const first = items[0]
+  if (
+    !first ||
+    items.length > 5 ||
+    items.some(
+      (o) => o.projectId !== first.projectId || o.spec.key !== first.spec.key || !o.idempotencyKey,
+    ) ||
+    new Set(items.map((o) => o.idempotencyKey)).size !== items.length
+  ) {
+    throw new Error('El lote debe tener entre uno y cinco encargos del mismo proyecto y flujo')
+  }
+  const lockKey = `batch:${first.projectId}:${first.spec.key}`
+  const holder = randomUUID()
+  if (!(await acquireLock(db, lockKey, holder, 60)))
+    throw new Error('Otro lote se está guardando. Vuelve a enviar el mismo encargo')
+  let ids: RunId[]
+  try {
+    ids = await db.withProject(first.projectId, async (sql) => {
+      const project = await sql.maybeOne<{ status: string }>(
+        'select status from projects where id=$1',
+        [first.projectId],
+      )
+      if (project?.status !== 'active') throw new Error('Reanuda el proyecto antes de crear vídeos')
+      const existing = await sql.query<{
+        id: string
+        idempotency_key: string
+        trigger: JsonObject
+        workflow_key: string
+      }>(
+        'select id, idempotency_key, trigger, workflow_key from runs where idempotency_key = any($1::text[])',
+        [items.map((o) => o.idempotencyKey)],
+      )
+      for (const row of existing) {
+        const item = items.find((o) => o.idempotencyKey === row.idempotency_key)!
+        if (
+          row.workflow_key !== item.spec.key ||
+          !isDeepStrictEqual(row.trigger['input'], item.input ?? {})
+        )
+          throw new Error('Este encargo ya fue enviado con otras opciones. Inicia uno nuevo')
+      }
+      const active = await sql.one<{ n: string }>(
+        `select count(*)::text as n from runs where workflow_key=$1
+        and status not in ('succeeded','failed','cancelled')`,
+        [first.spec.key],
+      )
+      if (Number(active.n) + items.length - existing.length > 20) {
+        throw new Error('Hay veinte encargos pendientes. Espera a que terminen antes de añadir más')
+      }
+      const result: RunId[] = []
+      for (const item of items) {
+        const prev = existing.find((r) => r.idempotency_key === item.idempotencyKey)
+        const id = prev ? asRunId(prev.id) : await insertRun(sql, item)
+        if (!id) throw new Error('No se pudo guardar el lote completo')
+        result.push(id)
+      }
+      return result
+    })
+  } finally {
+    await releaseLock(db, lockKey, holder)
+  }
+  for (const id of ids) await advanceRun(db, first.projectId, id)
+  return ids
 }
 
 interface RunRow {

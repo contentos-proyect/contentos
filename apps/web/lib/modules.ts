@@ -106,6 +106,15 @@ export const MODULOS_PROYECTO: Modulo[] = [
     estado: 'listo',
   },
   {
+    slug: 'crear-videos',
+    nombre: 'Crear vídeos',
+    descripcion: 'Temas o guiones, opciones y seguimiento individual por lote',
+    icono: 'crear',
+    estado: 'parcial',
+    pendiente:
+      'Los temas necesitan investigación; la voz y los bancos necesitan claves configuradas. Prepara borradores, nunca publica automáticamente.',
+  },
+  {
     slug: 'biblioteca',
     nombre: 'Biblioteca',
     descripcion: 'Vídeos, audio e imágenes del proyecto',

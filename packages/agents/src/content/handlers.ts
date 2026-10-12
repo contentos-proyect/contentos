@@ -465,8 +465,8 @@ export function createContentScript(deps: ContentDeps): StepHandler {
     const fila = await ctx.db.run((sql) =>
       sql.one<{ id: string }>(
         `insert into scripts
-           (project_id, idea_id, lang, hook, sections, cta, duration_s, citations, status)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           (project_id, idea_id, lang, hook, sections, cta, duration_s, citations, status, run_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          returning id`,
         [
           ctx.scope.projectId,
@@ -478,6 +478,7 @@ export function createContentScript(deps: ContentDeps): StepHandler {
           duracion,
           JSON.stringify(guion.citations),
           rechazado ? 'rejected' : 'draft',
+          ctx.scope.runId,
         ],
       ),
     )
@@ -631,7 +632,19 @@ export function createContentSocial(deps: ContentDeps): StepHandler {
       return VACIO_SOCIAL('el guion está rechazado por los guardarraíles')
     }
 
-    const plataformas = leerPlataformas(ctx.params, ctx.outputs)
+    if (
+      (ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion') &&
+      Array.isArray(ctx.input['plataformas']) &&
+      ctx.input['plataformas'].length === 0
+    ) {
+      return { copies: 0, motivo: 'No se solicitaron textos para redes', scriptId: guion.id }
+    }
+    const plataformas = leerPlataformas(
+      ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion'
+        ? { ...ctx.params, platforms: ctx.input['plataformas'] ?? [] }
+        : ctx.params,
+      ctx.outputs,
+    )
 
     const id = await leerIdentidad(ctx)
     const resumen = [guion.hook, ...guion.sections.map((s) => s.text)].join('\n').slice(0, 3000)

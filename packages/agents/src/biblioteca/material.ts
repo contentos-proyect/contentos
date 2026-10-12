@@ -14,6 +14,7 @@ import {
   type TipoMaterial,
 } from '@contentos/media'
 import { leerIdentidad, type Identidad } from '../content/handlers'
+import { leerId } from '../salidas'
 import { envolver } from '../content/guardrails'
 
 /**
@@ -414,7 +415,7 @@ interface FilaGuion {
 
 /** El guion que se va a montar: el que dice la ejecución o, si no, el último. */
 async function guionDelMontaje(ctx: Ctx): Promise<FilaGuion | null> {
-  const pedido = ctx.params['scriptId'] ?? ctx.input['scriptId']
+  const pedido = leerId(ctx.params['scriptId'] ?? ctx.input['scriptId'], ctx.outputs, 'scriptId')
   return await ctx.db.run((sql) =>
     typeof pedido === 'string'
       ? sql.maybeOne<FilaGuion>(`select id, hook, sections, cta from scripts where id = $1`, [
@@ -453,6 +454,9 @@ export function createMaterialLibre(deps: MaterialDeps = {}): StepHandler {
 
 function llenarBiblioteca(deps: MaterialDeps): (ctx: Ctx) => Promise<JsonValue> {
   return async (ctx): Promise<JsonValue> => {
+    if (ctx.input['material'] === 'biblioteca' || ctx.input['material'] === 'texto') {
+      return { planos: [], motivo: 'El encargo no solicita bancos externos', elegidos: 0 }
+    }
     // Un plazo propio, por debajo del de la función del servidor: lo que no
     // dé tiempo a buscar se busca en la vuelta siguiente.
     const hasta = Date.now() + entero(ctx.params['presupuestoS'], 110, 240) * 1000

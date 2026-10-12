@@ -269,21 +269,48 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
     )
     const tema = (config?.config?.['video'] ?? {}) as JsonObject
 
-    const fondos = await fotosDeLaMarca(ctx)
-    const planos = planosDelMaterial(ctx.outputs)
-    const musica = await musicaDeLaMarca(ctx, guion.id)
+    const estudio = ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion'
+    if (estudio && typeof ctx.input['formato'] === 'string') {
+      formatos.splice(0, formatos.length, ctx.input['formato'] as Aspect)
+    }
+    const fondos = ctx.input['material'] === 'texto' ? [] : await fotosDeLaMarca(ctx)
+    const planos = ctx.input['material'] === 'texto' ? [] : planosDelMaterial(ctx.outputs)
+    const musica =
+      estudio && ctx.input['musica'] === false ? null : await musicaDeLaMarca(ctx, guion.id)
+    if (estudio && ctx.input['material'] !== 'texto' && !fondos.length && !planos.some(Boolean)) {
+      throw new ContentOsError(
+        'No hay imágenes ni clips disponibles. Sube material a la Biblioteca, configura los bancos libres o elige solo texto',
+        { class: 'terminal' },
+      )
+    }
+    if (estudio && ctx.input['musica'] === true && !musica) {
+      throw new ContentOsError(
+        'No hay música en la Biblioteca. Sube una pista con música en el nombre, o desmarca esa opción',
+        { class: 'terminal' },
+      )
+    }
     // La voz se apaga por proyecto con `video.voz: false`, y nunca tumba el
     // paso: sin voz, el vídeo sale como antes, a ritmo de lectura.
     const narracion =
-      tema['voz'] === false
+      (estudio ? ctx.input['voz'] : tema['voz']) === false
         ? null
         : await narrar(
             ctx,
-            deps,
+            estudio
+              ? { ...deps, voz: deps.voz?.filter((p) => p.name === 'cloudflare-aura') }
+              : deps,
             guion,
             escenas,
-            typeof tema['voz'] === 'string' ? tema['voz'] : null,
+            typeof (estudio ? ctx.input['voz'] : tema['voz']) === 'string'
+              ? String(estudio ? ctx.input['voz'] : tema['voz'])
+              : null,
           )
+    if (estudio && ctx.input['voz'] !== false && !narracion) {
+      throw new ContentOsError(
+        'No se pudo generar la voz elegida. Comprueba la conexión y la cuota de Cloudflare, o elige sin narración',
+        { class: 'needs_auth' },
+      )
+    }
 
     // El id del guion entra en el slug porque el nombre del archivo sale de ahí:
     // dos timelines con el mismo slug escribirían el mismo MP4 y el segundo se
@@ -300,6 +327,9 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
       ...(planos.some(Boolean) ? { planos } : {}),
       ...(musica ? { music: musica } : {}),
     })
+    if (estudio && ctx.input['subtitulos'] === false) {
+      edl.layers = edl.layers.filter((l) => l.kind !== 'captions')
+    }
 
     const fila = await ctx.db.run((sql) =>
       sql.one<{ id: string }>(
@@ -363,12 +393,14 @@ async function fotosDeLaMarca(ctx: Ctx): Promise<Fondo[]> {
       `select storage_key, kind, duration_ms from assets
         where storage_key is not null and source_asset_id is null
           and status <> 'failed'
-          and (kind = 'image' or (kind = 'video' and origin = 'external'))
+          and (kind = 'image' or (kind = 'video' and (origin = 'external' or $1::boolean)))
+          and (not $1::boolean or origin <> 'external')
           -- Ni rótulos ni lienzos: llevan su propio texto y, de fondo, se
           -- pisarían con los subtítulos.
           and coalesce(generator, '') not like 'ffmpeg-%'
         order by (origin = 'external'), (kind = 'image'), created_at desc
         limit 12`,
+      [ctx.input['material'] === 'biblioteca'],
     ),
   )
   return filas.map((f) =>
@@ -780,6 +812,12 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
     const bajado = await materializarObjetos(ctx, parseEdl(fila.spec), deps.publicDir)
     const edl: Edl = bajado.edl
     if (bajado.ausentes.length > 0) {
+      if (ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion') {
+        throw new ContentOsError(
+          'Falta un archivo del montaje en la Biblioteca. Recupéralo antes de reintentar',
+          { class: 'terminal' },
+        )
+      }
       await ctx.emit({
         kind: 'video.medio_ausente',
         severity: 'warn',
@@ -805,6 +843,19 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
 
       const nombre = `${edl.slug}-${aspect.replace(':', 'x')}.mp4`
       const salida = join(deps.outDir, nombre)
+      if (ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion') {
+        const listo = await ctx.db.run((sql) =>
+          sql.maybeOne<{ bytes: string; renderer: string }>(
+            `select r.bytes::text as bytes,r.renderer from video_renders r join objects o on o.key=r.object_key
+            where r.edl_id=$1 and r.aspect=$2 and r.status='done'`,
+            [edlId, aspect],
+          ),
+        )
+        if (listo) {
+          resultados.push({ aspect, bytes: Number(listo.bytes), renderer: listo.renderer })
+          continue
+        }
+      }
 
       const registro = await ctx.db.run((sql) =>
         sql.one<{ id: string }>(
@@ -955,6 +1006,12 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
       })
     }
 
+    if (!resultados.length && (ctx.input['modo'] === 'tema' || ctx.input['modo'] === 'guion')) {
+      throw new ContentOsError(
+        'No se pudo renderizar el vídeo. Revisa el motor y reintenta este encargo',
+        { class: 'retryable' },
+      )
+    }
     return {
       renderizados: resultados.length,
       motivo: null,
