@@ -12,7 +12,7 @@
 
 ## 1. Estado actual
 
-**Rediseño visual — 12/10/2026, implementado y verificado en local.** Nueva identidad, GINO
+**Rediseño visual — publicado y comprobado el 12/10/2026.** Nueva identidad, GINO
 vectorial, navegación, contexto por proyecto, inicio, controles, tablas,
 formularios, galería y estados transversales. Se conserva el motor y no se
 activan publicaciones, autonomía ni gastos. Plan y cobertura en
@@ -24,10 +24,14 @@ revisados. Idea: componente real con datos simulados; no se ejecutaron acciones.
 Capturas y registro local excluido de Git en `.local/redisenyo-2026-10-11/`.
 Alberto autorizó publicar el 12/10. Se revisaron también los cambios de Crear
 vídeos del 05/10: 623 pruebas de agentes y 70 del motor aprobadas; Supabase ya
-tiene las columnas necesarias. Se separan del rediseño en Git. Publicación en
-curso: verificar alias y conservar producción más un respaldo. La sonda de
-producción ya informaba `healthy: false` antes de esta entrega; el rediseño no
-certifica la resolución de los pendientes externos.
+tiene las columnas necesarias. Commit del estudio: `314e517`; rediseño: `06c1b77`.
+GitHub CI del rediseño terminó en verde (ejecución `38276041542`). Vercel sirve
+`06c1b77` en el dominio principal: `dpl_CKSXkz8SMYdvtgiTqim2i8YNCtoS`, READY.
+Se conserva como único respaldo `dpl_6fdEXarjTnLYbDRGeL1X7ZTykbgp` (`11c52b8`).
+Acceso rediseñado comprobado en producción; icono HTTP 200 y cookie inventada
+rechazada con 307 a `/login`. La revisión interior autenticada fue local.
+La sonda sigue con reloj sano y producción/integraciones/backup pendientes,
+igual que antes de esta entrega: el rediseño no certifica su resolución.
 
 **Ampliación previa — 05/10/2026.** Se incorpora **Crear vídeos**, con lotes
 de hasta cinco temas/guiones, opciones de material/voz/textos, seguimiento,

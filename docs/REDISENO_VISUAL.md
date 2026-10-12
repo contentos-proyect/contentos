@@ -87,7 +87,7 @@ No empujar cambios anteriores ajenos al rediseño sin revisar sus diferencias.
 - Las capturas y el registro están en `.local/redisenyo-2026-10-11/`, excluido
   de Git. `revision.json` guarda las últimas mediciones por ruta y tamaño.
 - Sin instalaciones, nuevas dependencias, migraciones ni activación de gasto,
-  autonomía o publicaciones. Producción no se ha modificado.
+  autonomía o publicaciones en redes. El rediseño sí se publicó, como consta abajo.
 
 ### Publicación autorizada — 12/10/2026
 
@@ -98,10 +98,26 @@ separada del rediseño. Se comprobó la compatibilidad de las columnas en Supaba
 sin aplicar migraciones. El icono estático queda disponible sin iniciar sesión;
 una prueba confirma que esa excepción no abre las pantallas del proyecto.
 
-Después de subir corresponde comprobar el despliegue y conservar únicamente
-producción y un respaldo, según `AGENTS.md`. La sonda anterior al despliegue ya
-informaba `healthy: false`; los pendientes operativos no deben atribuirse al
-rediseño ni presentarse como solucionados por esta entrega.
+Resultado: estudio confirmado en `314e517` y rediseño en `06c1b77`. La verificación
+completa de GitHub terminó correctamente:
+[CI 38276041542](https://github.com/contentos-proyect/contentos/actions/runs/38276041542).
+Se inició el despliegue desde esa referencia exacta mediante la API existente de
+Vercel, porque el envío a Git no había creado un despliegue automático.
+
+El alias `contentos-web.vercel.app` sirve el despliegue READY
+`dpl_CKSXkz8SMYdvtgiTqim2i8YNCtoS`. Se comprobó el acceso rediseñado en el navegador
+de producción y se guardó `publicado-acceso.jpg` en la carpeta local de capturas.
+El icono devuelve HTTP 200 y una cookie inventada recibe 307 hacia `/login`.
+No había sesión de propietario en ese navegador: no se afirma una revisión
+autenticada de todas las pantallas en producción.
+
+Limpieza comprobada: sólo producción y el respaldo READY anterior
+`dpl_6fdEXarjTnLYbDRGeL1X7ZTykbgp` (`11c52b8`). Se retiró el despliegue más antiguo,
+sin borrar bases de datos, archivos ni contenido del propietario.
+
+La sonda anterior al despliegue ya informaba `healthy: false`. Tras publicar,
+el reloj está sano; producción, integraciones y backup siguen con pendientes.
+No se atribuyen al rediseño ni se presentan como solucionados por esta entrega.
 
 La revisión visual no sustituye las pruebas pendientes de cuentas externas,
 publicación, backup de producción o autonomía. Una interfaz terminada no permite
