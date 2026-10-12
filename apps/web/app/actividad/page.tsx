@@ -41,7 +41,7 @@ export default async function Actividad() {
       ) : (
         [...porDia.entries()].map(([dia, lista]) => (
           <section className="seccion" key={dia}>
-            <h2 style={{ textTransform: 'capitalize' }}>{dia}</h2>
+            <h2 className="dia-actividad">{dia}</h2>
             <div className="lista linea-tiempo">
               {lista.map((e) => (
                 <div className={`fila ${e.severity}`} key={e.id}>

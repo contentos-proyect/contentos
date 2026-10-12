@@ -2,6 +2,7 @@ import { BotonEnviar } from '../../../ui/boton-enviar'
 import Link from 'next/link'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
+import { IconoRed } from '../../../ui/icono-red'
 import { cargarProyecto } from '../../../../lib/proyecto'
 import { canalesProyecto, carpetasDrive, ultimosAvisos } from '../../../../lib/queries'
 import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
@@ -92,7 +93,7 @@ export default async function Conexiones({
   const enVivo = process.env['PUBLISH_LIVE'] === 'true'
 
   return (
-    <main>
+    <main className="conexiones">
       <Cabecera
         titulo="Conexiones"
         migas={proyecto.name}
@@ -145,14 +146,12 @@ export default async function Conexiones({
 
       {google && !enVivo && (
         <div className="aviso">
-          <b>La cuenta está conectada, pero el envío real sigue apagado.</b>
+          <b>Cuenta conectada. Publicación real desactivada.</b>
           <p>
-            Es a propósito: conectar una cuenta y autorizar que algo salga a internet son dos
-            decisiones distintas, y la segunda no debería ocurrir porque alguien recuerde la
-            primera. Mientras tanto el circuito se recorre entero y se para justo antes de enviar,
-            diciendo esto mismo. Cuando quieras estrenarlo de verdad, pon{' '}
-            <code>PUBLISH_LIVE=true</code> en el entorno y vuelve a arrancar. Hazlo el día que
-            puedas mirar el primer envío mientras ocurre.
+            Puedes preparar y aprobar contenido en modo ensayo: todavía no se envía a tus redes.
+            Conectar una cuenta no autoriza a publicar. Cuando decidas hacer la primera prueba real,
+            configura <code>PUBLISH_LIVE=true</code> en el entorno y vuelve a arrancar. Hazlo el día
+            que puedas mirar el primer envío mientras ocurre.
           </p>
         </div>
       )}
@@ -164,9 +163,7 @@ export default async function Conexiones({
           return (
             <div className="card" key={p.proveedor.clave} style={{ marginBottom: 10 }}>
               <div className="between" style={{ alignItems: 'flex-start' }}>
-                <span style={{ color: 'var(--muted)', paddingTop: 2, marginRight: 10 }}>
-                  <Icon name="enchufe" size={18} />
-                </span>
+                <IconoRed proveedor={p.proveedor.clave} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="between">
                     <b>{p.proveedor.nombre}</b>
@@ -175,7 +172,7 @@ export default async function Conexiones({
                     ) : p.configurado ? (
                       <span className="tag">listo para conectar</span>
                     ) : (
-                      <span className="tag warn">te toca a ti</span>
+                      <span className="tag warn">configuración pendiente</span>
                     )}
                   </div>
 
@@ -186,20 +183,23 @@ export default async function Conexiones({
                       {conectada.scopes.length > 0 ? ` · ${conectada.scopes.length} permisos` : ''}
                     </p>
                   ) : !p.configurado ? (
-                    <ol
-                      style={{
-                        margin: '10px 0 0',
-                        paddingLeft: 18,
-                        fontSize: 13,
-                        color: 'var(--muted)',
-                      }}
-                    >
-                      {p.pasos.map((s) => (
-                        <li key={s} style={{ marginBottom: 3 }}>
-                          {s}
-                        </li>
-                      ))}
-                    </ol>
+                    <details className="conexion-guia">
+                      <summary>Ver pasos de configuración</summary>
+                      <ol
+                        style={{
+                          margin: '10px 0 0',
+                          paddingLeft: 18,
+                          fontSize: 13,
+                          color: 'var(--muted)',
+                        }}
+                      >
+                        {p.pasos.map((s) => (
+                          <li key={s} style={{ marginBottom: 3 }}>
+                            {s}
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
                   ) : (
                     <p className="muted" style={{ margin: '6px 0 0', fontSize: 13.5 }}>
                       Te llevará a {p.proveedor.nombre} para que autorices. El token se guarda

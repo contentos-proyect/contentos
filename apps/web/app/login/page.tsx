@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation'
 import { hayUsuarios, sesionActual } from '../../lib/auth'
 import { Formulario } from './formulario'
+import { Marca } from '../ui/marca'
+import { GinoMascota } from '../ui/gino-mascota'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,26 +40,57 @@ export default async function Login() {
 
   return (
     <main className="puerta">
-      <div className="card puerta-caja">
-        <h1 className="brand">ContentOS</h1>
+      <section className="puerta-presentacion" aria-label="Bienvenido a ContentOS">
+        <div className="puerta-marca">
+          <Marca size={44} />
+          <span>ContentOS</span>
+        </div>
+        <h2>
+          Tu contenido.
+          <br />
+          Tu voz.
+          <br />
+          Un equipo detrás.
+        </h2>
+        <p>
+          Un espacio para investigar, crear y organizar tus publicaciones. Con GINO a tu lado y las
+          decisiones importantes en tus manos.
+        </p>
+        <div className="puerta-visual">
+          <GinoMascota animo="bien" size={160} interactivo={false} />
+          <span>
+            Conoce a GINO.
+            <br />
+            Tu asistente de contenido.
+          </span>
+        </div>
+      </section>
+      <div className="puerta-formulario">
+        <div className="card puerta-caja">
+          <h1>{primeraVez ? 'Crea tu espacio' : 'Qué bueno verte'}</h1>
 
-        {arranque ? (
-          <>
-            <p className="aviso err">
-              <b>No se puede comprobar quién eres.</b>
-            </p>
-            {detalle ? (
-              <p className="mono">{detalle}</p>
-            ) : (
-              <p className="muted">El detalle está en los registros del servidor.</p>
-            )}
-            <p className="muted">
-              Casi siempre es que falta migrar la base de datos: <code>npm run db:migrate</code>.
-            </p>
-          </>
-        ) : (
-          <Formulario primeraVez={primeraVez} />
-        )}
+          {arranque ? (
+            <>
+              <p className="aviso err">
+                <b>No se puede comprobar quién eres.</b>
+              </p>
+              {detalle ? (
+                <p className="mono">{detalle}</p>
+              ) : (
+                <p className="muted">El detalle está en los registros del servidor.</p>
+              )}
+              <p className="muted">
+                Casi siempre es que falta migrar la base de datos: <code>npm run db:migrate</code>.
+              </p>
+            </>
+          ) : (
+            <Formulario primeraVez={primeraVez} />
+          )}
+          <p className="puerta-privacidad">
+            Tus proyectos y conexiones permanecen protegidos. Ninguna publicación se autoriza al
+            iniciar sesión.
+          </p>
+        </div>
       </div>
     </main>
   )

@@ -5,6 +5,7 @@ import { Cabecera, hace } from '../../../../../ui/piezas'
 import { cargarProyecto } from '../../../../../../lib/proyecto'
 import { ideaDetalle } from '../../../../../../lib/queries'
 import { decidirIdeaAction, escribirDesdeIdeaAction } from '../../../../../acciones'
+import { etiquetaEstado } from '../../../../../../lib/etiquetas-ui'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +37,7 @@ export default async function DetalleIdea({
   const yaEscrita = idea.guiones.length > 0
 
   return (
-    <main>
+    <main className="detalle-idea">
       <Cabecera
         titulo={idea.title}
         migas={
@@ -85,7 +86,7 @@ export default async function DetalleIdea({
         <span
           className={`pill ${idea.status === 'rejected' ? 'err' : idea.status === 'used' ? 'ok' : ''}`}
         >
-          <b>{idea.status}</b>
+          <b>{etiquetaEstado(idea.status)}</b>
         </span>
         <span className="pill">{FORMATO[idea.format] ?? idea.format}</span>
         {idea.score !== null && (
@@ -145,7 +146,7 @@ export default async function DetalleIdea({
                 <span
                   className={`tag ${g.status === 'rejected' ? 'err' : g.status === 'approved' ? 'ok' : ''}`}
                 >
-                  {g.status}
+                  {etiquetaEstado(g.status)}
                 </span>
               </Link>
             ))}

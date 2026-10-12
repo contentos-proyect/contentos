@@ -70,11 +70,11 @@ export default async function Aprendizaje({ params }: ParamsProyecto) {
           <div className="icono">
             <Icon name="cerebro" size={30} />
           </div>
-          <h2>Todavía no hay nada que aprender</h2>
+          <h2>Necesitamos más resultados</h2>
           {muestra === 0 ? (
             <p>
-              No hay ninguna publicación con métricas recogidas. El analizador está construido y
-              probado; lo que le falta son resultados de los que aprender.
+              Todavía no hay publicaciones con métricas. Cuando lleguen los primeros resultados,
+              GINO podrá compararlos y buscar oportunidades para este proyecto.
             </p>
           ) : faltan > 0 ? (
             <p>
@@ -90,8 +90,8 @@ export default async function Aprendizaje({ params }: ParamsProyecto) {
             </p>
           )}
           <p style={{ marginTop: 14 }}>
-            No se inventan conclusiones para llenar esta pantalla. Un sistema que siempre encuentra
-            un patrón es un horóscopo, y hacerle caso saldría caro.
+            Cada recomendación debe estar respaldada por tus datos. Si la muestra no es suficiente,
+            te lo indicamos antes de proponer cambios.
           </p>
           <div style={{ marginTop: 20 }}>
             <Link href={`/projects/${slug}/analitica`} className="ghost">

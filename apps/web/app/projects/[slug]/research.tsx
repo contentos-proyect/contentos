@@ -81,21 +81,24 @@ export async function ResearchPanel({
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="research-controles">
             <form action={toggleResearchAction} className="row">
               <input type="hidden" name="projectId" value={projectId} />
               <input type="hidden" name="slug" value={slug} />
               <input type="hidden" name="enable" value={activa ? 'false' : 'true'} />
               {!activa && (
-                <input
-                  name="intervalMin"
-                  type="number"
-                  min={60}
-                  step={30}
-                  defaultValue={180}
-                  style={{ minWidth: 76 }}
-                  aria-label="minutos"
-                />
+                <label className="research-frecuencia">
+                  Cada cuántos minutos
+                  <input
+                    name="intervalMin"
+                    type="number"
+                    min={60}
+                    step={30}
+                    defaultValue={180}
+                    style={{ minWidth: 76 }}
+                    aria-label="Intervalo de investigación en minutos"
+                  />
+                </label>
               )}
               <BotonEnviar className={activa ? 'ghost' : ''}>
                 {activa ? 'Desactivar' : 'Activar'}
@@ -118,9 +121,8 @@ export async function ResearchPanel({
 
         {sources.length === 0 && (
           <p className="note">
-            Sin fuentes no hay nada que investigar. Añade abajo un RSS — es la vía más barata:
-            gratis, estructurada, con fecha fiable y con cabeceras condicionales que hacen que
-            consultarla cueste cero cuando no hay novedades.
+            Añade una fuente para empezar. Un canal RSS permite revisar novedades sin volver a
+            descargar el contenido cuando no ha cambiado.
           </p>
         )}
 

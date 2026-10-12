@@ -6,6 +6,7 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { sesionActual } from '../lib/auth'
 import { CABECERA_RUTA } from '../lib/cookie'
+import { Contexto } from './ui/contexto'
 
 export const metadata: Metadata = {
   title: 'ContentOS',
@@ -59,20 +60,26 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="es">
       <body>
+        <a className="saltar" href="#contenido-principal">
+          Saltar al contenido
+        </a>
         <div className="app">
           <Sidebar proyectos={proyectos} usuario={usuario.email} estado={animo} />
-          <div className="lienzo">
-            {arranque && (
-              <div className="aviso err">
-                <b>El sistema no ha podido arrancar.</b>
-                <p className="mono">{arranque}</p>
-                <p>
-                  Casi siempre es que falta migrar la base de datos. Para en la terminal donde corre
-                  el servidor y ejecuta <code>npm run db:migrate</code>.
-                </p>
-              </div>
-            )}
-            {children}
+          <div className="espacio">
+            <Contexto proyectos={proyectos} />
+            <div className="lienzo" id="contenido-principal" tabIndex={-1}>
+              {arranque && (
+                <div className="aviso err">
+                  <b>El sistema no ha podido arrancar.</b>
+                  <p className="mono">{arranque}</p>
+                  <p>
+                    Casi siempre es que falta migrar la base de datos. Para en la terminal donde
+                    corre el servidor y ejecuta <code>npm run db:migrate</code>.
+                  </p>
+                </div>
+              )}
+              {children}
+            </div>
           </div>
         </div>
       </body>

@@ -38,7 +38,7 @@ export default async function Agentes({ params }: ParamsProyecto) {
   ).length
 
   return (
-    <main>
+    <main className="agentes">
       <Cabecera
         titulo="Agentes"
         migas={proyecto.name}
@@ -116,6 +116,7 @@ export default async function Agentes({ params }: ParamsProyecto) {
                     <div style={{ display: 'flex', gap: 6 }}>
                       <select
                         name="interval"
+                        aria-label={`Frecuencia de ${a.nombre}`}
                         defaultValue={encendido ? String(horario!.interval_s) : '0'}
                         style={{
                           font: 'inherit',

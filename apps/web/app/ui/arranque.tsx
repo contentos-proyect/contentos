@@ -35,7 +35,7 @@ export function Arranque({ estado }: { estado: PuestaEnMarcha }) {
             <span className="marca">
               {p.hecho ? <Icon name="aprobar" size={13} /> : <Icon name={p.icono} size={14} />}
             </span>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="paso-contenido">
               <b>{p.titulo}</b>
               {esSiguiente && <p>{p.porQue}</p>}
             </div>

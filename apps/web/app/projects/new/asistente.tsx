@@ -1,7 +1,7 @@
 'use client'
 
 import { BotonEnviar } from '../../ui/boton-enviar'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /**
  * Asistente de creación en cuatro etapas.
@@ -27,6 +27,21 @@ const ETAPAS = ['Identidad', 'Marca', 'Contenido', 'Autonomía']
 export function Asistente({ action }: { action: (fd: FormData) => void }) {
   const [etapa, setEtapa] = useState(0)
   const [nombre, setNombre] = useState('')
+  const tituloRef = useRef<HTMLHeadingElement>(null)
+  const primeraRender = useRef(true)
+
+  useEffect(() => {
+    if (primeraRender.current) {
+      primeraRender.current = false
+      return
+    }
+    tituloRef.current?.focus({ preventScroll: true })
+    tituloRef.current?.scrollIntoView({
+      block: 'start',
+      // Inmediato: los controles no se mueven bajo el siguiente clic o pulsación.
+      behavior: 'auto',
+    })
+  }, [etapa])
 
   const ultima = etapa === ETAPAS.length - 1
   const puedeSeguir = etapa > 0 || nombre.trim().length > 0
@@ -37,20 +52,34 @@ export function Asistente({ action }: { action: (fd: FormData) => void }) {
     // con la mitad de las etapas sin ver. Las áreas de texto conservan su Enter.
     <form
       action={action}
-      className="card"
+      className="card asistente-proyecto"
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !ultima && (e.target as HTMLElement).tagName === 'INPUT') {
           e.preventDefault()
         }
       }}
     >
-      <div className="wizard-pasos">
+      <ol className="wizard-etapas" aria-label="Etapas del proyecto">
+        {ETAPAS.map((e, i) => (
+          <li
+            key={e}
+            className={i <= etapa ? 'hecho' : ''}
+            aria-current={i === etapa ? 'step' : undefined}
+          >
+            <span>{i + 1}</span>
+            {e}
+          </li>
+        ))}
+      </ol>
+      <div className="wizard-pasos" aria-hidden="true">
         {ETAPAS.map((e, i) => (
           <span key={e} className={i <= etapa ? 'hecho' : ''} title={e} />
         ))}
       </div>
 
-      <h2 style={{ margin: '0 0 4px', fontSize: 17 }}>{ETAPAS[etapa]}</h2>
+      <h2 ref={tituloRef} tabIndex={-1} style={{ margin: '0 0 4px', fontSize: 19 }}>
+        {ETAPAS[etapa]}
+      </h2>
       <p className="muted" style={{ margin: '0 0 20px', fontSize: 13.5 }}>
         {
           [

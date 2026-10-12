@@ -8,6 +8,8 @@ import { defineConfig } from 'vitest/config'
  * no podrían ni cargar el módulo que van a comprobar.
  */
 export default defineConfig({
+  // El compilador de Next usa el runtime JSX automático; las pruebas visuales también.
+  esbuild: { jsx: 'automatic' },
   resolve: {
     alias: {
       'server-only': fileURLToPath(new URL('./lib/pruebas/server-only.ts', import.meta.url)),

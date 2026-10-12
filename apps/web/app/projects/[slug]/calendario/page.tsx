@@ -6,6 +6,7 @@ import { AVISO_HORA, horaDelHueco } from '../../../../lib/formato'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { planProyecto, publicacionesProyecto, type HuecoPlan } from '../../../../lib/queries'
 import { cancelarPublicacionAction, planificarAction, programarAction } from '../../../acciones'
+import { etiquetaEstado } from '../../../../lib/etiquetas-ui'
 
 export const dynamic = 'force-dynamic'
 
@@ -101,7 +102,7 @@ function Hueco({ h, slug }: { h: HuecoPlan; slug: string }) {
       <div className="between" style={{ marginBottom: 8, gap: 8 }}>
         <span className="tag">{h.platform}</span>
         <span className="tag">{FORMATO[h.format] ?? h.format}</span>
-        <b style={{ flex: 1, minWidth: 0 }}>{h.theme}</b>
+        <b className="agenda-titulo">{h.theme}</b>
         {/* La hora del plan es una recomendación, no una programación: el aviso
             de arriba lo explica una vez, y aquí basta con no decir «09:00» a
             secas, que es lo que se leía como «sale a las nueve». */}
@@ -186,7 +187,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
   )
 
   return (
-    <main>
+    <main className="agenda">
       <Cabecera
         titulo="Calendario"
         migas={proyecto.name}
@@ -233,7 +234,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
         <section className="seccion">
           <div className="card" style={{ marginBottom: 16 }}>
             <div className="between" style={{ marginBottom: 8, gap: 8 }}>
-              <b style={{ flex: 1, minWidth: 0, fontSize: 15 }}>{plan.objective}</b>
+              <b className="agenda-titulo">{plan.objective}</b>
               <span className="tag">{rango(plan.starts_on, plan.ends_on)}</span>
               <span className={`tag ${versiones > 1 ? 'ok' : ''}`}>versión {plan.version}</span>
             </div>
@@ -333,9 +334,9 @@ export default async function Calendario({ params }: ParamsProyecto) {
                 <div className="card" key={p.id} style={{ marginBottom: 10 }}>
                   <div className="between" style={{ marginBottom: 8 }}>
                     <span className="tag">{p.platform}</span>
-                    <b style={{ flex: 1, minWidth: 0 }}>{p.title}</b>
+                    <b className="agenda-titulo">{p.title}</b>
                     <span className={`tag ${p.state === 'awaiting_approval' ? 'warn' : ''}`}>
-                      {p.state === 'awaiting_approval' ? 'espera permiso' : p.state}
+                      {etiquetaEstado(p.state)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -386,7 +387,9 @@ export default async function Calendario({ params }: ParamsProyecto) {
                 <div className="cuerpo">
                   <b>{p.title}</b>
                 </div>
-                <span className={`tag ${p.state === 'published' ? 'ok' : 'err'}`}>{p.state}</span>
+                <span className={`tag ${p.state === 'published' ? 'ok' : 'err'}`}>
+                  {etiquetaEstado(p.state)}
+                </span>
                 <span className="cuando">{hace(p.published_at ?? p.created_at)}</span>
               </div>
             ))}

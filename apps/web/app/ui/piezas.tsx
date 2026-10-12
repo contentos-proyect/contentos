@@ -24,14 +24,19 @@ export function Cabecera({
   acciones?: ReactNode
 }) {
   return (
-    <div className="cabecera">
+    <header className="cabecera">
       <div>
-        {migas && <div className="migas">{migas}</div>}
+        {migas && (
+          <div className="migas">
+            <Icon name="proyecto" size={14} />
+            {migas}
+          </div>
+        )}
         <h1>{titulo}</h1>
         {lede && <p className="lede">{lede}</p>}
       </div>
       {acciones && <div className="acciones">{acciones}</div>}
-    </div>
+    </header>
   )
 }
 
@@ -66,7 +71,12 @@ export function Bloqueado({
 }
 
 export function Vacio({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>
+  return (
+    <div className="empty">
+      <Icon name="biblioteca" size={24} />
+      <p>{children}</p>
+    </div>
+  )
 }
 
 export function Kpi({

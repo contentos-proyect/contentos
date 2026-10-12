@@ -76,7 +76,7 @@ export function GinoChat({
           name="pregunta"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          placeholder="Pregúntame algo, explícame una idea, prepara contenido o programa la investigación…"
+          placeholder="Cuéntame qué quieres crear o pregúntame por tus proyectos…"
           aria-label="Dile algo a GINO"
         />
         <div className="gino-caja-pie">
@@ -89,7 +89,7 @@ export function GinoChat({
               Enter envía · Mayús+Enter, salto de línea
             </span>
           )}
-          <BotonEnviar>Enviar</BotonEnviar>
+          <BotonEnviar>Enviar a GINO</BotonEnviar>
         </div>
       </form>
 
@@ -122,16 +122,21 @@ export function GinoChat({
 
       {turnos.length === 0 ? (
         <p className="empty">
-          Todavía no le has dicho nada. Prueba una de las sugerencias de arriba.
+          Tu próxima idea empieza con una conversación. Escribe a GINO o elige una sugerencia.
         </p>
       ) : (
-        <div className="gino-hilo">
-          {turnos
-            .filter((t) => t.estado !== 'propuesta')
-            .map((t) => (
-              <TurnoPintado key={t.id} turno={t} />
-            ))}
-        </div>
+        <details className="gino-historial">
+          <summary>
+            Conversaciones anteriores ({turnos.filter((t) => t.estado !== 'propuesta').length})
+          </summary>
+          <div className="gino-hilo">
+            {turnos
+              .filter((t) => t.estado !== 'propuesta')
+              .map((t) => (
+                <TurnoPintado key={t.id} turno={t} />
+              ))}
+          </div>
+        </details>
       )}
     </div>
   )
@@ -204,7 +209,7 @@ function TarjetaPropuesta({ turno, onCambiar }: { turno: TurnoGinoGlobal; onCamb
       <div className="gino-propuesta-botones">
         <form action={ginoConfirmarAction}>
           <input type="hidden" name="turnoId" value={turno.id} />
-          <BotonEnviar>Hazlo</BotonEnviar>
+          <BotonEnviar>Confirmar encargo</BotonEnviar>
         </form>
         <button type="button" className="ghost" onClick={onCambiar}>
           Cambiar

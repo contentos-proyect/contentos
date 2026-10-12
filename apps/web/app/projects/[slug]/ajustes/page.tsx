@@ -37,7 +37,7 @@ export default async function Ajustes({ params }: ParamsProyecto) {
   const aprendido = await estiloAprendido(proyecto.id).catch(() => null)
 
   return (
-    <main>
+    <main className="ajustes-proyecto">
       <Cabecera
         titulo="Ajustes"
         migas={proyecto.name}

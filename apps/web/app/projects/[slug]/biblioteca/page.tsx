@@ -15,6 +15,7 @@ import {
   rotularImagenAction,
 } from '../../../acciones'
 import { Subir } from './subir'
+import { AbrirHerramienta } from '../../../ui/abrir-herramienta'
 
 export const dynamic = 'force-dynamic'
 // «Buscar material» sigue trabajando después de contestar (`after`): buscar,
@@ -104,12 +105,21 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
   const rotulables = activos.filter((a) => a.kind === 'image' && !a.variant && a.storage_key)
 
   return (
-    <main>
+    <main className="biblioteca">
       <Cabecera
         titulo="Biblioteca"
         migas={proyecto.name}
-        lede="Los vídeos, audios e imágenes de este proyecto, y qué ha entendido el sistema de cada uno."
+        lede="Tus recursos creativos, en un solo lugar. Sube material, prepara imágenes y revisa tus vídeos."
       />
+      <div className="biblioteca-atajos">
+        <a href="#subir-material" className="principal">
+          Subir material
+        </a>
+        <AbrirHerramienta id="crear-imagen">Crear imagen</AbrirHerramienta>
+        <a href="#archivos" className="ghost">
+          Ver archivos ({activos.length})
+        </a>
+      </div>
 
       {/* El material para los vídeos va primero: sin él, los vídeos salen de
           texto sobre un color, que es lo que pasó el 28/09. */}
@@ -148,130 +158,140 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
 
       {/* Generar va primero porque es lo único que se puede hacer aquí sin
           tener ya un archivo a mano. */}
-      <form action={generarImagenAction} className="card" style={{ marginBottom: 22 }}>
-        <input type="hidden" name="projectId" value={proyecto.id} />
-        <input type="hidden" name="slug" value={slug} />
-        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Generar una imagen</h2>
-        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
-          Describe lo que quieres ver. El estilo visual de la ficha del proyecto se añade solo, así
-          que no hace falta repetirlo cada vez. Es gratis —capa gratuita de Cloudflare— y el tope
-          diario lo comparte con la transcripción.
-        </p>
-        <div className="campo">
-          <label htmlFor="prompt">Qué quieres ver</label>
-          <textarea
-            id="prompt"
-            name="prompt"
-            rows={3}
-            placeholder="Un plato de pasta recién servido sobre una mesa de madera, luz de ventana"
-          />
-        </div>
-        <div className="campo" style={{ maxWidth: 200 }}>
-          <label htmlFor="n">Cuántas</label>
-          <select id="n" name="n" defaultValue="1">
-            <option value="1">1 imagen</option>
-            <option value="2">2 variantes</option>
-            <option value="3">3 variantes</option>
-            <option value="4">4 variantes</option>
-          </select>
-          <p className="ayuda">Cada variante gasta una petición del tope diario.</p>
-        </div>
-        <div className="pie-form">
-          <span className="spacer" />
-          <BotonEnviar className="principal">Generar imagen</BotonEnviar>
-        </div>
-      </form>
-
+      <details className="herramienta-creativa" id="crear-imagen">
+        <summary>Crear imágenes con IA</summary>
+        <form action={generarImagenAction} className="card" style={{ marginBottom: 22 }}>
+          <input type="hidden" name="projectId" value={proyecto.id} />
+          <input type="hidden" name="slug" value={slug} />
+          <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Generar una imagen</h2>
+          <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+            Describe lo que quieres ver. El estilo visual de la ficha del proyecto se añade solo,
+            así que no hace falta repetirlo cada vez. Es gratis —capa gratuita de Cloudflare— y el
+            tope diario lo comparte con la transcripción.
+          </p>
+          <div className="campo">
+            <label htmlFor="prompt">Qué quieres ver</label>
+            <textarea
+              id="prompt"
+              name="prompt"
+              rows={3}
+              placeholder="Un plato de pasta recién servido sobre una mesa de madera, luz de ventana"
+            />
+          </div>
+          <div className="campo" style={{ maxWidth: 200 }}>
+            <label htmlFor="n">Cuántas</label>
+            <select id="n" name="n" defaultValue="1">
+              <option value="1">1 imagen</option>
+              <option value="2">2 variantes</option>
+              <option value="3">3 variantes</option>
+              <option value="4">4 variantes</option>
+            </select>
+            <p className="ayuda">Cada variante gasta una petición del tope diario.</p>
+          </div>
+          <div className="pie-form">
+            <span className="spacer" />
+            <BotonEnviar className="principal">Generar imagen</BotonEnviar>
+          </div>
+        </form>
+      </details>
       {/* Rotular va justo después de generar porque es el paso siguiente casi
           siempre: casi nada se publica desnudo, lleva un titular encima. */}
-      <form action={rotularImagenAction} className="card" style={{ marginBottom: 22 }}>
-        <input type="hidden" name="projectId" value={proyecto.id} />
-        <input type="hidden" name="slug" value={slug} />
-        <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Poner un titular encima</h2>
-        <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
-          El texto se compone por el mismo camino que los subtítulos del vídeo, y la foto se encaja
-          antes al lienzo que toca en vez de recortarse por el centro. Es FFmpeg y aritmética: no
-          gasta cuota ni llama a nadie. Sin foto sale igual, sobre el color de la marca.
-        </p>
-        <div className="campo">
-          <label htmlFor="titulo">Titular</label>
-          <input
-            id="titulo"
-            name="titulo"
-            placeholder="Las vacas dan más leche con música clásica"
-            maxLength={240}
-          />
-        </div>
-        <div className="campo">
-          <label htmlFor="subtitulo">Segunda línea (opcional)</label>
-          <input
-            id="subtitulo"
-            name="subtitulo"
-            placeholder="Un estudio de la Universidad de Leicester, medido durante nueve semanas"
-            maxLength={500}
-          />
-        </div>
-        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-          <div className="campo" style={{ minWidth: 240, flex: 1 }}>
-            <label htmlFor="assetId">Sobre qué imagen</label>
-            <select id="assetId" name="assetId" defaultValue={rotulables[0]?.id ?? ''}>
-              <option value="">Sin foto, solo texto</option>
-              {rotulables.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.filename ?? a.id.slice(0, 8)}
-                </option>
-              ))}
-            </select>
+      <details className="herramienta-creativa">
+        <summary>Diseñar una imagen con texto</summary>
+        <form action={rotularImagenAction} className="card" style={{ marginBottom: 22 }}>
+          <input type="hidden" name="projectId" value={proyecto.id} />
+          <input type="hidden" name="slug" value={slug} />
+          <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Poner un titular encima</h2>
+          <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
+            El texto se compone por el mismo camino que los subtítulos del vídeo, y la foto se
+            encaja antes al lienzo que toca en vez de recortarse por el centro. Es FFmpeg y
+            aritmética: no gasta cuota ni llama a nadie. Sin foto sale igual, sobre el color de la
+            marca.
+          </p>
+          <div className="campo">
+            <label htmlFor="titulo">Titular</label>
+            <input
+              id="titulo"
+              name="titulo"
+              placeholder="Las vacas dan más leche con música clásica"
+              maxLength={240}
+            />
           </div>
-          <div className="campo" style={{ maxWidth: 220 }}>
-            <label htmlFor="formato-rotulo">Lienzo</label>
-            <select id="formato-rotulo" name="formato" defaultValue="9:16">
-              {LIENZOS.map((l) => (
-                <option key={l.key} value={l.key}>
-                  {l.etiqueta}
-                </option>
-              ))}
-            </select>
+          <div className="campo">
+            <label htmlFor="subtitulo">Segunda línea (opcional)</label>
+            <input
+              id="subtitulo"
+              name="subtitulo"
+              placeholder="Un estudio de la Universidad de Leicester, medido durante nueve semanas"
+              maxLength={500}
+            />
           </div>
-        </div>
-        <div className="pie-form">
-          <span className="spacer" />
-          <BotonEnviar className="principal">Componer rótulo</BotonEnviar>
-        </div>
-      </form>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+            <div className="campo" style={{ minWidth: 240, flex: 1 }}>
+              <label htmlFor="assetId">Sobre qué imagen</label>
+              <select id="assetId" name="assetId" defaultValue={rotulables[0]?.id ?? ''}>
+                <option value="">Sin foto, solo texto</option>
+                {rotulables.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.filename ?? a.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="campo" style={{ maxWidth: 220 }}>
+              <label htmlFor="formato-rotulo">Lienzo</label>
+              <select id="formato-rotulo" name="formato" defaultValue="9:16">
+                {LIENZOS.map((l) => (
+                  <option key={l.key} value={l.key}>
+                    {l.etiqueta}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="pie-form">
+            <span className="spacer" />
+            <BotonEnviar className="principal">Componer rótulo</BotonEnviar>
+          </div>
+        </form>
+      </details>
+      <section id="subir-material">
+        <Subir projectId={proyecto.id} slug={slug} />
+      </section>
 
-      <Subir projectId={proyecto.id} slug={slug} />
-
-      <div className="aviso">
-        <b>Lo que pesa más de {tamano(TOPE_BYTES)} se procesa donde está.</b>
-        <p>
-          El almacén guarda cada archivo identificado por su contenido, así que repetir una subida
-          no ocupa el doble; el techo por archivo es de {tamano(TOPE_BYTES)} y un vídeo de verdad no
-          cabe. Para esos está el campo de abajo: se indica la ruta de un archivo que ya esté en la
-          máquina que ejecuta el trabajo y el sistema hace el resto —lo sonda, extrae el audio, lo
-          transcribe, lo entiende y contrasta lo que dices contra lo que este proyecto ha
-          investigado—. El vídeo no se mueve de su sitio: lo que viaja a los modelos es su
-          transcripción y unos ocho fotogramas.
-        </p>
-      </div>
-
-      <form action={ingerirVideoAction} className="card" style={{ marginBottom: 22 }}>
-        <input type="hidden" name="projectId" value={proyecto.id} />
-        <input type="hidden" name="slug" value={slug} />
-        <div className="campo" style={{ marginBottom: 10 }}>
-          <label htmlFor="filePath">Ruta de un vídeo grande</label>
-          <input
-            id="filePath"
-            name="filePath"
-            type="text"
-            placeholder="C:\\Users\\...\\mi-video.mp4"
-          />
-          <p className="ayuda">
-            La ruta tal y como la ve la máquina que ejecuta el trabajo, que no siempre es esta.
+      <details className="herramienta-creativa">
+        <summary>Procesar un vídeo desde una ruta de archivo</summary>
+        <div className="aviso">
+          <b>Lo que pesa más de {tamano(TOPE_BYTES)} se procesa donde está.</b>
+          <p>
+            El almacén guarda cada archivo identificado por su contenido, así que repetir una subida
+            no ocupa el doble; el techo por archivo es de {tamano(TOPE_BYTES)} y un vídeo de verdad
+            no cabe. Para esos está el campo de abajo: se indica la ruta de un archivo que ya esté
+            en la máquina que ejecuta el trabajo y el sistema hace el resto —lo sonda, extrae el
+            audio, lo transcribe, lo entiende y contrasta lo que dices contra lo que este proyecto
+            ha investigado—. El vídeo no se mueve de su sitio: lo que viaja a los modelos es su
+            transcripción y unos ocho fotogramas.
           </p>
         </div>
-        <BotonEnviar className="principal">Procesar vídeo</BotonEnviar>
-      </form>
+
+        <form action={ingerirVideoAction} className="card" style={{ marginBottom: 22 }}>
+          <input type="hidden" name="projectId" value={proyecto.id} />
+          <input type="hidden" name="slug" value={slug} />
+          <div className="campo" style={{ marginBottom: 10 }}>
+            <label htmlFor="filePath">Ruta de un vídeo grande</label>
+            <input
+              id="filePath"
+              name="filePath"
+              type="text"
+              placeholder="C:\\Users\\...\\mi-video.mp4"
+            />
+            <p className="ayuda">
+              La ruta tal y como la ve la máquina que ejecuta el trabajo, que no siempre es esta.
+            </p>
+          </div>
+          <BotonEnviar className="principal">Procesar vídeo</BotonEnviar>
+        </form>
+      </details>
 
       {/* Solo los renders que de verdad se pueden reproducir: los que están
           en el almacén (`object_key`), no los que solo dejaron un rastro en
@@ -279,10 +299,10 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
       {videos.length > 0 ? (
         <section id="videos" style={{ marginBottom: 22 }}>
           <h2 style={{ fontSize: 15, margin: '0 0 10px' }}>Vídeos</h2>
-          <div className="lista">
+          <div className="galeria-medios">
             {videos.map((v) => (
               <div
-                className="fila"
+                className="card ficha-medio"
                 key={v.id}
                 style={{ flexDirection: 'column', alignItems: 'stretch' }}
               >
@@ -291,7 +311,7 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
                   preload="metadata"
                   playsInline
                   src={urlObjeto(slug, v.object_key)}
-                  style={{ width: '100%', maxWidth: 220, borderRadius: 6, display: 'block' }}
+                  className="preview-video"
                 />
                 <p className="mono" style={{ marginTop: 8 }}>
                   {v.aspect}
@@ -307,145 +327,160 @@ export default async function Biblioteca({ params }: ParamsProyecto) {
         </section>
       ) : null}
 
-      {activos.length === 0 ? (
-        <p className="empty">Todavía no hay nada en la biblioteca de este proyecto.</p>
-      ) : (
-        <div className="lista">
-          {activos.map((a) => (
-            <div className="fila" key={a.id}>
-              {/* La miniatura sustituye a la etiqueta del tipo cuando se puede
+      <section id="archivos">
+        <h2>Todos tus archivos</h2>
+        {activos.length === 0 ? (
+          <p className="empty">Todavía no hay nada en la biblioteca de este proyecto.</p>
+        ) : (
+          <div className="galeria-medios">
+            {activos.map((a) => (
+              <article className="card ficha-medio" key={a.id}>
+                {/* La miniatura sustituye a la etiqueta del tipo cuando se puede
                   ver: «image» dice menos que la propia imagen. Sin next/image a
                   propósito: el optimizador busca la URL desde el servidor y sin
                   cookie, y esta ruta pide sesión. */}
-              {a.kind === 'image' && a.storage_key ? (
-                <a href={urlObjeto(slug, a.storage_key)} target="_blank" rel="noreferrer">
-                  <img
+                {a.kind === 'image' && a.storage_key ? (
+                  <a
+                    className="preview-medio"
+                    href={urlObjeto(slug, a.storage_key)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <img
+                      src={urlObjeto(slug, a.storage_key)}
+                      alt={a.prompt ?? a.filename ?? 'imagen generada'}
+                      width={320}
+                      height={200}
+                      loading="lazy"
+                    />
+                  </a>
+                ) : a.kind === 'video' && a.storage_key && a.origin === 'external' ? (
+                  // Un clip libre pesa pocos megas: se enseña su primer fotograma
+                  // en vez de la palabra «video».
+                  <video
                     src={urlObjeto(slug, a.storage_key)}
-                    alt={a.prompt ?? a.filename ?? 'imagen generada'}
-                    width={56}
-                    height={56}
-                    style={{
-                      width: 56,
-                      height: 56,
-                      objectFit: 'cover',
-                      borderRadius: 6,
-                      display: 'block',
-                    }}
+                    preload="metadata"
+                    muted
+                    playsInline
+                    controls
+                    className="preview-video"
                   />
-                </a>
-              ) : a.kind === 'video' && a.storage_key && a.origin === 'external' ? (
-                // Un clip libre pesa pocos megas: se enseña su primer fotograma
-                // en vez de la palabra «video».
-                <video
-                  src={urlObjeto(slug, a.storage_key)}
-                  preload="metadata"
-                  muted
-                  playsInline
-                  width={56}
-                  height={56}
-                  style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6 }}
-                />
-              ) : (
-                <span className="tag">{a.kind}</span>
-              )}
-              <div className="cuerpo">
-                {/* Si está en el almacén se puede abrir, y da igual que sea un
-                    PDF o un audio: el nombre es el sitio natural del enlace. */}
-                {a.storage_key ? (
-                  <b>
-                    <a href={urlObjeto(slug, a.storage_key)} target="_blank" rel="noreferrer">
-                      {a.filename ?? 'sin nombre'}
-                    </a>
-                  </b>
                 ) : (
-                  <b>{a.filename ?? 'sin nombre'}</b>
+                  <div className="preview-archivo">
+                    <span>
+                      {a.kind === 'audio' ? 'Audio' : a.kind === 'document' ? 'Documento' : 'Vídeo'}
+                    </span>
+                  </div>
                 )}
-                <p className="mono">
-                  {tam(a.bytes)}
-                  {a.duration_ms ? ` · ${duracion(a.duration_ms)}` : ''}
-                  {a.width ? ` · ${a.width}×${a.height}` : ''}
-                  {/* Dónde están los bytes. Un activo sin enlace y sin nota
+                {a.kind === 'audio' && a.storage_key && (
+                  <audio
+                    controls
+                    preload="none"
+                    src={urlObjeto(slug, a.storage_key)}
+                    aria-label={a.filename ?? 'Escuchar audio'}
+                  />
+                )}
+                <div className="cuerpo">
+                  {/* Si está en el almacén se puede abrir, y da igual que sea un
+                    PDF o un audio: el nombre es el sitio natural del enlace. */}
+                  {a.storage_key ? (
+                    <b>
+                      <a href={urlObjeto(slug, a.storage_key)} target="_blank" rel="noreferrer">
+                        {a.filename ?? 'sin nombre'}
+                      </a>
+                    </b>
+                  ) : (
+                    <b>{a.filename ?? 'sin nombre'}</b>
+                  )}
+                  <p className="mono">
+                    {tam(a.bytes)}
+                    {a.duration_ms ? ` · ${duracion(a.duration_ms)}` : ''}
+                    {a.width ? ` · ${a.width}×${a.height}` : ''}
+                    {/* Dónde están los bytes. Un activo sin enlace y sin nota
                       parece roto; «en Drive» explica por qué no se abre desde
                       aquí y a la vez que el sistema sí sabe alcanzarlo. */}
-                  {a.storage_key ? ' · en el almacén' : a.remote_uri ? ' · en Drive' : ''}
-                  {a.variantes ? ` · ${formatosHechos(a.variantes).size} formatos` : ''}
-                </p>
-                {/* El crédito no es opcional: Pexels pide citar al autor y
-                    Pixabay decir de dónde sale. */}
-                {a.origin === 'external' && a.credit?.pagina ? (
-                  <p className="muted" style={{ fontSize: 12.5 }}>
-                    {a.kind === 'video' ? 'Vídeo' : 'Foto'}
-                    {a.credit.autor ? ` de ${a.credit.autor}` : ''} en{' '}
-                    <a href={a.credit.pagina} target="_blank" rel="noreferrer">
-                      {BANCOS[a.credit.proveedor ?? ''] ?? a.credit.proveedor ?? 'un banco libre'}
-                    </a>
+                    {a.storage_key ? ' · en el almacén' : a.remote_uri ? ' · en Drive' : ''}
+                    {a.variantes ? ` · ${formatosHechos(a.variantes).size} formatos` : ''}
                   </p>
-                ) : null}
-              </div>
-              {/* Adaptar solo se ofrece sobre el original: una derivada ya es un
+                  {/* El crédito no es opcional: Pexels pide citar al autor y
+                    Pixabay decir de dónde sale. */}
+                  {a.origin === 'external' && a.credit?.pagina ? (
+                    <p className="muted" style={{ fontSize: 12.5 }}>
+                      {a.kind === 'video' ? 'Vídeo' : 'Foto'}
+                      {a.credit.autor ? ` de ${a.credit.autor}` : ''} en{' '}
+                      <a href={a.credit.pagina} target="_blank" rel="noreferrer">
+                        {BANCOS[a.credit.proveedor ?? ''] ?? a.credit.proveedor ?? 'un banco libre'}
+                      </a>
+                    </p>
+                  ) : null}
+                </div>
+                {/* Adaptar solo se ofrece sobre el original: una derivada ya es un
                   recorte, y recortar un recorte es perder dos veces. */}
-              {a.kind === 'image' && !a.variant && a.storage_key ? (
-                <form
-                  action={adaptarImagenAction}
-                  style={{ display: 'flex', gap: 6, alignItems: 'center' }}
-                >
-                  <input type="hidden" name="projectId" value={proyecto.id} />
-                  <input type="hidden" name="slug" value={slug} />
-                  <input type="hidden" name="assetId" value={a.id} />
-                  {/* El ajuste lo decide el sistema: recorta cuando se pierde
+                {a.kind === 'image' && !a.variant && a.storage_key ? (
+                  <form
+                    action={adaptarImagenAction}
+                    style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                  >
+                    <input type="hidden" name="projectId" value={proyecto.id} />
+                    <input type="hidden" name="slug" value={slug} />
+                    <input type="hidden" name="assetId" value={a.id} />
+                    {/* El ajuste lo decide el sistema: recorta cuando se pierde
                       poco y difumina los lados cuando se perdería media imagen.
                       Es una cuenta, no un gusto. */}
-                  <input type="hidden" name="ajuste" value="auto" />
-                  <select
-                    name="formato"
-                    aria-label={`Adaptar ${a.filename ?? 'la imagen'} a otro formato`}
-                    defaultValue={
-                      LIENZOS.find((l) => !formatosHechos(a.variantes).has(l.key))?.key ?? '9:16'
-                    }
-                    style={{ fontSize: 12.5, padding: '4px 6px' }}
-                  >
-                    {LIENZOS.map((l) => (
-                      <option key={l.key} value={l.key}>
-                        {l.etiqueta}
-                        {formatosHechos(a.variantes).has(l.key) ? ' · ya está' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <BotonEnviar style={{ fontSize: 12.5, padding: '4px 10px' }}>Adaptar</BotonEnviar>
-                </form>
-              ) : null}
-              {/* «sin transcribir» en una imagen o en un PDF no es información,
+                    <input type="hidden" name="ajuste" value="auto" />
+                    <select
+                      name="formato"
+                      aria-label={`Adaptar ${a.filename ?? 'la imagen'} a otro formato`}
+                      defaultValue={
+                        LIENZOS.find((l) => !formatosHechos(a.variantes).has(l.key))?.key ?? '9:16'
+                      }
+                      style={{ fontSize: 12.5, padding: '4px 6px' }}
+                    >
+                      {LIENZOS.map((l) => (
+                        <option key={l.key} value={l.key}>
+                          {l.etiqueta}
+                          {formatosHechos(a.variantes).has(l.key) ? ' · ya está' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <BotonEnviar style={{ fontSize: 12.5, padding: '4px 10px' }}>
+                      Adaptar
+                    </BotonEnviar>
+                  </form>
+                ) : null}
+                {/* «sin transcribir» en una imagen o en un PDF no es información,
                   es ruido: eso no se transcribe nunca. */}
-              {a.kind === 'image' ? (
-                <span className={`tag ${a.variant ? 'ok' : a.prompt ? 'ok' : ''}`}>
-                  {a.variant
-                    ? etiquetaDeVariante(a.variant)
-                    : a.prompt
-                      ? 'generada'
-                      : a.origin === 'external'
-                        ? 'material libre'
-                        : 'imagen'}
-                </span>
-              ) : a.kind === 'document' ? (
-                <span className="tag">documento</span>
-              ) : a.origin === 'external' ? (
-                // Un clip de fondo no se transcribe ni se analiza: no dice nada.
-                <span className="tag ok">material libre</span>
-              ) : (
-                <>
-                  <span className={`tag ${a.transcrito ? 'ok' : ''}`}>
-                    {a.transcrito ? 'transcrito' : 'sin transcribir'}
+                {a.kind === 'image' ? (
+                  <span className={`tag ${a.variant ? 'ok' : a.prompt ? 'ok' : ''}`}>
+                    {a.variant
+                      ? etiquetaDeVariante(a.variant)
+                      : a.prompt
+                        ? 'generada'
+                        : a.origin === 'external'
+                          ? 'material libre'
+                          : 'imagen'}
                   </span>
-                  <span className={`tag ${a.analizado ? 'ok' : ''}`}>
-                    {a.analizado ? 'entendido' : 'sin analizar'}
-                  </span>
-                </>
-              )}
-              <span className="cuando">{hace(a.created_at)}</span>
-            </div>
-          ))}
-        </div>
-      )}
+                ) : a.kind === 'document' ? (
+                  <span className="tag">documento</span>
+                ) : a.origin === 'external' ? (
+                  // Un clip de fondo no se transcribe ni se analiza: no dice nada.
+                  <span className="tag ok">material libre</span>
+                ) : (
+                  <>
+                    <span className={`tag ${a.transcrito ? 'ok' : ''}`}>
+                      {a.transcrito ? 'transcrito' : 'sin transcribir'}
+                    </span>
+                    <span className={`tag ${a.analizado ? 'ok' : ''}`}>
+                      {a.analizado ? 'entendido' : 'sin analizar'}
+                    </span>
+                  </>
+                )}
+                <span className="cuando">{hace(a.created_at)}</span>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   )
 }

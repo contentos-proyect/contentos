@@ -19,11 +19,11 @@ export function Formulario({ primeraVez }: { primeraVez: boolean }) {
       <p className="lede">
         {primeraVez
           ? 'No hay ninguna cuenta todavía. Crea la tuya: será la única que pueda entrar.'
-          : 'Entra para continuar.'}
+          : 'Inicia sesión para continuar con tus proyectos.'}
       </p>
 
       <label>
-        Correo
+        Correo electrónico
         <input name="email" type="email" autoComplete="username" autoFocus required />
       </label>
 
@@ -52,7 +52,7 @@ export function Formulario({ primeraVez }: { primeraVez: boolean }) {
       )}
 
       <button type="submit" disabled={enviando}>
-        {enviando ? 'Un momento…' : primeraVez ? 'Crear cuenta y entrar' : 'Entrar'}
+        {enviando ? 'Verificando…' : primeraVez ? 'Crear mi espacio' : 'Entrar a ContentOS'}
       </button>
 
       {primeraVez && (

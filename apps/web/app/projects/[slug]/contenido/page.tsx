@@ -37,11 +37,11 @@ export default async function Contenido({ params }: ParamsProyecto) {
   const rechazados = guiones.filter((g) => g.status === 'rejected').length
 
   return (
-    <main>
+    <main className="contenido-editorial">
       <Cabecera
         titulo="Contenido"
         migas={proyecto.name}
-        lede="Ideas apoyadas en lo investigado, guiones con cada cifra respaldada, y los textos de cada plataforma."
+        lede="Tu mesa editorial: ideas, guiones y textos para cada red, con las fuentes que los respaldan."
         acciones={
           <form action={crearContenidoAction}>
             <input type="hidden" name="projectId" value={proyecto.id} />
@@ -75,7 +75,7 @@ export default async function Contenido({ params }: ParamsProyecto) {
       <div className="kpis">
         <Kpi n={ideas.length} et="ideas" />
         <Kpi n={guiones.length} et="guiones" />
-        <Kpi n={rechazados} et="rechazados por los guardarraíles" alerta={rechazados > 0} />
+        <Kpi n={rechazados} et="no superan la revisión" alerta={rechazados > 0} />
         <Kpi n={copias.length} et="textos de plataforma" />
       </div>
 
@@ -109,7 +109,10 @@ export default async function Contenido({ params }: ParamsProyecto) {
                     {i.evidence} {i.evidence === 1 ? 'hallazgo detrás' : 'hallazgos detrás'}
                   </p>
                 </div>
-                <span className={`tag ${i.status === 'used' ? 'ok' : ''}`}>{i.status}</span>
+                <span className={`tag ${i.status === 'used' ? 'ok' : ''}`}>
+                  {ESTADO_GUION[i.status]?.txt ??
+                    (i.status === 'proposed' ? 'propuesta' : i.status)}
+                </span>
                 <span className="cuando">{hace(i.created_at)}</span>
               </Link>
             ))}

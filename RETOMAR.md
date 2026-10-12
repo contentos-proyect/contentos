@@ -12,7 +12,31 @@
 
 ## 1. Estado actual
 
-**Actualización vigente — 02/10/2026.** Las once mejoras autorizadas están
+**Rediseño visual — 12/10/2026, implementado y verificado en local.** Nueva identidad, GINO
+vectorial, navegación, contexto por proyecto, inicio, controles, tablas,
+formularios, galería y estados transversales. Se conserva el motor y no se
+activan publicaciones, autonomía ni gastos. Plan y cobertura en
+[REDISENO_VISUAL.md](docs/REDISENO_VISUAL.md). Las 280 pruebas web, `verify:rapido`
+y la compilación de producción pasaron (33 funciones, máximo 3,4 MB). Navegador:
+26 rutas, 49 comprobaciones entre escritorio y móvil; últimas mediciones sin
+desbordamiento ni imágenes rotas. Modos claro/oscuro y navegación con teclado
+revisados. Idea: componente real con datos simulados; no se ejecutaron acciones.
+Capturas y registro local excluido de Git en `.local/redisenyo-2026-10-11/`.
+Alberto autorizó publicar el 12/10. Se revisaron también los cambios de Crear
+vídeos del 05/10: 623 pruebas de agentes y 70 del motor aprobadas; Supabase ya
+tiene las columnas necesarias. Se separan del rediseño en Git. Publicación en
+curso: verificar alias y conservar producción más un respaldo. La sonda de
+producción ya informaba `healthy: false` antes de esta entrega; el rediseño no
+certifica la resolución de los pendientes externos.
+
+**Ampliación previa — 05/10/2026.** Se incorpora **Crear vídeos**, con lotes
+de hasta cinco temas/guiones, opciones de material/voz/textos, seguimiento,
+reintento acotado y comprobación del MP4 guardado. GINO propone los mismos
+encargos con confirmación; no publica ni habilita acciones conversacionales en
+Telegram. Ver [ESTUDIO_VIDEO.md](docs/ESTUDIO_VIDEO.md) para uso, comprobaciones y
+límites externos. No se añade migración ni se activan gastos o publicación.
+
+**Base operativa — 02/10/2026.** Las once mejoras autorizadas están
 implementadas; la migración `0031_autonomia_operativa` está aplicada en Supabase.
 Ver [PLAN_AUTONOMIA.md](docs/PLAN_AUTONOMIA.md) y
 [OPERACION_AUTONOMA.md](docs/OPERACION_AUTONOMA.md) para el estado y activación.

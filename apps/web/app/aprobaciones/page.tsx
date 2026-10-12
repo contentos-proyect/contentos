@@ -37,7 +37,7 @@ export default async function Aprobaciones() {
   const hayEnvios = pendientes.some((a) => a.capability === 'PUBLISH')
 
   return (
-    <main>
+    <main className="aprobaciones">
       <Cabecera
         titulo="Aprobaciones"
         lede={

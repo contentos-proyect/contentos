@@ -53,7 +53,7 @@ export default async function Comentarios({ params }: ParamsProyecto) {
   const pendientes = (porEstado['nuevo'] ?? 0) + (porEstado['propuesto'] ?? 0)
 
   return (
-    <main>
+    <main className="comentarios-bandeja">
       <Cabecera
         titulo="Comentarios"
         migas={proyecto.name}
@@ -96,9 +96,11 @@ export default async function Comentarios({ params }: ParamsProyecto) {
 
       {abiertos.length === 0 ? (
         <p className="empty">
-          {comentarios.length === 0
-            ? 'Todavía no se ha leído ningún comentario. Pulsa «Revisar ahora» o espera a la próxima vuelta.'
-            : 'Nada pendiente: todo está contestado o apartado.'}
+          {cuentas === 0
+            ? 'Conecta una cuenta para importar sus comentarios. Las respuestas seguirán necesitando tu aprobación.'
+            : comentarios.length === 0
+              ? 'Todavía no se ha leído ningún comentario. Pulsa «Revisar ahora» o espera a la próxima vuelta.'
+              : 'Nada pendiente: todo está contestado o apartado.'}
         </p>
       ) : (
         <div className="lista">

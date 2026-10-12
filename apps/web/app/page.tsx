@@ -5,6 +5,7 @@ import { hace, Kpi } from './ui/piezas'
 import { Icon } from './ui/icons'
 import { GinoMascota } from './ui/gino-mascota'
 import { GinoChat } from './ui/gino-chat'
+import { Atajos } from './ui/atajos'
 import { sesionActual } from '../lib/auth'
 import {
   actividadGlobal,
@@ -69,19 +70,32 @@ export default async function Inicio() {
         ]
 
   return (
-    <main>
-      <div className="gino-inicio-cabecera">
-        <GinoMascota animo={animo.animo} motivo={animo.motivo} size={104} />
-        <div>
-          <h1>Hola, ¿qué hacemos?</h1>
-          <p className="gino-inicio-estado">
-            {animo.motivo}
-            {animo.proyecto ? ` — ${animo.proyecto}` : ''}
-          </p>
+    <main className="inicio">
+      <section className="gino-bienvenida" aria-labelledby="saludo-gino">
+        <div className="gino-inicio-cabecera">
+          <div className="gino-presentacion">
+            <p className="gino-nombre">GINO, tu asistente de contenido</p>
+            <h1 id="saludo-gino">
+              Una idea tuya.
+              <br />
+              Todo un equipo detrás.
+            </h1>
+            <p className="gino-introduccion">
+              Conversa, prepara tu próximo vídeo o revisa lo que está en marcha. Tú marcas el rumbo.
+            </p>
+            <p className="gino-inicio-estado">
+              {animo.motivo}
+              {animo.proyecto ? ` — ${animo.proyecto}` : ''}
+            </p>
+          </div>
+          <div className="gino-retrato">
+            <GinoMascota animo={animo.animo} motivo={animo.motivo} size={180} />
+          </div>
         </div>
-      </div>
 
-      <GinoChat turnos={turnos} sugerencias={sugerencias} />
+        <GinoChat turnos={turnos} sugerencias={sugerencias.slice(0, 3)} />
+      </section>
+      <Atajos proyectos={proyectos} pendientes={pendientes} />
 
       {proyectos.length === 0 ? (
         <div className="bloqueado" style={{ marginTop: 40 }}>
@@ -105,7 +119,7 @@ export default async function Inicio() {
       ) : (
         <div className="gino-compacto">
           <div className="between" style={{ marginBottom: 18 }}>
-            <h2 style={{ margin: 0 }}>El resto del panel</h2>
+            <h2 style={{ margin: 0 }}>Tu espacio de trabajo</h2>
             <form action={runTickNow}>
               <BotonEnviar className="ghost">Trabajar ahora</BotonEnviar>
             </form>
@@ -124,7 +138,7 @@ export default async function Inicio() {
 
           {pendientesDeMi.length > 0 && (
             <section className="seccion">
-              <h2>Necesita que mires</h2>
+              <h2>Requiere tu atención</h2>
               <div className="lista">
                 {pendientesDeMi.map((a) => (
                   <Link
@@ -175,7 +189,7 @@ export default async function Inicio() {
             </span>
           </div>
 
-          <section className="seccion">
+          <section className="seccion" id="proyectos">
             <h2>Proyectos</h2>
             <div className="grid">
               {proyectos.map((p) => (
@@ -216,7 +230,7 @@ export default async function Inicio() {
             <div className="between" style={{ marginBottom: 12 }}>
               <h2 style={{ margin: 0 }}>Lo último</h2>
               <Link href="/actividad" className="mono muted" style={{ fontSize: 12.5 }}>
-                ver todo →
+                Ver toda la actividad
               </Link>
             </div>
             {actividad.length === 0 ? (

@@ -67,17 +67,17 @@ export default async function AjustesSistema() {
           <div className="n">{activos.filter((p) => p.gratis).length}</div>
           <div className="et">de ellos gratuitos</div>
         </div>
-        <div className={`kpi ${estado.pestilloDePago ? 'alerta' : ''}`}>
-          <div className="n">{estado.pestilloDePago ? 'abierto' : 'cerrado'}</div>
-          <div className="et">pestillo de gasto</div>
+        <div className={`kpi kpi-texto ${estado.pestilloDePago ? 'alerta' : ''}`}>
+          <div className="n">{estado.pestilloDePago ? 'Permitidos' : 'Bloqueados'}</div>
+          <div className="et">modelos de pago</div>
         </div>
         {/* El otro pestillo. Se enseña al lado del de gasto porque son la misma
             idea aplicada a las dos cosas que no se pueden deshacer solas: pagar
             y publicar. Y porque «tengo la cuenta conectada» no contesta si algo
             va a salir, que es lo que se viene a mirar aquí. */}
-        <div className={`kpi ${estado.pestilloDePublicacion ? 'alerta' : ''}`}>
-          <div className="n">{estado.pestilloDePublicacion ? 'abierto' : 'cerrado'}</div>
-          <div className="et">pestillo de publicación</div>
+        <div className={`kpi kpi-texto ${estado.pestilloDePublicacion ? 'alerta' : ''}`}>
+          <div className="n">{estado.pestilloDePublicacion ? 'Activada' : 'Desactivada'}</div>
+          <div className="et">publicación real</div>
         </div>
         <div className="kpi">
           <div className="n">{estado.baseLocal ? 'local' : 'nube'}</div>
@@ -87,7 +87,7 @@ export default async function AjustesSistema() {
 
       {!estado.pestilloDePago && (
         <div className="aviso ok">
-          <b>Coste cero garantizado por código.</b>
+          <b>Los modelos de pago están bloqueados.</b>
           <p>
             ContentOS ignora cualquier proveedor de pago mientras el pestillo esté cerrado. Tener
             una clave configurada no basta para gastar: hay que abrirlo a mano poniendo{' '}

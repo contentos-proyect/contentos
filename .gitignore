@@ -35,3 +35,6 @@ desktop.ini
 
 # Base de datos local de PGlite
 .data/
+
+# Capturas y mediciones locales del rediseño (contienen datos de la sesión)
+.local/redisenyo-2026-10-11/

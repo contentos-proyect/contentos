@@ -49,10 +49,10 @@ export const config = {
      *  - /api/telegram   el bot: lo llama Telegram, sin cookie; exige el secreto
      *                    que ContentOS le dio al registrarlo y un chat vinculado
      *  - /_next/*        el código y los recursos que pinta el navegador
-     *  - favicon, robots archivos sueltos de la raíz
+     *  - favicon, icon.svg y robots: archivos estáticos de la raíz
      *
      * Lo demás no revela datos: son ficheros estáticos del propio programa.
      */
-    '/((?!login|api/worker|api/media|api/telegram|_next/static|_next/image|favicon.ico|robots.txt).*)',
+    '/((?!login|api/worker|api/media|api/telegram|_next/static|_next/image|favicon.ico|icon\\.svg$|robots.txt).*)',
   ],
 }

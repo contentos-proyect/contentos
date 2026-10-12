@@ -29,7 +29,7 @@ export default async function Analitica({ params }: ParamsProyecto) {
       <Cabecera
         titulo="Analítica"
         migas={proyecto.name}
-        lede="Qué ha hecho cada pieza publicada. De aquí sale lo que el sistema aprende."
+        lede="Entiende qué contenido funciona: alcance, interacciones y resultados de tus publicaciones."
         acciones={
           a.publicadas > 0 && (
             <form action={analizarAction}>
@@ -48,13 +48,12 @@ export default async function Analitica({ params }: ParamsProyecto) {
           </div>
           <h2>Todavía no hay nada publicado</h2>
           <p>
-            La analítica mide lo que ha salido. El circuito completo —recoger números de cada
-            plataforma, guardarlos como instantáneas y buscar patrones— ya está hecho y probado;
-            solo le falta material.
+            Aquí verás los resultados que proporcionen tus redes. Primero conecta una cuenta y
+            publica una pieza. No mostramos estadísticas inventadas para llenar el panel.
           </p>
           <div style={{ marginTop: 20 }}>
             <Link href={`/projects/${slug}/conexiones`} className="ghost">
-              Ver qué hace falta para publicar →
+              Revisar conexiones
             </Link>
           </div>
         </div>

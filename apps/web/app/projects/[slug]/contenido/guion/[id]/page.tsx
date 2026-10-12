@@ -5,6 +5,7 @@ import { Cabecera, hace } from '../../../../../ui/piezas'
 import { cargarProyecto } from '../../../../../../lib/proyecto'
 import { guionDetalle } from '../../../../../../lib/queries'
 import { decidirGuionAction, publicarAction } from '../../../../../acciones'
+import { etiquetaEstado } from '../../../../../../lib/etiquetas-ui'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,7 +31,7 @@ export default async function DetalleGuion({
   const porId = new Map(g.respaldo.map((r) => [r.id, r]))
 
   return (
-    <main>
+    <main className="detalle-guion">
       <Cabecera
         titulo="Guion"
         migas={
@@ -88,7 +89,7 @@ export default async function DetalleGuion({
 
       <div className="status" style={{ marginBottom: 24 }}>
         <span className={`pill ${bloqueado ? 'err' : g.status === 'approved' ? 'ok' : ''}`}>
-          <b>{g.status}</b>
+          <b>{etiquetaEstado(g.status)}</b>
         </span>
         {g.duration_s && <span className="pill">{g.duration_s}s</span>}
         <span className="pill">

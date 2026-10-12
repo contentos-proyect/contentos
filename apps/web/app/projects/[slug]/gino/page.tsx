@@ -6,6 +6,7 @@ import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { leerTurno } from '../../../../lib/gino'
 import { conversacionGino } from '../../../../lib/queries'
 import { ginoAction } from '../../../acciones'
+import { GinoMascota } from '../../../ui/gino-mascota'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,23 +32,35 @@ export default async function Gino({ params }: ParamsProyecto) {
   const sugerencias = MENU.slice(0, 6)
 
   return (
-    <main>
+    <main className="gino-proyecto">
       <Cabecera
         titulo="GINO"
         migas={proyecto.name}
-        lede="Pregúntale qué ha pasado o mándale algo. Responde con lo que hay en la base, y lo que no sabe lo dice."
+        lede="Tu asistente para este proyecto. Consulta sus avances o prepara un nuevo encargo."
       />
+      <div className="gino-proyecto-presentacion">
+        <GinoMascota
+          animo="bien"
+          motivo={`Asistente del proyecto ${proyecto.name}`}
+          size={72}
+          interactivo={false}
+        />
+        <div>
+          <b>Hablemos de {proyecto.name}</b>
+          <p>Las respuestas y los encargos de esta conversación pertenecen sólo a este proyecto.</p>
+        </div>
+      </div>
 
       <form action={ginoAction} className="card" style={{ marginBottom: 22 }}>
         <input type="hidden" name="projectId" value={proyecto.id} />
         <input type="hidden" name="slug" value={slug} />
         <div className="campo">
-          <label htmlFor="pregunta">Dile algo</label>
+          <label htmlFor="pregunta">¿Qué te gustaría hacer?</label>
           <textarea
             id="pregunta"
             name="pregunta"
             rows={2}
-            placeholder="qué se ha publicado en la última hora"
+            placeholder="Por ejemplo: resume lo que hemos hecho esta semana"
           />
           <small className="ayuda">
             Para que haga algo, empieza por el verbo: «genera una imagen de…», «adapta la última

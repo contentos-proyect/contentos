@@ -63,18 +63,17 @@ export function Subir({ projectId, slug }: { projectId: string; slug: string }) 
   const malo = rechazo !== null || dicho?.ok === false
 
   return (
-    <form action={accion} className="card" style={{ marginBottom: 22 }}>
+    <form action={accion} className="card zona-subida" style={{ marginBottom: 22 }}>
       <input type="hidden" name="projectId" value={projectId} />
       <input type="hidden" name="slug" value={slug} />
-      <h2 style={{ fontSize: 15, margin: '0 0 6px' }}>Subir un archivo</h2>
+      <h2 style={{ margin: '0 0 10px' }}>Añade material a tu biblioteca</h2>
       <p className="muted" style={{ margin: '0 0 14px', fontSize: 13.5 }}>
-        Imágenes, audio, documentos y vídeos cortos. Lo que subas se guarda identificado por su
-        contenido, así que subir dos veces lo mismo no ocupa el doble. Si es audio o vídeo, además
-        se sonda y se transcribe solo.
+        Elige una imagen, un audio, un documento o un vídeo corto. Detectamos los duplicados para no
+        ocupar espacio de más. Los audios y vídeos también se preparan para su análisis.
       </p>
 
       <div className="campo">
-        <label htmlFor="archivo">El archivo</label>
+        <label htmlFor="archivo">Selecciona tu archivo</label>
         <input
           ref={campo}
           id="archivo"
