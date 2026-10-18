@@ -587,7 +587,7 @@ export async function publicacionesProyecto(projectId: ProjectId): Promise<Publi
   const database = await db()
   return database.withProject(projectId, async (sql) => {
     const publicaciones = await sql.query<PublicacionesProyecto['publicaciones'][number]>(
-      `select id, platform, title, state, visibility, external_url, last_error,
+      `select id, platform, title, case when external_id like 'dryrun-%' then 'simulated' else state end as state, visibility, external_url, last_error,
               scheduled_for, published_at, created_at
          from publications order by coalesce(scheduled_for, created_at) desc limit 60`,
     )

@@ -1,5 +1,6 @@
 import { parseWorkflowSpec, type WorkflowSpec } from '@contentos/core'
 import { HandlerRegistry, type StepHandler } from '@contentos/engine'
+import { HISTORIAL_WORKFLOW, createSyncHistory } from './plan/historial'
 import {
   createResearchEnrich,
   createResearchFetch,
@@ -38,6 +39,7 @@ import {
   type PublishDeps,
 } from './publish/handlers'
 import { createDescubrirCanales } from './publish/canales'
+import { prepararManual, PUBLICACION_MANUAL_WORKFLOW } from './publish/manual'
 import {
   createComentariosLeer,
   createComentariosProponer,
@@ -423,6 +425,11 @@ export function createRegistry({
 
   if (publish) {
     registry
+      .register('publish.manual_plan', {
+        handler: prepararManual,
+        capability: 'WRITE',
+        description: 'Prepara un lote manual con sus cuentas y archivos verificados',
+      })
       .register('publish.plan', {
         handler: publishPlan,
         description: 'Deja el envío escrito y en cola, sin tocar la red',
@@ -458,6 +465,12 @@ export function createRegistry({
 
   if (plan) {
     registry
+      .register('history.sync', {
+        handler: createSyncHistory(),
+        capability: 'WRITE',
+        description:
+          'Lee el historial oficial de las cuentas de este proyecto, sin enviar contenido',
+      })
       .register('plan.draft', {
         handler: createPlanDraft(plan),
         description: 'Dibuja el calendario del mes con su objetivo y el porqué de cada hueco',
@@ -993,13 +1006,22 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
   // pulsar «Publicar» por cada pieza, o sea justo lo contrario de «encárgate».
   // Sigue sin publicar nada solo —`propose` arranca el ciclo que PIDE permiso—,
   // pero ahora lo terminado se ve sin que haya que ir a buscarlo.
-  version: 4,
+  version: 5,
   description: 'Mantiene el plan del mes, saca la pieza del hueco que toca y la deja a un clic',
   concurrency: { key: 'project', limit: 1 },
   steps: [
     {
+      key: 'history',
+      uses: 'history.sync',
+      capability: 'WRITE',
+      priority: 5,
+      timeoutS: 180,
+      retries: 0,
+    },
+    {
       key: 'draft',
       uses: 'plan.draft',
+      needs: ['history'],
       priority: 5,
       timeoutS: 240,
       retries: 1,
@@ -1290,6 +1312,8 @@ export const TRENDS_WORKFLOW = parseWorkflowSpec({
 })
 
 export const BUILTIN_WORKFLOWS = [
+  HISTORIAL_WORKFLOW,
+  PUBLICACION_MANUAL_WORKFLOW,
   ESTUDIO_WORKFLOW,
   MUESTRA_VOZ_WORKFLOW,
   AUDIO_WORKFLOW,

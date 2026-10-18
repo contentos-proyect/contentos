@@ -38,6 +38,7 @@ import {
   nombreDeLienzo,
   normalizarFrase,
   PLAN_WORKFLOW,
+  HISTORIAL_WORKFLOW,
   PUBLISH_WORKFLOW,
   suficiente,
   traducir,
@@ -63,6 +64,7 @@ import { hace } from '../lib/formato'
 import { actualizarHorizontePlan, encenderPiloto } from '../lib/piloto'
 import { findProjectBySlug, ultimaImagenOriginal, ultimoGuionMontable } from '../lib/queries'
 import { revisar, tamano, type ResultadoSubida } from '../lib/subida'
+import { fechaDelFormulario } from '../lib/fecha-publicacion'
 
 /**
  * Las acciones del producto.
@@ -409,6 +411,11 @@ export async function limpiarAudioAction(formData: FormData): Promise<void> {
 export async function planificarAction(formData: FormData): Promise<void> {
   await exigirSesion()
   await lanzarCiclo(formData, PLAN_WORKFLOW, 'plan')
+}
+
+export async function sincronizarHistorialAction(formData: FormData): Promise<void> {
+  await exigirSesion()
+  await lanzarCiclo(formData, HISTORIAL_WORKFLOW, 'historial')
 }
 
 export async function crearVideoAction(formData: FormData): Promise<void> {
@@ -894,17 +901,12 @@ export async function programarAction(formData: FormData): Promise<void> {
   const cuando = String(formData.get('cuando') ?? '').trim()
   if (!id) return
 
-  const fecha = cuando ? new Date(cuando) : null
-  if (cuando && Number.isNaN(fecha?.getTime())) return
+  const config = await leerConfig(projectId)
+  const fecha = cuando ? fechaDelFormulario(cuando, config.identity.zonaHoraria) : null
 
   const database = await db()
-  await database.withProject(projectId, (sql) =>
-    sql.query(
-      `update publications set scheduled_for = $2
-        where id = $1 and state in ('planned', 'approved')`,
-      [id, fecha],
-    ),
-  )
+  const { reprogramarPublicacion } = await import('../lib/reprogramar')
+  await reprogramarPublicacion(database, projectId, id, fecha)
   revalidatePath(`/projects/${slug}`, 'layout')
 }
 

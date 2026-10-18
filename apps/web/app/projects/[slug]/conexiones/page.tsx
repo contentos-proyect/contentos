@@ -6,6 +6,7 @@ import { IconoRed } from '../../../ui/icono-red'
 import { cargarProyecto } from '../../../../lib/proyecto'
 import { canalesProyecto, carpetasDrive, ultimosAvisos } from '../../../../lib/queries'
 import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
+import { variableConector } from '../../../../lib/conector'
 import {
   añadirCarpetaAction,
   conectarEnsayoAction,
@@ -428,6 +429,57 @@ export default async function Conexiones({
           <Link href="/ajustes">Ver el estado del sistema →</Link>
         </p>
       </div>
+      <section className="seccion">
+        <h2>Asistentes y herramientas externas</h2>
+        <p>
+          <Link href={`/projects/${slug}/atencion`}>Configurar asistentes de WhatsApp</Link>: un
+          número, conocimiento e historial independientes por negocio.
+        </p>
+        <details className="card">
+          <summary>Conectar n8n u otra herramienta por API</summary>
+          <p>
+            Opcional: ContentOS funciona sin n8n. El conector permite leer cuentas, archivos listos
+            y estado de publicaciones, y proponer una publicación con archivos de este proyecto. No
+            puede aprobarla, publicar directamente, cambiar autonomía ni leer conversaciones de
+            clientes.
+          </p>
+          <p>
+            Endpoint: <code>{`/api/conector/${slug}`}</code>
+          </p>
+          <p>
+            Estado:{' '}
+            {process.env[variableConector(proyecto.id)]
+              ? 'clave configurada; falta verificar desde tu herramienta'
+              : 'apagado; falta configurar su clave en Vercel'}
+            .
+          </p>
+          <ol>
+            <li>
+              Guarda en Vercel un secreto aleatorio de al menos 32 caracteres con nombre{' '}
+              <code>{variableConector(proyecto.id)}</code>. No lo pegues en el chat ni en la URL.
+            </li>
+            <li>
+              En un nodo HTTP Request de n8n, utiliza GET contra ese endpoint con cabecera
+              Authorization: Bearer y tu secreto.
+            </li>
+            <li>
+              Para proponer, utiliza POST con JSON (titulo, texto, canales, activos y cuando en UTC)
+              y cabecera Idempotency-Key con un UUID fijo para ese encargo.
+            </li>
+            <li>
+              Comprueba el encargo en Actividad y concede su permiso desde Aprobaciones. Repetir el
+              mismo UUID no duplica el encargo.
+            </li>
+          </ol>
+          <a
+            href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Guía oficial de HTTP Request de n8n
+          </a>
+        </details>
+      </section>
     </main>
   )
 }

@@ -5,8 +5,19 @@ import { Icon } from '../../../ui/icons'
 import { AVISO_HORA, horaDelHueco } from '../../../../lib/formato'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { planProyecto, publicacionesProyecto, type HuecoPlan } from '../../../../lib/queries'
-import { cancelarPublicacionAction, planificarAction, programarAction } from '../../../acciones'
+import {
+  cancelarPublicacionAction,
+  planificarAction,
+  programarAction,
+  sincronizarHistorialAction,
+} from '../../../acciones'
 import { etiquetaEstado } from '../../../../lib/etiquetas-ui'
+import { randomUUID } from 'node:crypto'
+import { fechaLocalDeHoy } from '@contentos/core'
+import { leerConfig } from '../../../../lib/config'
+import { datosEditorCalendario } from '../../../../lib/calendario-manual'
+import { fechaParaFormulario } from '../../../../lib/fecha-publicacion-formato'
+import { EditorCalendario } from './editor'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,37 +29,33 @@ export const dynamic = 'force-dynamic'
  * dejaría al plan sin sitio donde verse, que es la única forma de que un plan se
  * pueda discutir: aquí cada hueco enseña SU porqué, no el del plan entero.
  *
- * Es una agenda por días, no una parrilla de mes con arrastre. La decisión es
- * deliberada: el arrastre exige JavaScript de cliente y bastante código, y lo
- * que hace falta responder aquí se responde igual de bien con una lista por días
- * y un campo de fecha. Cuando haya volumen para que una lista se quede corta, la
- * parrilla se añade encima de estos mismos datos.
+ * La parrilla y el editor manual se apoyan en los mismos datos que la agenda.
+ * No es necesario ejecutar el plan ni generar un guion para subir una foto propia.
  *
  * Lo que YA está programado y lo que espera fecha se enseñan juntos, porque el
  * error que importa evitar es que algo se quede sin fecha sin que nadie lo vea.
  */
 
-function claveDia(iso: string | null): string {
+function claveDia(iso: string | null, zona: string): string {
   if (!iso) return 'sin-fecha'
-  return new Date(iso).toISOString().slice(0, 10)
+  return fechaParaFormulario(iso, zona).slice(0, 10)
 }
 
-function tituloDia(clave: string): string {
+function tituloDia(clave: string, zona: string): string {
   if (clave === 'sin-fecha') return 'Sin fecha asignada'
   const d = new Date(`${clave}T12:00:00`)
-  const hoy = new Date().toISOString().slice(0, 10)
-  const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const hoy = fechaLocalDeHoy(zona)
+  const manana = new Date(hoy + 'T12:00:00Z')
+  manana.setUTCDate(manana.getUTCDate() + 1)
   if (clave === hoy) return 'Hoy'
-  if (clave === manana) return 'Mañana'
+  if (clave === manana.toISOString().slice(0, 10)) return 'Mañana'
   return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
 /** El valor que espera un input datetime-local, en hora local. */
-function paraInput(iso: string | null): string {
+function paraInput(iso: string | null, zona: string): string {
   if (!iso) return ''
-  const d = new Date(iso)
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-  return local.toISOString().slice(0, 16)
+  return fechaParaFormulario(iso, zona)
 }
 
 /** Una fecha de calendario, sin tocar zonas horarias: `slot_on` es un día, no un instante. */
@@ -145,6 +152,11 @@ function Hueco({ h, slug }: { h: HuecoPlan; slug: string }) {
 export default async function Calendario({ params }: ParamsProyecto) {
   const { slug } = await params
   const { proyecto } = await cargarProyecto(slug)
+  const [config, editor] = await Promise.all([
+    leerConfig(proyecto.id),
+    datosEditorCalendario(proyecto.id),
+  ])
+  const zona = config.identity.zonaHoraria
   const [{ publicaciones, canales }, { plan, huecos, versiones, hallazgos }] = await Promise.all([
     publicacionesProyecto(proyecto.id),
     planProyecto(proyecto.id),
@@ -155,7 +167,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
 
   const porDia = new Map<string, typeof pendientes>()
   for (const p of pendientes) {
-    const k = claveDia(p.scheduled_for)
+    const k = claveDia(p.scheduled_for, zona)
     porDia.set(k, [...(porDia.get(k) ?? []), p])
   }
   // Sin fecha va primero: es lo que hay que resolver.
@@ -163,7 +175,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
     a === 'sin-fecha' ? -1 : b === 'sin-fecha' ? 1 : a.localeCompare(b),
   )
 
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = fechaLocalDeHoy(zona)
   // Un hueco «pasado» es el que ya se resolvió o el que se quedó atrás. Los
   // fallidos de días pasados también caen aquí, pero con su etiqueta roja: un
   // fallo de hace dos semanas no debe empujar hacia abajo lo que toca hoy.
@@ -191,9 +203,48 @@ export default async function Calendario({ params }: ParamsProyecto) {
       <Cabecera
         titulo="Calendario"
         migas={proyecto.name}
-        lede="El plan de los próximos días y lo que ya está en cola para salir."
+        lede="Elige un día, añade tu contenido y prepara su publicación. El plan automático sigue disponible debajo."
         acciones={plan ? lanzar('Adelantar lo siguiente') : null}
       />
+      <EditorCalendario
+        slug={slug}
+        zona={zona}
+        hoy={hoy}
+        token={randomUUID()}
+        canales={editor.canales}
+        activos={editor.activos}
+        publicaciones={publicaciones}
+        enVivo={process.env['PUBLISH_LIVE'] === 'true'}
+      />
+      <details className="seccion card">
+        <summary>Qué se publicó esta semana en tus cuentas</summary>
+        <p className="muted">
+          Historial textual leído por las API oficiales, hasta cincuenta piezas por cuenta. Incluye
+          publicaciones hechas desde otras herramientas si la red y los permisos permiten leerlas.
+          No equivale a analizar visualmente todas las imágenes.
+        </p>
+        <form action={sincronizarHistorialAction}>
+          <input type="hidden" name="projectId" value={proyecto.id} />
+          <input type="hidden" name="slug" value={slug} />
+          <BotonEnviar className="ghost">Sincronizar historial</BotonEnviar>
+        </form>
+        {!editor.historial.length ? (
+          <p>
+            Aún no hay historial confirmado de los últimos siete días. No significa que no hayas
+            publicado; revisa permisos y el resultado en Actividad.
+          </p>
+        ) : (
+          <ul>
+            {editor.historial.map((p, i) => (
+              <li key={p.permalink + String(i)}>
+                <a href={p.permalink} target="_blank" rel="noreferrer">
+                  {p.title || 'Publicación sin título'}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
 
       {canales === 0 && (
         <div className="aviso warn">
@@ -323,7 +374,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
           dias.map((dia) => (
             <div key={dia} style={{ marginBottom: 18 }}>
               <h3 style={{ textTransform: 'capitalize', fontSize: 14, margin: '0 0 8px' }}>
-                {tituloDia(dia)}
+                {tituloDia(dia, zona)}
                 {dia === 'sin-fecha' && (
                   <span className="tag warn" style={{ marginLeft: 8 }}>
                     sale en cuanto se apruebe
@@ -350,7 +401,7 @@ export default async function Calendario({ params }: ParamsProyecto) {
                       <input
                         type="datetime-local"
                         name="cuando"
-                        defaultValue={paraInput(p.scheduled_for)}
+                        defaultValue={paraInput(p.scheduled_for, zona)}
                         style={{
                           font: 'inherit',
                           fontSize: 13,

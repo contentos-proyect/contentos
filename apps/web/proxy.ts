@@ -53,6 +53,6 @@ export const config = {
      *
      * Lo demás no revela datos: son ficheros estáticos del propio programa.
      */
-    '/((?!login|api/worker|api/media|api/telegram|_next/static|_next/image|favicon.ico|icon\\.svg$|robots.txt).*)',
+    '/((?!login|api/worker|api/media|api/telegram|api/whatsapp$|api/conector/[^/]+$|_next/static|_next/image|favicon.ico|icon\\.svg$|robots.txt).*)',
   ],
 }

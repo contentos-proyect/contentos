@@ -867,7 +867,8 @@ async function ejecutarPaso(
         return {
           tipo: paso.tipo,
           ok: true,
-          motivo: 'Piloto automático encendido: el plan sale sin esperar al reloj',
+          motivo:
+            'Piloto encendido: revisará el historial disponible y preparará el contenido. No cambia los permisos de publicación; sigue el progreso en Actividad',
         }
       }
 

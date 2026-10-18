@@ -16,6 +16,7 @@ export default defineConfig({
     },
   },
   test: {
+    maxWorkers: 2,
     // Leer capturas con varios proveedores caídos da vueltas y espera: el plazo
     // por defecto de 5 s cortaría la prueba justo en lo que se quiere comprobar.
     testTimeout: 60_000,

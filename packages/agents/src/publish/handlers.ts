@@ -51,6 +51,7 @@ export interface PublishDeps {
 
 interface FilaPublicacion {
   id: string
+  run_id: string | null
   channel_id: string
   platform: string
   title: string
@@ -332,29 +333,31 @@ function elegirArchivo(renders: ArchivoRenderizado[], platform: string): Archivo
 
 export function createPublishSend(deps: PublishDeps): StepHandler {
   return async (ctx) => {
-    // Se coge lo pendiente del proyecto entero y no solo lo de esta ejecución:
-    // el envío se deja escrito y en cola, y drenar la cola es justamente lo que
-    // este paso viene a hacer.
+    // Una aprobación autoriza sólo los envíos de SU ejecución. Drenar todo el
+    // proyecto permitiría que el permiso de A enviase también el borrador B.
     //
-    // Con una excepción, y es la que faltaba: lo que salió de una ejecución
+    // Una ejecución ajena sólo se puede reconciliar, nunca reenviar. Lo de una ejecución
     // CANCELADA no se toca. Ahí caen el rechazo, la aprobación caducada y el
     // paro global — las tres formas que tiene Alberto de decir que no. Sin este
     // filtro, decir que no a una pieza solo la aplazaba: como la lista va de más
     // antigua a más nueva, era la primera que salía con el siguiente sí.
     const pendientes = await ctx.db.run((sql) =>
       sql.query<FilaPublicacion>(
-        `select p.id, p.channel_id, p.platform, p.title, p.description, p.hashtags,
+        `select p.id, p.run_id, p.channel_id, p.platform, p.title, p.description, p.hashtags,
                 p.media_path, p.visibility, p.state, p.idempotency_key, p.attempts,
                 p.scheduled_for, p.asset_ids
            from publications p
-          where p.state in ('planned', 'approved', 'publishing')
+          where (p.run_id = $2 or (p.state = 'publishing' and exists (
+            select 1 from approvals a join run_steps s on s.id=a.step_id
+            where a.run_id=p.run_id and a.status='approved' and s.uses='publish.send'
+          ))) and p.state in ('planned', 'approved', 'publishing')
             and (p.scheduled_for is null or p.scheduled_for <= now())
             and not exists (
               select 1 from runs r where r.id = p.run_id and r.status = 'cancelled'
             )
           order by p.created_at
           limit $1`,
-        [Number(ctx.params['batch'] ?? 5)],
+        [Number(ctx.params['batch'] ?? 5), ctx.scope.runId],
       ),
     )
     if (pendientes.length === 0) {
@@ -370,13 +373,14 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
         sql.maybeOne<{ scheduled_for: Date }>(
           `select p.scheduled_for
              from publications p
-            where p.state in ('planned', 'approved', 'publishing')
+            where p.run_id = $1 and p.state in ('planned', 'approved', 'publishing')
               and p.scheduled_for is not null and p.scheduled_for > now()
               and not exists (
                 select 1 from runs r where r.id = p.run_id and r.status = 'cancelled'
               )
             order by p.scheduled_for
             limit 1`,
+          [ctx.scope.runId],
         ),
       )
       if (proximo) {
@@ -417,6 +421,17 @@ export function createPublishSend(deps: PublishDeps): StepHandler {
     // el Reel se quedaba «publicando» hasta que el mantenimiento lo recogiera
     // horas después. El reloj vuelve a mirar en su siguiente latido.
     if (procesando > 0) ctx.deferUntil(new Date(Date.now() + ESPERA_PROCESADO_MS))
+
+    // Un lote puede mezclar fechas o superar batch. No terminar dejando piezas olvidadas.
+    const restante = await ctx.db.run((sql) =>
+      sql.maybeOne<{ cuando: Date }>(
+        `select coalesce(scheduled_for,now()) as cuando from publications
+       where run_id=$1 and state in ('planned','approved')
+       order by scheduled_for nulls first limit 1`,
+        [ctx.scope.runId],
+      ),
+    )
+    if (restante) ctx.deferUntil(new Date(Math.max(Date.now() + 1000, restante.cuando.getTime())))
 
     return { enviadas, revisar, procesando, fallos, motivo: null }
   }
@@ -494,17 +509,37 @@ async function enviarUna(
       })
       return 'revisar'
     }
+    if (pub.run_id !== ctx.scope.runId) {
+      await ctx.db.run((sql) =>
+        sql.query(
+          `update publications set state='needs_review',last_error=$2 where id=$1 and state='publishing'`,
+          [
+            pub.id,
+            JSON.stringify({
+              motivo:
+                'No llegó el intento anterior. Revisa su ejecución antes de autorizar un nuevo envío',
+            }),
+          ],
+        ),
+      )
+      return 'revisar'
+    }
   }
 
   // El estado se mueve ANTES de tocar la red. Si el proceso muere durante el
   // envío, la fila ya dice "esto estaba en vuelo" y el siguiente intento sabrá
   // que tiene que reconciliar en vez de reenviar.
-  await ctx.db.run((sql) =>
-    sql.query(
-      `update publications set state = 'publishing', attempts = attempts + 1 where id = $1`,
-      [pub.id],
+  const tomada = await ctx.db.run((sql) =>
+    sql.maybeOne<{ id: string }>(
+      `update publications p set state = 'publishing', attempts = attempts + 1
+       where p.id = $1 and p.state=$2 and p.run_id=$3
+       and (p.scheduled_for is null or p.scheduled_for<=now())
+       and not exists(select 1 from runs r where r.id=p.run_id and (r.status='cancelled' or r.cancel_requested))
+       returning p.id`,
+      [pub.id, pub.state, ctx.scope.runId],
     ),
   )
+  if (!tomada) return 'revisar'
 
   // Las imágenes de un post o un carrusel, firmadas justo ahora: la firma
   // caduca en una hora, y firmarlas al planificar dejaría envíos que se

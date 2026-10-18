@@ -9,6 +9,10 @@ import { defineConfig } from 'vitest/config'
  */
 export default defineConfig({
   test: {
+    // Cada fichero levanta su propio Postgres WASM. Sin límite, la ampliación
+    // a 38 migraciones agotaba CPU/memoria y disparaba falsos tiempos de espera.
+    // Limitamos concurrencia en vez de esconder el fallo ampliando los plazos.
+    maxWorkers: 2,
     /**
      * Levantar la base de pruebas tarda más de lo que vitest espera por defecto.
      *

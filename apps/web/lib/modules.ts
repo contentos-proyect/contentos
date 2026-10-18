@@ -126,11 +126,11 @@ export const MODULOS_PROYECTO: Modulo[] = [
   {
     slug: 'calendario',
     nombre: 'Calendario',
-    descripcion: 'El plan de los próximos treinta días, con el porqué de cada hueco',
+    descripcion: 'Mes, semana y programación de archivos propios',
     icono: 'calendario',
     estado: 'parcial',
     pendiente:
-      'Es una agenda por días. La parrilla de mes con arrastre llegará cuando haya volumen que lo justifique.',
+      'La hora se conserva en la zona del proyecto. El envío exige su permiso; vídeos desde Biblioteca. Sin arrastre ni TikTok directo.',
   },
   {
     slug: 'publicaciones',
@@ -138,6 +138,15 @@ export const MODULOS_PROYECTO: Modulo[] = [
     descripcion: 'Historial de envíos y su estado real',
     icono: 'enviar',
     estado: 'listo',
+  },
+  {
+    slug: 'atencion',
+    nombre: 'Atención',
+    descripcion: 'WhatsApp por negocio, respuestas aprobadas y control humano',
+    icono: 'comentario',
+    estado: 'requiere-conexion',
+    pendiente:
+      'Necesita la API oficial y verificar cada número. IA con consentimiento y revisión; respuestas aprobadas automáticas opcionales. Sin plantillas fuera de 24 horas ni cuenta real certificada.',
   },
   {
     slug: 'comentarios',

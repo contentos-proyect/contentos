@@ -1,0 +1,79 @@
+.mesa {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 32px;
+  margin-top: 28px;
+  align-items: start;
+}
+.mesa > * {
+  min-width: 0;
+}
+.preparacion {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1040px;
+}
+.preparacion .vacio {
+  margin-bottom: 0;
+}
+.mesa select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.hilo,
+.cuenta,
+.vacio {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 22px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.hilo h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mensaje {
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 12px 18px 12px 0;
+  white-space: pre-wrap;
+}
+.salida {
+  margin: 12px 0 12px 18px;
+  border-left: 3px solid var(--accent);
+}
+.mensaje small {
+  color: var(--muted);
+}
+.mensaje p {
+  margin: 6px 0;
+}
+.mesa textarea {
+  min-height: 90px;
+}
+.mesa label {
+  display: block;
+  margin: 14px 0;
+}
+.mesa button {
+  margin-top: 12px;
+}
+.mesa details details {
+  margin: 14px 0;
+}
+@media (max-width: 1000px) {
+  .mesa {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hilo,
+  .cuenta,
+  .vacio {
+    padding: 16px;
+  }
+}

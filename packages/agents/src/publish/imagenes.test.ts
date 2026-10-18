@@ -28,7 +28,7 @@ const instagramFalso: Publisher = {
 
 function ctx(input: JsonObject = {}, params: JsonObject = {}): StepContext {
   return {
-    scope: { projectId: P, runId: null, actor: 'test' },
+    scope: { projectId: P, runId: '11111111-1111-4111-8111-111111111111', actor: 'test' },
     db: { run: ((fn) => h.db.withProject(P, fn)) as StepContext['db']['run'] },
     input,
     outputs: {},

@@ -12,6 +12,24 @@
 
 ## 1. Estado actual
 
+**Ampliación en curso — 18/10/2026.** Alberto autoriza ejecutar calendario sencillo,
+GINO semanal y asistentes por negocio. Deja cuentas y prueba pública para el final.
+No activar gastos, publicación ni autonomía real. Plan, cambios y evidencia parcial
+en [AMPLIACION_2026-10-18.md](docs/AMPLIACION_2026-10-18.md). Código local sin desplegar:
+calendario manual y Atención WhatsApp; migraciones 0032–0038 aplicadas en local y
+producción (18/10), con RLS forzado y sin lectura de roles públicos en las siete
+tablas nuevas. Código en preparación de despliegue. Aprendizaje por número: TXT/JSON autorizado,
+análisis local hasta 500 conversaciones, revisión separada de estilo y hechos,
+memoria versionada y propuestas cortas (no envíos libres de IA). Las 333 pruebas
+web, 633 de agentes, 32 de base de datos y 70 de motor pasaron (1.068 en total).
+`verify:rapido` también pasó. Navegador: importación de tres conversaciones ficticias y aprobación
+de estilo verificadas; Atención/Calendario sin desbordamiento a 390 px. Producción
+consultada el 18/10: reloj sano, pero integraciones/producción/backup no sanos;
+tres trabajos muertos. No maquillar ese resultado con pruebas locales.
+Siguiente: completar pruebas del motor, compilación,
+verificación visual y activación externa guiada. No confundir este trabajo con
+DinerControl ni con el rediseño ya publicado que se describe a continuación.
+
 **Rediseño visual — publicado y comprobado el 12/10/2026.** Nueva identidad, GINO
 vectorial, navegación, contexto por proyecto, inicio, controles, tablas,
 formularios, galería y estados transversales. Se conserva el motor y no se

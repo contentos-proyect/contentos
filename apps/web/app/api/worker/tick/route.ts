@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { tick, systemHealth } from '@contentos/engine'
 import { avisarAprobacionesPorTelegram } from '../../../../lib/avisos-telegram'
 import { db, engineDeps, latido } from '../../../../lib/engine'
+import { procesarAtencion } from '../../../../lib/atencion-procesar'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -47,7 +48,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const deps = await engineDeps()
     // En Vercel, `latido` deja fuera el carril pesado aunque se pida y, si hay
     // trabajo de ese carril, despierta a quien sí puede hacerlo.
-    const report = await tick(deps, latido({ lanes, batch, budgetMs: 240_000 }))
+    const report = await tick(deps, latido({ lanes, batch, budgetMs: 200_000 }))
+    await procesarAtencion().catch(() => null)
     // Lo que este latido dejó esperando aprobación sale ya al móvil. Que
     // Telegram falle no tumba el latido: la aprobación queda sin avisar y el
     // siguiente lo reintenta.
