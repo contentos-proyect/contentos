@@ -52,7 +52,7 @@ Monorepo npm workspaces + Turborepo, TypeScript estricto, pruebas con Vitest.
 | `apps/web`          | Next.js **16.3.8** (App Router). ¡No es el Next que conoces! Lee `node_modules/next/dist/docs/` antes de usar una API. Pantallas, acciones de servidor (`'use server'`, cada una empieza con `await exigirSesion()`; hay una prueba que lo exige), rutas `/api/*`, `proxy.ts` cierra todo salvo rutas nombradas. |
 | `packages/engine`   | Motor de flujos (DAG). Pasos con capacidad (READ/WRITE/PUBLISH…), aprobaciones, reintentos, carriles **inline** (Vercel) y **heavy** (GitHub Actions `heavy.yml`). `tick.ts` es el latido. Origen `untrusted` ⇒ siempre pide aprobación (ADR-0009).                                                              |
 | `packages/agents`   | Todos los pasos (`builtin.ts` registra pasos y flujos; `wiring.ts` lo cablea). Carpetas: research, content, plan, video, media, publish, learning, comentarios, biblioteca, gino, drive, avisos.                                                                                                                 |
-| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0031). Tabla `objects`: archivos ≤ 8 MB locales; R2 privado configurable para vídeos y archivos grandes, hasta 512 MB.                             |
+| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0038). Tabla `objects`: archivos ≤ 8 MB locales; R2 privado configurable para vídeos y archivos grandes, hasta 512 MB.                             |
 | `packages/video`    | Plantillas → EDL (`templates.ts`) y render con **Remotion 4** (FFmpeg de respaldo).                                                                                                                                                                                                                              |
 | `packages/media`    | Voz (Cloudflare Aura‑2), transcripción (Groq Whisper), visión (Gemini), imagen (Cloudflare), bancos libres (`bancos.ts`: Pexels/Pixabay).                                                                                                                                                                        |
 | `packages/publish`  | YouTube, Instagram, Facebook (+ ensayo). Bandeja de comentarios (`comentarios.ts`).                                                                                                                                                                                                                              |
@@ -181,10 +181,17 @@ con velo).
 - Huecos externos: estadísticas de Facebook, publicador de TikTok y secretos
   que faltan en GitHub Actions; comprobar disparo bajo demanda. R2 y backup
   están implementados desde el 02/10, pero no operativos sin configurar sus
-  secretos y verificar las cuentas. Migraciones actuales: 0001–0031; Postgres
+  secretos y verificar las cuentas. Migraciones actuales: 0001–0038; Postgres
   conserva objetos pequeños y referencias a R2 para vídeos/archivos grandes.
 
 ## 8. Dónde leer más
+
+- Actualización 18/10: calendario manual, historial oficial textual, conector
+  opcional y Atención WhatsApp con aprendizaje revisable por número. Estado y
+  pruebas en [docs/AMPLIACION_2026-10-18.md](docs/AMPLIACION_2026-10-18.md);
+  cuentas y primer envío pendientes, con guía en
+  [docs/ACTIVAR_ASISTENTES.md](docs/ACTIVAR_ASISTENTES.md). No confundir código
+  publicado con WhatsApp conectado ni activar envíos al retomar.
 
 - [docs/OPERACION_AUTONOMA.md](docs/OPERACION_AUTONOMA.md): mejoras del 02/10,
   activación de R2/backups y orden de comprobaciones externas.

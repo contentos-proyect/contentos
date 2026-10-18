@@ -1,7 +1,7 @@
 # Calendario, GINO semanal y asistentes por negocio
 
-Trabajo autorizado por Alberto el 18/10/2026. En ejecución; este documento no
-certifica despliegue ni conexiones reales. Las cuentas y la prueba pública se
+Trabajo autorizado por Alberto el 18/10/2026. Código publicado y despliegue
+comprobado; no certifica conexiones ni envíos reales. Las cuentas y la prueba pública se
 dejan para el final, por petición expresa. No se habilitan gastos ni envíos.
 
 ## Orden de entrega
@@ -51,8 +51,8 @@ acciones y estados explícitos de ensayo, propuesta y envío confirmado.
   humana y modo apagado/propuesta/respuesta aprobada automática. Pestillo global
   independiente `WHATSAPP_LIVE`, desactivado sin la cadena exacta `true`.
 - Migración 0033: citas aprobadas pueden despertar al minuto, conservando el
-  máximo de 48 llamadas/día. Requiere cambiar la frecuencia SQL del cron al
-  activar; no promete puntualidad si se agota el cupo o cae una plataforma.
+  máximo de 48 llamadas/día. Cron ajustado a un minuto al cerrar el despliegue;
+  no promete puntualidad si se agota el cupo o cae una plataforma.
 - Migraciones 0034–0036: consentimiento de IA, historial real de canales y
   acuses de entrega/lectura separados de la aceptación del envío.
 - Migración 0037: análisis local de exportaciones y respuestas humanas, hasta
@@ -75,16 +75,36 @@ siete tablas nuevas con RLS activado y forzado; `anon` y `authenticated` no
 pueden leerlas. No se crearon cuentas ficticias ni se copiaron chats locales a
 producción. Compilación final aprobada: 36 funciones, máximo 3,4 MB.
 
-## Evidencia parcial
+## Despliegue verificado
+
+- Código `038041a5fe8fc84b98939068096fbe1b05fffc61`; Vercel
+  `dpl_6XMEpUXyopQprrKvgFae64RAQhoE`, READY. El alias
+  `contentos-web.vercel.app` apunta a ese despliegue.
+- `/login`: 200; Atención con cookie de sesión inventada: 307 a `/login`;
+  webhook WhatsApp sin configurar: GET/POST 404; conector sin autorización:
+  GET/POST 401. No se ha cambiado `PUBLISH_LIVE` ni un nivel de autonomía.
+- Cron existente `contentos-reloj`, job 1: consulta SQL cada minuto. Misma
+  barrera de 48 invocaciones/día; no se crea un segundo reloj.
+- [CI del código](https://github.com/contentos-proyect/contentos/actions/runs/39167780660).
+  Verificación completa terminada en verde.
+  [Simulacro PostgreSQL del código](https://github.com/contentos-proyect/contentos/actions/runs/39167780610):
+  restauración real de fixture aprobada. No certifica una copia de los datos de
+  producción, que sigue pendiente de accesos/configuración externos.
+- Verificados sólo nombres de variables en Vercel: sin WhatsApp, R2 ni conector.
+  Cero números registrados en producción. La memoria ficticia de tres
+  conversaciones sólo existe en local.
+
+## Evidencia del trabajo y cierre
 
 - Publicación existente: 40 pruebas pasaron tras el primer ajuste.
 - Publicación manual: 8 pruebas nuevas pasaron, incluida aprobación aislada.
 - Horarios: 10 pruebas pasaron (Lima, Caracas, Tokio, Nepal y cambios DST).
 - Atención: 11 pruebas iniciales pasaron con API sustituida por dobles. No son
   una conversación real de WhatsApp. Tras cada ampliación se repiten.
-- No hay todavía despliegue de esta ampliación ni prueba pública nueva.
-- Cierre web repetido tras integrar aprendizaje: 27 suites, 330 pruebas en verde.
-  `verify:rapido` pasó; se repetirá tras los últimos ajustes del reloj/drenaje.
+- Despliegue verificado tras estas pruebas. Sigue pendiente el envío real con
+  la cuenta que elija Alberto; no se presentó un simulador como esa prueba.
+- Primera repetición web tras integrar aprendizaje: 27 suites, 330 pruebas en
+  verde. `verify:rapido` repetido después de los últimos ajustes, también en verde.
 - Batería completa de agentes: 38 suites, 633 pruebas en verde; incluye el MP4
   real verificado con FFmpeg. Ejecución secuencial para no saturar el equipo.
   La configuración compartida limita a dos trabajadores en comprobaciones
@@ -103,8 +123,8 @@ producción. Compilación final aprobada: 36 funciones, máximo 3,4 MB.
   y Calendario sin desbordamiento horizontal a 390 px. Vista semanal y texto de
   previsualización comprobados. Capturas sólo locales en
   `.local/funciones-2026-10-18/`, excluidas de Git.
-- Producción consultada el 18/10: esquema 0031; reloj sano, pero salud de
-  producción/integraciones/backup negativa, tres trabajos muertos. No es una
+- Producción antes de migrar: esquema 0031; después: 0038. Reloj sano, pero salud
+  de producción/integraciones/backup negativa, tres trabajos muertos. No es una
   certificación general ni está corregido por completar esta interfaz.
 
 ## Fuentes revisadas
@@ -121,6 +141,7 @@ producción. Compilación final aprobada: 36 funciones, máximo 3,4 MB.
 ## Bloqueos externos que no deben maquillarse
 
 Cuenta real, permisos Meta, número de prueba, claves del número y del webhook,
-R2/backups, YouTube y decisiones de publicación. Se documentarán con pasos y
-enlaces al cerrar las comprobaciones técnicas. No imprimir secretos ni copiar
+R2/backups, YouTube y decisiones de publicación. Pasos y enlaces en
+[ACTIVAR_ASISTENTES.md](ACTIVAR_ASISTENTES.md) y
+[OPERACION_AUTONOMA.md](OPERACION_AUTONOMA.md). No imprimir secretos ni copiar
 los que aparecieron en capturas anteriores.
