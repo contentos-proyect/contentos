@@ -97,8 +97,9 @@ export interface ProjectConfig {
   /**
    * Lo que lee el motor de vídeo. `voz` es la del proyecto (una de ElevenLabs
    * con prefijo `eleven:`, o un nombre de Aura), y `false` la apaga.
+   * `paraNinos` declara cada subida a YouTube como contenido para niños.
    */
-  video?: { voz?: string | false; primary?: string }
+  video?: { voz?: string | false; primary?: string; paraNinos?: boolean }
 }
 
 /** El horizonte del piloto es libre: cualquier entero de 1 a 180 días. */

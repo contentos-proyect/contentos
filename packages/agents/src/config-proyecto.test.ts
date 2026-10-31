@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ProjectId } from '@contentos/core'
 import { createTestDb, type TestHarness } from '@contentos/db/testing'
 import type { StepContext } from '@contentos/engine'
-import { zonaHorariaDelProyecto } from './config-proyecto'
+import { paraNinosDelProyecto, zonaHorariaDelProyecto } from './config-proyecto'
 
 let h: TestHarness
 let P: ProjectId
@@ -31,6 +31,16 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => await h?.close())
+
+describe('el canal para niños', () => {
+  it('solo cuenta si la ficha dice true, de verdad', async () => {
+    expect(await paraNinosDelProyecto(ctx())).toBe(false)
+    await fijarConfig({ video: { paraNinos: 'true' } })
+    expect(await paraNinosDelProyecto(ctx())).toBe(false)
+    await fijarConfig({ video: { paraNinos: true } })
+    expect(await paraNinosDelProyecto(ctx())).toBe(true)
+  })
+})
 
 /**
  * La zona horaria del proyecto, leída por un paso del motor.

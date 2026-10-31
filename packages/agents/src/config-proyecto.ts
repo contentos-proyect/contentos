@@ -14,6 +14,16 @@ import type { StepHandler } from '@contentos/engine'
  * sin configurar vería una hora en la pantalla de Ajustes y otra distinta en el
  * envío real, que es justo el error que esto viene a cerrar (RETOMAR §14, E1).
  */
+/** ¿El proyecto es un canal para niños? Solo el `true` estricto de la ficha cuenta. */
+export async function paraNinosDelProyecto(ctx: Pick<Parameters<StepHandler>[0], 'db'>) {
+  const fila = await ctx.db.run((sql) =>
+    sql.maybeOne<{ ninos: boolean | null }>(
+      `select (config->'video'->'paraNinos') = 'true'::jsonb as ninos from project_config limit 1`,
+    ),
+  )
+  return fila?.ninos === true
+}
+
 export async function zonaHorariaDelProyecto(ctx: Parameters<StepHandler>[0]): Promise<string> {
   const fila = await ctx.db.run((sql) =>
     sql.maybeOne<{ zona: string | null }>(

@@ -137,6 +137,12 @@ export interface OpcionesYouTube {
    * viaja y manda lo que tenga configurado el canal.
    */
   sintetico?: boolean | undefined
+  /**
+   * Contenido para niños. Declararlo es obligación legal del canal (COPPA), no
+   * una opción: cambia anuncios, comentarios y a quién se le recomienda. Sale de
+   * la ficha del proyecto; sin valor, el campo no viaja y manda el canal.
+   */
+  paraNinos?: boolean | undefined
   fetchImpl?: typeof fetch
   archivo?: ArchivoLocal
 }
@@ -322,6 +328,9 @@ export class YouTubePublisher implements Publisher {
         ...(this.opts.sintetico === undefined
           ? {}
           : { containsSyntheticMedia: this.opts.sintetico }),
+        ...(this.opts.paraNinos === undefined
+          ? {}
+          : { selfDeclaredMadeForKids: this.opts.paraNinos }),
       },
     }
 

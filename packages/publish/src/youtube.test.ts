@@ -76,7 +76,11 @@ const SESION = 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=ab
 
 function publicador(
   respuestas: (() => Response | Promise<Response>)[],
-  extra: { memoria?: ReturnType<typeof memoriaFalsa>; sintetico?: boolean } = {},
+  extra: {
+    memoria?: ReturnType<typeof memoriaFalsa>
+    sintetico?: boolean
+    paraNinos?: boolean
+  } = {},
 ): {
   yt: YouTubePublisher
   llamadas: Llamada[]
@@ -90,6 +94,7 @@ function publicador(
     archivo: ARCHIVO,
     fetchImpl: red(respuestas, llamadas),
     ...(extra.sintetico === undefined ? {} : { sintetico: extra.sintetico }),
+    ...(extra.paraNinos === undefined ? {} : { paraNinos: extra.paraNinos }),
   })
   return { yt, llamadas, memoria }
 }
@@ -239,6 +244,24 @@ describe('subir', () => {
     await yt.publish(ENVIO)
     const cuerpo = JSON.parse(String(llamadas[0]!.body)) as { status: Record<string, unknown> }
     expect(cuerpo.status['containsSyntheticMedia']).toBe(true)
+  })
+
+  it('declara contenido para niños cuando el proyecto lo es, y si no, no toca el campo', async () => {
+    const respuestas = () => [
+      () => new Response(null, { status: 200, headers: { location: SESION } }),
+      () => json({ id: 'vid-5' }, 201),
+    ]
+    const ninos = publicador(respuestas(), { paraNinos: true })
+    await ninos.yt.publish(ENVIO)
+    const cuerpo = JSON.parse(String(ninos.llamadas[0]!.body)) as {
+      status: Record<string, unknown>
+    }
+    expect(cuerpo.status['selfDeclaredMadeForKids']).toBe(true)
+
+    const normal = publicador(respuestas())
+    await normal.yt.publish(ENVIO)
+    const otro = JSON.parse(String(normal.llamadas[0]!.body)) as { status: object }
+    expect(otro.status).not.toHaveProperty('selfDeclaredMadeForKids')
   })
 })
 

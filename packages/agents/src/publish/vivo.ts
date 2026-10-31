@@ -12,6 +12,7 @@ import {
   type Publisher,
   type SesionDeSubida,
 } from '@contentos/publish'
+import { paraNinosDelProyecto } from '../config-proyecto'
 import { leerCredencial } from '../credenciales'
 import { accesoGoogle } from '../google/acceso'
 
@@ -203,6 +204,7 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
     if (platform === 'instagram') return await instagramEnVivo(ctx, cuenta)
     if (platform === 'facebook') return await facebookEnVivo(ctx, cuenta)
     if (platform !== 'youtube') return null
+    const paraNinos = await paraNinosDelProyecto(ctx)
     return new YouTubePublisher({
       // Perezoso a propósito: construir el publicador no debe costar una
       // renovación de token, y `isAvailable` es quien pregunta si se puede.
@@ -211,6 +213,7 @@ export function fabricaEnVivo(env: Record<string, string | undefined>): FabricaE
       archivo: archivoDeObjetos(ctx.db),
       ...(categoryId ? { categoryId } : {}),
       ...(sintetico === undefined ? {} : { sintetico }),
+      ...(paraNinos ? { paraNinos } : {}),
     })
   }
 }
