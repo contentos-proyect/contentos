@@ -1,0 +1,19 @@
+# Vigila las vulnerabilidades sin que nadie tenga que acordarse. Si aparece una
+# alta o crítica en lo que corre en producción, la ejecución falla y GitHub avisa.
+name: Auditoría de dependencias
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 8 * * 1'
+permissions:
+  contents: read
+jobs:
+  auditar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm audit --omit=dev --audit-level=high

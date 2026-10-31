@@ -29,6 +29,10 @@ concurrency:
   group: contentos-heavy
   cancel-in-progress: false
 
+# Nadie aquí escribe en el repositorio: el token no necesita más.
+permissions:
+  contents: read
+
 jobs:
   drenar:
     runs-on: ubuntu-latest

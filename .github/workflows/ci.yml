@@ -22,6 +22,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Nadie aquí escribe en el repositorio: el token no necesita más.
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
