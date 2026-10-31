@@ -737,6 +737,25 @@ export async function estiloAprendido(projectId: ProjectId): Promise<EstiloApren
 }
 
 /** Los últimos avisos del proyecto, se mandaran o no. */
+/**
+ * Google retiró el permiso y aún no se ha recuperado. La credencial sigue guardada,
+ * así que mirar si existe diría «conectada» aunque nada funcione.
+ */
+export async function googleCaducado(projectId: ProjectId): Promise<boolean> {
+  const database = await db()
+  const fila = await database.withProject(projectId, (sql) =>
+    sql.maybeOne(
+      `select 1 from events e
+        where e.kind = 'channel.discovery_failed' and e.at > now() - interval '24 hours'
+          and e.data::text ~* 'renovar el acceso a Google|invalid_grant'
+          and exists (select 1 from integration_health h
+                       where h.provider = 'channels.discover' and h.status <> 'ok')
+        limit 1`,
+    ),
+  )
+  return fila !== null
+}
+
 export async function ultimosAvisos(projectId: ProjectId, limite = 5): Promise<AvisoRow[]> {
   const database = await db()
   return database.withProject(projectId, (sql) =>

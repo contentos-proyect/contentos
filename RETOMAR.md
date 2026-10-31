@@ -850,6 +850,11 @@ según qué:
 > - Copias: `backup.yml` reutiliza `DATABASE_URL` (puerto 5432, sesión) y deriva la
 >   clave de ella si faltan sus secretos. **Si se rota la contraseña de la base,
 >   las copias anteriores dejan de abrirse:** poner `CONTENTOS_BACKUP_KEY` propia.
+> - Comprobado en producción el 31/10: el vídeo del 28/10 se rehízo (7,56 MB, 1080p,
+>   pendiente de aprobar) y `backup_verified` quedó registrado por primera vez.
+> - Vercel caduca solo: pruebas y errores 7 días, cancelados 1, producción 30.
+> - Pendiente de Alberto: reconectar Google (Conexiones ya dice «permiso caducado»)
+>   y pasar la app a producción; sin eso caduca cada 7 días.
 > - Seguridad: Next 16.4.3 (cerraba ejecución remota sin sesión), Remotion 4.0.539,
 >   `overrides` en la raíz (npm audit: 0), cabeceras de seguridad, freno de
 >   contraseñas (migración 0039), SSRF: redirecciones y DNS comprobados.

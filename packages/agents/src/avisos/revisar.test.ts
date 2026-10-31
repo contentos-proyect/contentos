@@ -193,6 +193,24 @@ describe('los avisos', () => {
     expect(eventos).toEqual(['alert.raised'])
   })
 
+  it('si la ejecución no guarda el motivo, el aviso lo toma del paso que falló', async () => {
+    const [run] = await sql<{ id: string }>(
+      `insert into runs (project_id, workflow_key, workflow_version, spec, status, finished_at)
+       values ($1, 'plan.video', 1, '{}', 'failed', $2) returning id`,
+      [P, hace(2)],
+    )
+    await sql(
+      `insert into run_steps (run_id, project_id, step_key, uses, status, error, finished_at)
+       values ($1, $2, 'render', 'video.render', 'failed', $3, $4)`,
+      [run!.id, P, JSON.stringify({ message: 'El render se quedó sin tiempo' }), hace(2)],
+    )
+
+    await revisar()
+
+    const aviso = mandados.find((a) => a.clave.startsWith('ejecucion-fallida:plan.video'))!
+    expect(aviso.cuerpo).toContain('sin tiempo')
+  })
+
   it('un vídeo con la voz de respaldo avisa una vez al día y lleva a Conexiones', async () => {
     await sql(
       `insert into events (project_id, at, kind, actor, summary, data)

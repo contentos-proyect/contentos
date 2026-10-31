@@ -104,12 +104,19 @@ export async function avisosPendientes(
     ultima: Date
     error: string | null
   }>(
-    `select workflow_key, count(*)::int as n, max(finished_at) as ultima,
-            (array_agg(coalesce(error->>'message', left(error::text, 400))
-                       order by finished_at desc))[1] as error
-       from runs
-      where status = 'failed' and finished_at > $1::timestamptz - interval '24 hours'
-      group by workflow_key`,
+    // El motivo suele estar en el paso, no en la ejecución: sin mirarlo, el aviso
+    // decía «Sin detalle» justo cuando más hacía falta.
+    `select r.workflow_key, count(*)::int as n, max(r.finished_at) as ultima,
+            (array_agg(coalesce(
+               r.error->>'message',
+               left(r.error::text, 400),
+               (select s.error->>'message' from run_steps s
+                 where s.run_id = r.id and s.status = 'failed'
+                 order by s.finished_at desc nulls last limit 1))
+             order by r.finished_at desc))[1] as error
+       from runs r
+      where r.status = 'failed' and r.finished_at > $1::timestamptz - interval '24 hours'
+      group by r.workflow_key`,
     [ahora],
   )
   for (const f of fallidas) {

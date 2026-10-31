@@ -4,7 +4,12 @@ import { Cabecera, hace } from '../../../ui/piezas'
 import { Icon } from '../../../ui/icons'
 import { IconoRed } from '../../../ui/icono-red'
 import { cargarProyecto } from '../../../../lib/proyecto'
-import { canalesProyecto, carpetasDrive, ultimosAvisos } from '../../../../lib/queries'
+import {
+  canalesProyecto,
+  carpetasDrive,
+  googleCaducado,
+  ultimosAvisos,
+} from '../../../../lib/queries'
 import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
 import { variableConector } from '../../../../lib/conector'
 import { estadoElevenLabs } from '../../../../lib/voz'
@@ -70,11 +75,12 @@ export default async function Conexiones({
   const sp = await searchParams
   const { proyecto, config } = await cargarProyecto(slug)
 
-  const [canales, conectadas, carpetas, avisos] = await Promise.all([
+  const [canales, conectadas, carpetas, avisos, permisoCaducado] = await Promise.all([
     canalesProyecto(proyecto.id),
     conexionesDe(proyecto.id).catch(() => []),
     carpetasDrive(proyecto.id),
     ultimosAvisos(proyecto.id).catch(() => []),
+    googleCaducado(proyecto.id).catch(() => false),
   ])
   // El tema de ntfy es la llave de los avisos: solo se enseña aquí, detrás del
   // inicio de sesión.
@@ -164,6 +170,7 @@ export default async function Conexiones({
         <h2>Cuentas</h2>
         {proveedores.map((p) => {
           const conectada = porProveedor.get(p.proveedor.clave)
+          const caducada = Boolean(conectada) && p.proveedor.clave === 'google' && permisoCaducado
           return (
             <div className="card" key={p.proveedor.clave} style={{ marginBottom: 10 }}>
               <div className="between" style={{ alignItems: 'flex-start' }}>
@@ -171,7 +178,9 @@ export default async function Conexiones({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="between">
                     <b>{p.proveedor.nombre}</b>
-                    {conectada ? (
+                    {caducada ? (
+                      <span className="tag err">permiso caducado</span>
+                    ) : conectada ? (
                       <span className="tag ok">conectada</span>
                     ) : p.configurado ? (
                       <span className="tag">listo para conectar</span>
@@ -180,7 +189,12 @@ export default async function Conexiones({
                     )}
                   </div>
 
-                  {conectada ? (
+                  {caducada ? (
+                    <p className="muted" style={{ margin: '6px 0 0', fontSize: 13.5 }}>
+                      Google retiró el permiso y YouTube y Drive están parados. Vuelve a conectar
+                      con la misma cuenta.
+                    </p>
+                  ) : conectada ? (
                     <p className="muted mono" style={{ margin: '6px 0 0', fontSize: 12 }}>
                       desde {hace(conectada.createdAt)}
                       {conectada.expiresAt ? ` · caduca ${hace(conectada.expiresAt)}` : ''}
@@ -233,6 +247,15 @@ export default async function Conexiones({
                           : 'Conectar con permiso para publicar'}
                       </a>
                     )}
+                  {caducada && hayKek && (
+                    <a
+                      className="ghost principal"
+                      href={`/api/oauth/${p.proveedor.clave}/start?proyecto=${slug}`}
+                      style={{ display: 'inline-flex', alignItems: 'center', padding: '7px 14px' }}
+                    >
+                      Volver a conectar
+                    </a>
+                  )}
                   {conectada ? (
                     <form action={desconectarAction}>
                       <input type="hidden" name="projectId" value={proyecto.id} />
