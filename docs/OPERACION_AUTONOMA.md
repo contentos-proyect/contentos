@@ -36,6 +36,10 @@ una regla de caducidad que borre objetos aún referenciados.
 
 ## Backup diario cifrado y simulacro
 
+Sin estos dos secretos, `backup.yml` usa `DATABASE_URL` por el puerto de sesión y
+deriva la clave de esa conexión (31/10/2026). Rotar la contraseña invalida las
+copias anteriores: conviene poner una `CONTENTOS_BACKUP_KEY` propia.
+
 Secretos de GitHub: `CONTENTOS_BACKUP_DATABASE_URL` (conexión de sesión/directa,
 puerto 5432, nunca pooler de transacción 6543) y `CONTENTOS_BACKUP_KEY` (32 bytes
 aleatorios en hexadecimal, 64 caracteres). Guardar la clave fuera de GitHub y de

@@ -49,10 +49,10 @@ Monorepo npm workspaces + Turborepo, TypeScript estricto, pruebas con Vitest.
 
 | Paquete             | Qué hace                                                                                                                                                                                                                                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`          | Next.js **16.3.8** (App Router). ¡No es el Next que conoces! Lee `node_modules/next/dist/docs/` antes de usar una API. Pantallas, acciones de servidor (`'use server'`, cada una empieza con `await exigirSesion()`; hay una prueba que lo exige), rutas `/api/*`, `proxy.ts` cierra todo salvo rutas nombradas. |
+| `apps/web`          | Next.js **16.4.3** (App Router). ¡No es el Next que conoces! Lee `node_modules/next/dist/docs/` antes de usar una API. Pantallas, acciones de servidor (`'use server'`, cada una empieza con `await exigirSesion()`; hay una prueba que lo exige), rutas `/api/*`, `proxy.ts` cierra todo salvo rutas nombradas. |
 | `packages/engine`   | Motor de flujos (DAG). Pasos con capacidad (READ/WRITE/PUBLISH…), aprobaciones, reintentos, carriles **inline** (Vercel) y **heavy** (GitHub Actions `heavy.yml`). `tick.ts` es el latido. Origen `untrusted` ⇒ siempre pide aprobación (ADR-0009).                                                              |
 | `packages/agents`   | Todos los pasos (`builtin.ts` registra pasos y flujos; `wiring.ts` lo cablea). Carpetas: research, content, plan, video, media, publish, learning, comentarios, biblioteca, gino, drive, avisos.                                                                                                                 |
-| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0038). Tabla `objects`: archivos ≤ 8 MB locales; R2 privado configurable para vídeos y archivos grandes, hasta 512 MB.                             |
+| `packages/db`       | Postgres (Supabase) en producción y **PGlite** en local y pruebas (`createTestDb` de `@contentos/db/testing`). Migraciones en `packages/db/migrations/` (0001–0039). Tabla `objects`: archivos ≤ 8 MB locales; R2 privado configurable para vídeos y archivos grandes, hasta 512 MB.                             |
 | `packages/video`    | Plantillas → EDL (`templates.ts`) y render con **Remotion 4** (FFmpeg de respaldo).                                                                                                                                                                                                                              |
 | `packages/media`    | Voz (Cloudflare Aura‑2, y ElevenLabs de pago con pestillo propio `ALLOW_PAID_VOICE`), transcripción (Groq Whisper), visión (Gemini), imagen (Cloudflare), bancos libres (`bancos.ts`: Pexels/Pixabay).                                                                                                           |
 | `packages/publish`  | YouTube, Instagram, Facebook (+ ensayo). Bandeja de comentarios (`comentarios.ts`).                                                                                                                                                                                                                              |
@@ -114,8 +114,8 @@ respaldo cada 6 h. A GitHub le faltan `CONTENTOS_KEK` y claves de modelos.
 en **modo prueba**: el permiso caduca a los 7 días y hay que reconectar.
 
 **Meta (Instagram/Facebook)** — app `1708301246914243`, porfolio propio
-`957914999971851`. **Bloqueada desde el 29/09** («API access blocked», también
-con la clave de la app): reconectar no lo arregla, es cosa de Meta.
+`957914999971851`. Estuvo bloqueada desde el 29/09; el 31/10 ya descubre cuentas
+y lee comentarios sin error (no se ha probado publicar).
 
 **Telegram** — bot `contentos_alberto_bot`, `TELEGRAM_BOT_TOKEN` en Vercel,
 webhook `/api/telegram` (secreto HMAC derivado del token). Chat de Alberto
@@ -181,7 +181,7 @@ con velo).
 - Huecos externos: estadísticas de Facebook, publicador de TikTok y secretos
   que faltan en GitHub Actions; comprobar disparo bajo demanda. R2 y backup
   están implementados desde el 02/10, pero no operativos sin configurar sus
-  secretos y verificar las cuentas. Migraciones actuales: 0001–0038; Postgres
+  secretos y verificar las cuentas. Migraciones actuales: 0001–0039; Postgres
   conserva objetos pequeños y referencias a R2 para vídeos/archivos grandes.
 
 ## 8. Dónde leer más

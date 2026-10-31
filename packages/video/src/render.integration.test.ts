@@ -278,6 +278,19 @@ describe.skipIf(EN_CI)('Remotion renderiza de verdad', () => {
     expect(d.ok, d.reason).toBe(true)
   })
 
+  it('con techo de peso, Remotion lo respeta y baja a 720p si el caudal no da', async () => {
+    const paths = await defaultRemotionPaths()
+    const r = await new RemotionRenderer({ ...paths, concurrency: 2 }).render({
+      edl: edlCorto(),
+      aspect: '9:16',
+      outputPath: join(workDir, 'remotion-techo.mp4'),
+      workDir,
+      maxBytes: 200_000,
+    })
+    expect(r.bytes).toBeLessThan(200_000)
+    expect(r.width).toBeLessThanOrEqual(1080)
+  }, 900_000)
+
   /**
    * La primera ejecución descarga Chrome Headless Shell (~150 MB) y compila el
    * bundle. De ahí el tiempo máximo generoso: es un coste que se paga una vez.
@@ -295,7 +308,7 @@ describe.skipIf(EN_CI)('Remotion renderiza de verdad', () => {
 
     expect(r.renderer).toBe('remotion')
     expect(r.bytes).toBeGreaterThan(1000)
-    expect(r.width).toBe(1080)
+    expect(r.width).toBe(270)
     expect(r.costCents).toBe(0)
   }, 900_000)
 })

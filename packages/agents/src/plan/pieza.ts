@@ -33,6 +33,15 @@ export interface PiezaDeps {
   generarImagen?: StepHandler
   /** `media.image_card`: titular y texto encima de una imagen, al lienzo pedido. */
   componerRotulo?: StepHandler
+  /** ¿Hay FFmpeg en este proceso? En las funciones de Vercel no lo hay, a propósito. */
+  sabeComponer?: () => Promise<boolean>
+  /** Lleva el diseño al carril pesado, con las diapositivas ya escritas. */
+  disenarAparte?: (
+    projectId: ProjectId,
+    scriptId: string,
+    slotId: string | null,
+    diapositivas: readonly Diapositiva[],
+  ) => Promise<string | null>
   proponer?: (
     projectId: ProjectId,
     scriptId: string,
@@ -73,6 +82,15 @@ const recortar = (s: string, n: number) => {
   const corte = t.slice(0, n - 1)
   const espacio = corte.lastIndexOf(' ')
   return `${(espacio > n * 0.6 ? corte.slice(0, espacio) : corte).trim()}…`
+}
+
+/** Las diapositivas que llegan por la entrada desde `plan.cycle`, si son válidas. */
+function diapositivasDadas(v: unknown): Diapositiva[] | null {
+  if (!Array.isArray(v) || v.length === 0) return null
+  const validas = v.every(
+    (d) => typeof d?.titulo === 'string' && d.titulo && typeof d?.texto === 'string',
+  )
+  return validas ? (v as Diapositiva[]) : null
 }
 
 /** La primera frase de un texto hablado, que es la que sirve de titular. */
@@ -294,13 +312,28 @@ export function createPlanPieza(deps: PiezaDeps): StepHandler {
       idioma: typeof voice['lang'] === 'string' && voice['lang'] ? voice['lang'] : 'español',
     }
 
-    let diapositivas: Diapositiva[] | null = null
-    if (deps.router) {
+    const dadas = diapositivasDadas(ctx.input['diapositivas'])
+    let diapositivas = dadas
+    if (!diapositivas && deps.router) {
       diapositivas = await diapositivasConModelo(ctx, deps.router, guion, formato, marca).catch(
         () => null,
       )
     }
     diapositivas ??= diapositivasSinModelo(guion, formato)
+
+    // Componer necesita FFmpeg, y en Vercel no está. Los textos se quedan
+    // escritos aquí, donde están las claves de los modelos; las imágenes se
+    // hacen en el carril pesado. `dadas` evita que ese carril vuelva a enviarlo.
+    if (!dadas && deps.disenarAparte && deps.sabeComponer && !(await deps.sabeComponer())) {
+      const runId = await deps.disenarAparte(ctx.scope.projectId, scriptId, slotId, diapositivas)
+      return PIEZA({
+        tipo: 'imagen',
+        scriptId,
+        slotId,
+        runId,
+        motivo: runId ? null : 'el diseño de esta pieza ya estaba en marcha',
+      })
+    }
 
     // Los fondos: las fotos de la marca, empezando en un sitio distinto para
     // cada guion para que dos carruseles seguidos no abran con la misma foto.

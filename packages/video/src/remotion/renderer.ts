@@ -1,3 +1,4 @@
+import { planDePeso } from '../ports'
 import { cpus } from 'node:os'
 import { mkdir, readdir, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
@@ -146,6 +147,8 @@ export class RemotionRenderer implements VideoRenderer {
     req.signal?.addEventListener('abort', () => cancel())
 
     const totalFrames = composition.durationInFrames
+    const peso = req.maxBytes ? planDePeso(req.maxBytes, edl.durationMs) : null
+    const escala = req.scale ?? peso?.escala ?? 1
     try {
       await renderMedia({
         composition,
@@ -154,8 +157,15 @@ export class RemotionRenderer implements VideoRenderer {
         outputLocation: req.outputPath,
         inputProps,
         cancelSignal,
-        scale: req.scale ?? 1,
+        scale: escala,
         crf: this.opts.crf ?? 23,
+        ...(peso
+          ? {
+              encodingMaxRate: `${peso.videoKbps}k`,
+              encodingBufferSize: `${peso.videoKbps * 2}k`,
+              audioBitrate: `${peso.audioKbps}k`,
+            }
+          : {}),
         concurrency: this.opts.concurrency ?? Math.max(1, Math.floor(cpus().length / 2)),
         onProgress: ({ renderedFrames, encodedFrames }) => {
           req.onProgress?.({
@@ -181,8 +191,8 @@ export class RemotionRenderer implements VideoRenderer {
     return {
       outputPath: req.outputPath,
       bytes: info.size,
-      width,
-      height,
+      width: Math.round(width * escala),
+      height: Math.round(height * escala),
       durationMs: edl.durationMs,
       elapsedMs: Date.now() - inicio,
       renderer: this.name,

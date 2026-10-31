@@ -48,6 +48,37 @@ export interface RenderRequest {
   scale?: number
   /** Renderiza solo un tramo. Para previsualizar sin pagar el render entero. */
   rangeMs?: { fromMs: number; toMs: number }
+  /**
+   * Techo de peso del archivo. La calidad no cambia en lo que ya cabe: solo se
+   * limita el caudal, que es lo que dispara el peso con clips a pantalla completa.
+   */
+  maxBytes?: number
+}
+
+export interface PlanDePeso {
+  videoKbps: number
+  audioKbps: number
+  /** Por debajo de ~900 kbps, 720p se ve mejor que 1080p con artefactos. */
+  escala: number
+}
+
+const CAUDAL_MINIMO_KBPS = 150
+const MARGEN_CONTENEDOR = 0.97
+const CAUDAL_PARA_RESOLUCION_COMPLETA = 900
+
+/** Traduce un techo de peso en caudales para una duración dada. */
+export function planDePeso(maxBytes: number, durationMs: number): PlanDePeso {
+  const totalKbps = (maxBytes * 8) / 1000 / Math.max(1, durationMs / 1000)
+  const audioKbps = totalKbps < 400 ? 64 : 128
+  const videoKbps = Math.max(
+    CAUDAL_MINIMO_KBPS,
+    Math.floor(totalKbps * MARGEN_CONTENEDOR - audioKbps),
+  )
+  return {
+    videoKbps,
+    audioKbps,
+    escala: videoKbps < CAUDAL_PARA_RESOLUCION_COMPLETA ? 2 / 3 : 1,
+  }
 }
 
 export interface RenderResult {

@@ -40,6 +40,9 @@ class FakeRenderer implements VideoRenderer {
   fallarEn = new Set<string>()
   /** Para simular un render que no cabe en `objects` (techo de 8 MB). */
   bytesDeclarados: number | null = null
+  /** Lo que pesa cada render por orden, para simular el segundo intento. */
+  pesos: number[] = []
+  techos: (number | undefined)[] = []
 
   constructor(
     readonly name: string,
@@ -56,10 +59,11 @@ class FakeRenderer implements VideoRenderer {
       throw new Error(`fallo simulado en ${req.aspect}`)
     }
     this.renders.push({ aspect: req.aspect, slug: req.edl.slug, edl: req.edl })
+    this.techos.push(req.maxBytes)
     await writeFile(req.outputPath, 'mp4-de-mentira', 'utf8')
     return {
       outputPath: req.outputPath,
-      bytes: this.bytesDeclarados ?? 14,
+      bytes: this.pesos.shift() ?? this.bytesDeclarados ?? 14,
       width: 1080,
       height: 1920,
       durationMs: req.edl.durationMs,
@@ -389,6 +393,20 @@ describe('elección de motor', () => {
     )
     expect(paso?.status).toBe('failed')
     expect(paso?.error.message).toMatch(/FFmpeg|Remotion|motor de vídeo/i)
+  })
+
+  it('sin R2 pide de entrada un peso que quepa y, si se pasa, reintenta más bajo', async () => {
+    renderer.pesos = [9 * 1024 * 1024, 7 * 1024 * 1024]
+    await sembrarHallazgo(VACAS, 'Noticia con vídeo de muchos clips', 2)
+    await ejecutar(VACAS)
+
+    expect(renderer.techos).toHaveLength(2)
+    expect(renderer.techos[0]).toBeLessThan(8 * 1024 * 1024)
+    expect(renderer.techos[1]).toBeLessThan(renderer.techos[0]!)
+    const render = await h.db.withProject(VACAS, (sql) =>
+      sql.one<{ status: string }>(`select status from video_renders limit 1`),
+    )
+    expect(render.status).toBe('done')
   })
 
   /** Migración 0026: si no cabe en `objects`, no hay dónde guardarlo de verdad. */

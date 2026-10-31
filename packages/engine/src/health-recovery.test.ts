@@ -52,6 +52,38 @@ describe('salud real', () => {
     )
     expect((await systemHealth(h.db)).clockHealthy).toBe(false)
   })
+  it('un trabajo muerto deja de contar cuando su flujo vuelve a salir bien', async () => {
+    const spec = parseWorkflowSpec({
+      key: 'plan.video',
+      version: 1,
+      steps: [{ key: 'render', uses: 'content.social', retries: 0 }],
+    })
+    let falla = true
+    const registry = new HandlerRegistry().register('content.social', async () => {
+      if (falla) throw new ContentOsError('caída', { class: 'retryable' })
+      return {}
+    })
+    const trigger = { type: 'manual', detail: { origin: 'user' } } as const
+    await createRun(h.db, { projectId: p, spec, trigger, idempotencyKey: 'una' })
+    await tick({ db: h.db, registry, worker: 'test' })
+    expect((await systemHealth(h.db)).recentDeadJobs).toBe(1)
+
+    falla = false
+    await createRun(h.db, { projectId: p, spec, trigger, idempotencyKey: 'otra' })
+    await tick({ db: h.db, registry, worker: 'test' })
+    expect((await systemHealth(h.db)).recentDeadJobs).toBe(0)
+  })
+  it('sin la clave opcional de los bancos no hay avería; con el fallo real, sí', async () => {
+    const integraciones = async () => (await systemHealth(h.db)).integrationsHealthy
+    await h.db.withProject(p, (sql) =>
+      recordIntegration(sql, 'library.stock', p, { motivo: 'sin PEXELS_API_KEY' }),
+    )
+    expect(await integraciones()).toBe(true)
+    await h.db.withProject(p, (sql) =>
+      recordIntegration(sql, 'library.stock', p, { fallos: ['error externo'] }),
+    )
+    expect(await integraciones()).toBe(false)
+  })
   it('persistencia por integración; no confunde falta de publicaciones con autorización', async () => {
     await h.db.withProject(p, async (sql) => {
       await recordIntegration(sql, 'library.stock', p, { motivo: 'sin PEXELS_API_KEY' })

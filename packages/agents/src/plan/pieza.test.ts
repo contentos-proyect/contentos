@@ -186,6 +186,56 @@ describe('plan.pieza', () => {
     expect(r.assetIds).toHaveLength(1)
   })
 
+  it('sin FFmpeg en este proceso lleva el diseño al carril pesado, con los textos escritos', async () => {
+    await canal('instagram')
+    const slotId = await hueco('instagram', 'carousel')
+    const scriptId = await guion()
+    const enviados: unknown[] = []
+
+    const r = (await createPlanPieza(
+      deps({
+        sabeComponer: async () => false,
+        disenarAparte: async (_p, _s, slot, diapositivas) => {
+          enviados.push({ slot, diapositivas })
+          return 'ejecucion-pesada'
+        },
+      }),
+    )(ctx({ advance: { slotId }, script: { scriptId } }))) as { runId: string; tipo: string }
+
+    expect(r).toMatchObject({ tipo: 'imagen', runId: 'ejecucion-pesada' })
+    expect(rotulos).toEqual([])
+    expect(generadas).toEqual([])
+    expect(propuestas).toEqual([])
+    expect(enviados).toHaveLength(1)
+    expect((enviados[0] as { diapositivas: unknown[] }).diapositivas).toHaveLength(4)
+  })
+
+  it('en el carril pesado compone las diapositivas dadas y no vuelve a enviarlas', async () => {
+    await fotoPropia()
+    await canal('instagram')
+    const slotId = await hueco('instagram', 'post')
+    const scriptId = await guion()
+    let reenvios = 0
+
+    const r = (await createPlanPieza(
+      deps({
+        sabeComponer: async () => false,
+        disenarAparte: async () => {
+          reenvios++
+          return 'bucle'
+        },
+      }),
+    )({
+      ...ctx({}),
+      input: { scriptId, slotId, diapositivas: [{ titulo: 'Escrito antes', texto: 'Con modelo' }] },
+    })) as { assetIds: string[] }
+
+    expect(reenvios).toBe(0)
+    expect(r.assetIds).toHaveLength(1)
+    expect(rotulos[0]!.params['titulo']).toBe('Escrito antes')
+    expect(propuestas).toHaveLength(1)
+  })
+
   it('un hueco de vídeo arranca su propia ejecución y no diseña nada', async () => {
     await canal('youtube')
     const slotId = await hueco('youtube', 'long')

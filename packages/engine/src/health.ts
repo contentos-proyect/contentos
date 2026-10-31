@@ -61,15 +61,19 @@ export async function systemHealth(db: Db) {
       `select (select at from system_heartbeat where key='tick') as at,
       ((select count(*) from jobs j join projects p on p.id=j.project_id where p.status='active' and j.state='ready' and j.queue<>'heavy' and j.run_after<now()-interval '30 minutes')+
        (select count(*) from schedules s join projects p on p.id=s.project_id where p.status='active' and s.enabled and s.next_run_at<now()-interval '45 minutes'))::text as vencidos,
-      (select count(*) from jobs j join projects p on p.id=j.project_id where p.status='active' and j.state='dead' and j.created_at>now()-interval '7 days')::text as dead,
+      (select count(*) from jobs j join projects p on p.id=j.project_id where p.status='active' and j.state='dead' and j.created_at>now()-interval '7 days'
+        and not exists(select 1 from runs o join runs x on x.project_id=o.project_id and x.workflow_key=o.workflow_key where o.id::text=j.payload->>'runId' and x.status='succeeded' and x.created_at>o.created_at))::text as dead,
       (select count(*) from runs r join projects p on p.id=r.project_id where p.status='active' and r.workflow_key='plan.cycle' and r.status='failed' and r.created_at>now()-interval '48 hours'
         and not exists(select 1 from runs x where x.project_id=r.project_id and x.workflow_key=r.workflow_key and x.status='succeeded' and x.created_at>r.created_at))::text as plan_failures,
-      ((select count(*) from integration_health h join projects p on p.id=h.project_id where p.status='active' and (h.status<>'ok' or h.updated_at<now()-interval '8 days'))+
+      ((select count(*) from integration_health h join projects p on p.id=h.project_id where p.status='active' and not (h.provider='library.stock' and h.status='needs_auth') and (h.status<>'ok' or h.updated_at<now()-interval '8 days'))+
        (select count(*) from projects p where p.status='active' and not exists(select 1 from integration_health h where h.project_id=p.id)))::text as integrations,
       (select count(*) from jobs where queue='heavy' and state='ready' and run_after<now()-interval '2 hours')::text as heavy,
       (select at from system_heartbeat where key='backup_verified') as backup`,
     ),
   )
+  // Dos matices para no gritar por lo que no es avería: un trabajo muerto deja
+  // de contar cuando su flujo vuelve a salir bien, y los bancos de material son
+  // opcionales: sin su clave el vídeo sale igual, con fondos de color.
   const lastTick = r.at ? new Date(r.at) : null
   // El reloj limita llamadas a 15 min (inline) o 60 min (heavy).
   // Una ventana de 10 min marcaría fallo durante pausas deliberadas de ahorro.

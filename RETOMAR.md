@@ -837,6 +837,23 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **31/10 — reparación y auditoría (encargo de Alberto, con vía libre):**
+>
+> - Vídeos: sin R2 el render pide de entrada un peso que cabe (`planDePeso`,
+>   `maxBytes`): limita el caudal y baja a 720p si no da. Probado con Remotion real.
+> - Diseños: `plan.pieza` ya no muere en Vercel por falta de FFmpeg. Escribe las
+>   diapositivas y las compone `plan.diseno` en el carril pesado.
+> - Autolimpieza: `system.prune` suelta vídeos a los 30 días o pasados 200 MB, nunca
+>   los pendientes; aviso con la base en 400 MB; `login_intentos` se limpia sola.
+> - Salud: un trabajo muerto deja de contar cuando su flujo vuelve a salir bien; los
+>   bancos de material sin clave no son avería.
+> - Copias: `backup.yml` reutiliza `DATABASE_URL` (puerto 5432, sesión) y deriva la
+>   clave de ella si faltan sus secretos. **Si se rota la contraseña de la base,
+>   las copias anteriores dejan de abrirse:** poner `CONTENTOS_BACKUP_KEY` propia.
+> - Seguridad: Next 16.4.3 (cerraba ejecución remota sin sesión), Remotion 4.0.539,
+>   `overrides` en la raíz (npm audit: 0), cabeceras de seguridad, freno de
+>   contraseñas (migración 0039), SSRF: redirecciones y DNS comprobados.
+>
 > **31/10 — voz de ElevenLabs:** Alberto contrató el plan Starter. Código
 > publicado: proveedor `elevenlabs` delante de Aura, pestillo propio
 > `ALLOW_PAID_VOICE` (no abre los modelos de texto de pago), sección «Voz de los

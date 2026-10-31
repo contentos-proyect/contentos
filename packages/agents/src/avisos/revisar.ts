@@ -323,7 +323,23 @@ export async function avisosPendientes(
     }
   }
 
-  // 9 · Un vídeo salió con la voz de respaldo. Casi siempre son los créditos de
+  // 9 · La base se acerca al techo del plan gratuito (500 MB). Con ella llena
+  // deja de escribirse todo, así que se avisa con margen para reaccionar.
+  const [base] = await sql.query<{ bytes: string }>(
+    `select pg_database_size(current_database())::text as bytes`,
+  )
+  const megas = Math.round(Number(base?.bytes ?? 0) / (1024 * 1024))
+  if (megas >= 400) {
+    avisos.push({
+      clave: `base-llena:${dia(ahora)}`,
+      gravedad: 'warn',
+      titulo: 'La base de datos se está llenando',
+      cuerpo: `Va por ${megas} MB de 500. La limpieza automática ya retira lo antiguo; si sigue subiendo, hay que activar R2.`,
+      enlace: pagina('/conexiones'),
+    })
+  }
+
+  // 10 · Un vídeo salió con la voz de respaldo. Casi siempre son los créditos de
   // ElevenLabs agotados; una vez al día basta.
   const [respaldo] = await sql.query<{ data: { fallos?: string[] } | null }>(
     `select data from events

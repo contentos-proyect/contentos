@@ -38,6 +38,8 @@ import { leerId } from '../salidas'
  * basta con dejar que la base devuelva un error genérico.
  */
 const TECHO_ALMACEN = 8 * 1024 * 1024
+/** El objetivo del render sin R2: un margen bajo el techo, que el caudal es una media. */
+const PESO_OBJETIVO = Math.floor(TECHO_ALMACEN * 0.92)
 
 export interface VideoDeps {
   /** Motores disponibles, en orden de preferencia. */
@@ -885,15 +887,25 @@ export function createVideoRender(deps: VideoDeps): StepHandler {
         ),
       )
 
-      let r: Awaited<ReturnType<VideoRenderer['render']>>
-      try {
-        r = await eleccion.renderer.render({
+      // Sin R2 el vídeo vive en Postgres y debe caber: se limita el peso de
+      // entrada, en vez de renderizar cuatro minutos para descartarlo después.
+      const sinR2 = !r2Configurado()
+      const renderizar = (maxBytes?: number) =>
+        eleccion.renderer.render({
           edl,
           aspect,
           outputPath: salida,
           workDir: deps.workDir,
           signal: ctx.signal,
+          ...(maxBytes ? { maxBytes } : {}),
         })
+
+      let r: Awaited<ReturnType<VideoRenderer['render']>>
+      try {
+        r = await renderizar(sinR2 ? PESO_OBJETIVO : undefined)
+        if (sinR2 && r.bytes > TECHO_ALMACEN) {
+          r = await renderizar(Math.floor((PESO_OBJETIVO / r.bytes) * PESO_OBJETIVO * 0.9))
+        }
       } catch (err) {
         const error =
           err instanceof ContentOsError

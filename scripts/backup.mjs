@@ -50,10 +50,37 @@ async function counts(client) {
   return result
 }
 
+/**
+ * Sin secretos propios se usa la conexión del carril pesado. pg_dump necesita
+ * sesión: en el pooler de Supabase es el mismo host por el puerto 5432, no 6543.
+ */
+function urlDeCopia() {
+  const propia = process.env.CONTENTOS_BACKUP_DATABASE_URL
+  if (propia) return propia
+  const compartida = process.env.DATABASE_URL
+  if (!compartida) return undefined
+  const u = new URL(compartida)
+  if (u.port === '6543') u.port = '5432'
+  return u.toString()
+}
+
+/**
+ * Sin clave propia, se deriva de esa misma conexión: quien la tiene ya puede leer
+ * la base, así que la copia no abre nada nuevo. Si se rota la contraseña, las
+ * copias anteriores (14 días) dejan de abrirse: hay que descifrarlas antes.
+ */
+function claveDeCopia() {
+  const propia = process.env.CONTENTOS_BACKUP_KEY
+  if (propia) return claveBackup(propia)
+  const base = process.env.DATABASE_URL
+  if (!base) return claveBackup('')
+  return claveBackup(hash(Buffer.from(`contentos-backup-v1:${base}`)))
+}
+
 async function main() {
-  const sourceUrl = process.env.CONTENTOS_BACKUP_DATABASE_URL
+  const sourceUrl = urlDeCopia()
   const restoreUrl = process.env.CONTENTOS_RESTORE_DATABASE_URL
-  const key = claveBackup(process.env.CONTENTOS_BACKUP_KEY ?? '')
+  const key = claveDeCopia()
   if (process.argv.includes('--certify')) {
     if (!sourceUrl) throw new Error('Falta la base de copia')
     const manifest = JSON.parse(

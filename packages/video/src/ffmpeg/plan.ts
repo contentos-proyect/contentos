@@ -47,6 +47,9 @@ export interface PlanOptions {
   crf?: number
   preset?: string
   scale?: number
+  /** Techo de caudal: mantiene el CRF en lo sencillo y frena en lo complejo. */
+  maxVideoKbps?: number
+  audioKbps?: number
   /**
    * Escribe UN fotograma en vez de un vídeo.
    *
@@ -485,7 +488,8 @@ export function buildFfmpegPlan(edl: Edl, aspect: Aspect, opts: PlanOptions): Ff
     return { args, sidecars, inputPaths, width, height, fps, durationMs: edl.durationMs }
   }
 
-  if (etiquetaAudio) args.push('-map', `[${etiquetaAudio}]`, '-c:a', 'aac', '-b:a', '192k')
+  if (etiquetaAudio)
+    args.push('-map', `[${etiquetaAudio}]`, '-c:a', 'aac', '-b:a', `${opts.audioKbps ?? 192}k`)
   args.push(
     '-c:v',
     'libx264',
@@ -493,6 +497,9 @@ export function buildFfmpegPlan(edl: Edl, aspect: Aspect, opts: PlanOptions): Ff
     opts.preset ?? 'medium',
     '-crf',
     String(opts.crf ?? 23),
+    ...(opts.maxVideoKbps
+      ? ['-maxrate', `${opts.maxVideoKbps}k`, '-bufsize', `${opts.maxVideoKbps * 2}k`]
+      : []),
     '-pix_fmt',
     'yuv420p',
     '-r',

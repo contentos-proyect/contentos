@@ -1,3 +1,4 @@
+import { planDePeso } from '../ports'
 import { spawn } from 'node:child_process'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -126,13 +127,16 @@ export class FfmpegRenderer implements VideoRenderer {
 
     req.onProgress?.({ progress: 0, stage: 'preparing' })
 
+    const peso = req.maxBytes ? planDePeso(req.maxBytes, edl.durationMs) : null
+    const escala = req.scale ?? peso?.escala
     const plan = buildFfmpegPlan(edl, req.aspect, {
       outputPath: req.outputPath,
       workDir: req.workDir,
       publicDir: this.opts.publicDir,
       ...(this.opts.crf !== undefined ? { crf: this.opts.crf } : {}),
       ...(this.opts.preset !== undefined ? { preset: this.opts.preset } : {}),
-      ...(req.scale !== undefined ? { scale: req.scale } : {}),
+      ...(escala !== undefined ? { scale: escala } : {}),
+      ...(peso ? { maxVideoKbps: peso.videoKbps, audioKbps: peso.audioKbps } : {}),
     })
 
     // Los ficheros auxiliares (textos y subtítulos) se escriben antes: el grafo

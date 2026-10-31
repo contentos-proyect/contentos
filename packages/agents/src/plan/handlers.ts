@@ -72,6 +72,13 @@ export interface PlanDeps {
     slotId: string | null,
     plataformas: readonly string[],
   ) => Promise<string | null>
+  /** Arranca `plan.diseno`: post o carrusel en el carril pesado, donde hay FFmpeg. */
+  disenarAparte?: (
+    projectId: ProjectId,
+    scriptId: string,
+    slotId: string | null,
+    diapositivas: readonly { titulo: string; texto: string }[],
+  ) => Promise<string | null>
 }
 
 interface FilaPlan {

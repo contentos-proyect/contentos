@@ -16,6 +16,7 @@ import {
   COMMENT_REPLY_WORKFLOW,
   MEDIA_STYLE_WORKFLOW,
   MEDIA_UNDERSTAND_WORKFLOW,
+  PLAN_DISENO_WORKFLOW,
   PLAN_VIDEO_WORKFLOW,
   PUBLISH_WORKFLOW,
 } from './builtin'
@@ -208,6 +209,18 @@ export async function buildStack(opts: StackOptions): Promise<Stack> {
             ...(plataformas.length > 0 ? { platforms: [...plataformas] } : {}),
           },
           idempotencyKey: `plan.video:${scriptId}`,
+        }),
+      disenarAparte: (projectId, scriptId, slotId, diapositivas) =>
+        createRun(db, {
+          projectId,
+          spec: PLAN_DISENO_WORKFLOW,
+          trigger: { type: 'event', detail: { origin: 'system', source: 'plan.cycle' } },
+          input: {
+            scriptId,
+            ...(slotId ? { slotId } : {}),
+            diapositivas: diapositivas.map((d) => ({ ...d })),
+          },
+          idempotencyKey: `plan.diseno:${scriptId}`,
         }),
     },
     // La bandeja de comentarios. Leer va siempre; contestar de verdad, solo con

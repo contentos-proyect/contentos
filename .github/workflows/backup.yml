@@ -28,8 +28,10 @@ jobs:
         env:
           SOURCE: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
           KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+          # Sin secretos propios vale la conexión del carril pesado: ver backup.mjs.
+          SHARED: ${{ secrets.DATABASE_URL }}
         run: |
-          if [ -z "$SOURCE" ] || [ -z "$KEY" ]; then
+          if { [ -z "$SOURCE" ] || [ -z "$KEY" ]; } && [ -z "$SHARED" ]; then
             echo "::warning::Backup no configurado; health permanecerá degradado."
             echo "listo=false" >> "$GITHUB_OUTPUT"
           else
@@ -59,6 +61,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           CONTENTOS_BACKUP_DATABASE_URL: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
           CONTENTOS_BACKUP_KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CONTENTOS_RESTORE_DATABASE_URL: postgres://postgres:simulacro-local@127.0.0.1:5432/contentos_restore?sslmode=disable
           CONTENTOS_BACKUP_DIR: .data/backups/${{ github.run_id }}
           CONTENTOS_R2_ACCOUNT_ID: ${{ secrets.CONTENTOS_R2_ACCOUNT_ID }}
@@ -78,5 +81,6 @@ jobs:
         env:
           CONTENTOS_BACKUP_DATABASE_URL: ${{ secrets.CONTENTOS_BACKUP_DATABASE_URL }}
           CONTENTOS_BACKUP_KEY: ${{ secrets.CONTENTOS_BACKUP_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CONTENTOS_BACKUP_DIR: .data/backups/${{ github.run_id }}
         run: npx tsx scripts/backup.mjs --certify

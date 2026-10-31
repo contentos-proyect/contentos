@@ -505,6 +505,6 @@ describe('aislamiento y limpieza', () => {
         `select data from events where kind = 'system.prune_failed' order by at desc limit 1`,
       ),
     )
-    expect(aviso?.data.fallos.map((f) => f.parte)).toEqual(['objetos'])
+    expect(aviso?.data.fallos.map((f) => f.parte)).toEqual(['objetos', 'videos'])
   })
 })

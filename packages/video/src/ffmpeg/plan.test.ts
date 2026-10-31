@@ -1,3 +1,4 @@
+import { planDePeso } from '../ports'
 import { describe, expect, it } from 'vitest'
 import { parseEdl } from '../edl'
 import {
@@ -404,6 +405,28 @@ describe('salida', () => {
     expect(s).toContain('-pix_fmt yuv420p')
     expect(s).toContain('-movflags +faststart')
     expect(p.args[p.args.length - 1]).toBe('/out/v.mp4')
+  })
+
+  it('el techo de caudal mantiene el CRF y frena solo lo complejo', () => {
+    const edl = parseEdl({ slug: 'p', durationMs: 1000, layers: [] })
+    const opciones = { outputPath: '/o.mp4', workDir: '/w', publicDir: '/p', maxVideoKbps: 900 }
+    const s = buildFfmpegPlan(edl, '9:16', opciones).args.join(' ')
+    expect(s).toContain('-crf 23')
+    expect(s).toContain('-maxrate 900k -bufsize 1800k')
+  })
+
+  it('un techo de peso se reparte según la duración, y baja a 720p si el caudal no da', () => {
+    const corto = planDePeso(7_700_000, 30_000)
+    expect(corto).toMatchObject({ audioKbps: 128, escala: 1 })
+    expect(corto.videoKbps).toBeGreaterThan(1500)
+
+    const minuto = planDePeso(7_700_000, 60_000)
+    expect(minuto.escala).toBeCloseTo(2 / 3)
+    expect(minuto.videoKbps).toBeGreaterThan(700)
+
+    const largo = planDePeso(7_700_000, 900_000)
+    expect(largo.audioKbps).toBe(64)
+    expect(largo.videoKbps).toBe(150)
   })
 
   it('la escala reducida mantiene dimensiones pares', () => {

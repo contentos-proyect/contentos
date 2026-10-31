@@ -156,6 +156,33 @@ const PODAS: readonly { parte: string; sql: string }[] = [
            returning id`,
   },
   {
+    // Sin R2 cada vídeo pesa hasta 8 MB dentro de Postgres, y el plan gratuito
+    // llena sus 500 MB en un par de meses. Se suelta el vídeo a los 30 días o,
+    // antes, lo que pase de 200 MB, empezando por lo más viejo. Nunca el que
+    // aún está en marcha, esperando permiso o por publicar. Quitar la referencia
+    // deja el objeto huérfano y la poda de arriba libera sus bytes.
+    parte: 'videos',
+    sql: `update video_renders set object_key = null where id in (
+             select id from (
+               select r.id, r.finished_at,
+                      sum(o.bytes) over (order by r.finished_at desc nulls first) as acumulado
+                 from video_renders r
+                 join objects o on o.key = r.object_key
+                 join video_edls e on e.id = r.edl_id
+                where r.status = 'done' and o.external_key is null
+                  and not exists (
+                    select 1 from publications p
+                     where p.script_id = e.script_id
+                       and p.state in ('planned','awaiting_approval','approved','publishing','needs_review'))
+                  and not exists (
+                    select 1 from runs x
+                     where x.status in ('pending','running','awaiting_approval')
+                       and x.trigger->'input'->>'scriptId' = e.script_id::text)
+             ) c
+             where c.finished_at < now() - interval '30 days' or c.acumulado > 209715200)
+           returning id`,
+  },
+  {
     // La cola de fallidos no se reintenta sola (un ciclo programado vuelve a
     // correr en su siguiente vuelta), así que pasado un mes solo es ruido.
     parte: 'fallidos',
@@ -496,10 +523,12 @@ export function createRegistry({
           ...(plan.router ? { router: plan.router } : {}),
           ...(plan.proponer ? { proponer: plan.proponer } : {}),
           ...(plan.montarVideo ? { montarVideo: plan.montarVideo } : {}),
+          ...(plan.disenarAparte ? { disenarAparte: plan.disenarAparte } : {}),
           ...(media
             ? {
                 generarImagen: createMediaImage(media),
                 componerRotulo: createMediaImageCard(media),
+                sabeComponer: async () => (await media.stack.probe.isAvailable()).ok,
               }
             : {}),
         }),
@@ -1085,6 +1114,23 @@ export const PLAN_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
 })
 
 /**
+ * El post o el carrusel de un hueco, aparte del plan.
+ *
+ * Mismo paso que en `plan.cycle`, en el carril donde hay FFmpeg. Las diapositivas
+ * le llegan escritas por la entrada. Sin esto el paso moría en Vercel y se
+ * perdía la pieza del día (18, 19, 25 y 26/10).
+ */
+export const PLAN_DISENO_WORKFLOW: WorkflowSpec = parseWorkflowSpec({
+  key: 'plan.diseno',
+  version: 1,
+  description: 'Compone el post o el carrusel de un hueco y lo deja en la bandeja',
+  concurrency: { key: 'project', limit: 1 },
+  steps: [
+    { key: 'pieza', uses: 'plan.pieza', lane: 'heavy', priority: 6, timeoutS: 600, retries: 1 },
+  ],
+})
+
+/**
  * El vídeo de un hueco del plan, aparte del plan.
  *
  * Son los tres pasos que antes cerraban `plan.cycle`: montar, renderizar y
@@ -1344,6 +1390,7 @@ export const BUILTIN_WORKFLOWS = [
   LEARNING_WORKFLOW,
   PLAN_WORKFLOW,
   PLAN_VIDEO_WORKFLOW,
+  PLAN_DISENO_WORKFLOW,
   COMMENTS_WORKFLOW,
   COMMENT_REPLY_WORKFLOW,
   LIBRARY_WORKFLOW,

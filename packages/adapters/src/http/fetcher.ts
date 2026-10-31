@@ -1,3 +1,5 @@
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import {
   ContentOsError,
   type FetchOptions,
@@ -34,7 +36,27 @@ const DEFAULT_UA =
  * hipotético.
  */
 const PRIVADO =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.0\.0\.0|\[?::1\]?|\[?fc00:|\[?fe80:)/i
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.|\[?::1\]?$|\[?::ffff:|\[?f[cd][0-9a-f]{2}:|\[?fe[89ab][0-9a-f]:)/i
+const NOMBRE_INTERNO = /(\.internal|\.local|\.localhost)$/i
+const MAX_REDIRECCIONES = 5
+const REDIRECCION = new Set([301, 302, 303, 307, 308])
+
+/**
+ * Un nombre público puede apuntar a una IP interna: la URL sola no lo cuenta.
+ * Si el nombre no resuelve no se decide aquí: la petición fallará por sí sola.
+ */
+async function assertDestinoPublico(host: string): Promise<void> {
+  if (isIP(host.replace(/^\[|\]$/g, ''))) return
+  const direcciones = await lookup(host, { all: true }).catch(() => [])
+  for (const { address } of direcciones) {
+    if (PRIVADO.test(address)) {
+      throw new ContentOsError(`Destino en red privada bloqueado: ${host}`, {
+        class: 'terminal',
+        detail: { hostname: host, motivo: 'ssrf' },
+      })
+    }
+  }
+}
 
 export function assertUrlPermitida(url: string, allowedHosts?: string[]): URL {
   let parsed: URL
@@ -48,7 +70,7 @@ export function assertUrlPermitida(url: string, allowedHosts?: string[]): URL {
     throw new ContentOsError(`Protocolo no permitido: ${parsed.protocol}`, { class: 'terminal' })
   }
 
-  if (PRIVADO.test(parsed.hostname)) {
+  if (PRIVADO.test(parsed.hostname) || NOMBRE_INTERNO.test(parsed.hostname)) {
     throw new ContentOsError(`Destino en red privada bloqueado: ${parsed.hostname}`, {
       class: 'terminal',
       detail: { hostname: parsed.hostname, motivo: 'ssrf' },
@@ -85,7 +107,7 @@ export class FetchAdapter implements HttpFetcher {
   }
 
   async fetch(url: string, opts: FetchOptions = {}): Promise<FetchResult> {
-    assertUrlPermitida(url, this.allowedHosts)
+    await assertDestinoPublico(assertUrlPermitida(url, this.allowedHosts).hostname)
 
     const headers: Record<string, string> = {
       'user-agent': this.userAgent,
@@ -102,15 +124,33 @@ export class FetchAdapter implements HttpFetcher {
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs)
     opts.signal?.addEventListener('abort', () => controller.abort())
 
+    // Las redirecciones se siguen a mano: con 'follow' una URL pública podría
+    // mandar al servidor a la red interna sin pasar por la comprobación.
     let res: Response
     try {
-      res = await globalThis.fetch(url, {
+      let actual = url
+      res = await globalThis.fetch(actual, {
         headers,
         signal: controller.signal,
-        redirect: 'follow',
+        redirect: 'manual',
       })
+      for (let saltos = 0; REDIRECCION.has(res.status); saltos++) {
+        const destino = res.headers.get('location')
+        if (!destino) break
+        if (saltos >= MAX_REDIRECCIONES) {
+          throw new ContentOsError(`Demasiadas redirecciones en ${url}`, { class: 'terminal' })
+        }
+        actual = new URL(destino, actual).toString()
+        await assertDestinoPublico(assertUrlPermitida(actual, this.allowedHosts).hostname)
+        res = await globalThis.fetch(actual, {
+          headers,
+          signal: controller.signal,
+          redirect: 'manual',
+        })
+      }
     } catch (err) {
       clearTimeout(timer)
+      if (err instanceof ContentOsError) throw err
       const abortado = controller.signal.aborted
       throw new ContentOsError(
         abortado ? `Tiempo agotado al pedir ${url}` : `Fallo de red al pedir ${url}`,

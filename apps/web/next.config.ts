@@ -26,7 +26,27 @@ const FUERA_DE_LAS_FUNCIONES = [
   '@electric-sql',
 ]
 
+/**
+ * Cabeceras de seguridad de todas las respuestas. La CSP no limita los scripts:
+ * Next pinta los suyos en línea y exigir nonces obligaría a renderizar todo de
+ * forma dinámica. Lo que sí cierra: incrustar la web en otra (clickjacking),
+ * reescribir la base de las URLs y los plugins.
+ */
+const CABECERAS_DE_SEGURIDAD = [
+  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+  {
+    key: 'Content-Security-Policy',
+    value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  },
+]
+
 const config: NextConfig = {
+  headers: async () => [{ source: '/:path*', headers: CABECERAS_DE_SEGURIDAD }],
+
   // Los paquetes internos se exportan como TypeScript sin compilar: sin paso de
   // build intermedio, un solo grafo de tipos en todo el monorepo.
   transpilePackages: [

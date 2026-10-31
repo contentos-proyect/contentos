@@ -3,6 +3,8 @@
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
 import { crearUsuario, hayUsuarios, iniciarSesion, cerrarSesion } from '../../lib/auth'
+import { db } from '../../lib/engine'
+import { anotarFallo, intentoFrenado, olvidarFallos } from '../../lib/freno-login'
 
 /**
  * Entrar.
@@ -16,13 +18,27 @@ export async function entrar(_previo: string | null, formData: FormData): Promis
   if (!email || !contrasena) return 'Rellena los dos campos.'
 
   const cabeceras = await headers()
+  // Vercel escribe esta cabecera él mismo; x-forwarded-for la podría traer el cliente.
+  const ip =
+    cabeceras.get('x-vercel-forwarded-for') ??
+    cabeceras.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+    'desconocida'
+  const database = await db()
+  if (await intentoFrenado(database, email, ip)) {
+    return 'Demasiados intentos. Espera unos minutos y vuelve a probar.'
+  }
+
   const usuario = await iniciarSesion(email, contrasena, cabeceras.get('user-agent') ?? undefined)
 
   // Un solo mensaje para «ese correo no existe» y «esa contraseña no es».
   // Distinguirlos convertiría esta pantalla en una forma de averiguar quién
   // tiene cuenta aquí.
-  if (!usuario) return 'Correo o contraseña incorrectos.'
+  if (!usuario) {
+    await anotarFallo(database, email, ip)
+    return 'Correo o contraseña incorrectos.'
+  }
 
+  await olvidarFallos(database, email, ip)
   redirect('/')
 }
 
