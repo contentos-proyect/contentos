@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import Link from 'next/link'
 import { VOCES_ESTUDIO, ESTILOS_ESTUDIO, enmascararSecretos } from '@contentos/agents'
+import { estadoElevenLabs } from '../../../../lib/voz'
 import { Cabecera, hace } from '../../../ui/piezas'
 import { cargarProyecto, type ParamsProyecto } from '../../../../lib/proyecto'
 import { db } from '../../../../lib/engine'
@@ -42,6 +43,12 @@ export default async function CrearVideos({
     ),
   )
   const { tema } = await searchParams
+  const premium = await estadoElevenLabs()
+  const vocesElevenLabs = premium.estado === 'ok' && premium.activa ? premium.voces : []
+  const nombreDeVoz = (voz: string) =>
+    voz.startsWith('eleven:')
+      ? (vocesElevenLabs.find((v) => v.id === voz)?.nombre ?? 'ElevenLabs')
+      : voz
   return (
     <main className={s.estudio}>
       <Cabecera
@@ -54,6 +61,7 @@ export default async function CrearVideos({
         token={randomUUID()}
         inicial={enmascararSecretos((tema ?? '').slice(0, 4000))}
         voces={VOCES_ESTUDIO}
+        vocesElevenLabs={vocesElevenLabs.map(({ id, nombre }) => ({ id, nombre }))}
         estilos={Object.entries(ESTILOS_ESTUDIO)}
       />
       <div className={s.barra}>
@@ -87,7 +95,7 @@ export default async function CrearVideos({
             </div>
             <p className={s.pistas}>
               {e.input.durationS} s objetivo · {e.input.formato} · {hace(e.created_at)} ·{' '}
-              {e.input.voz === false ? 'Sin narración' : `Voz ${e.input.voz}`}
+              {e.input.voz === false ? 'Sin narración' : `Voz ${nombreDeVoz(e.input.voz)}`}
             </p>
             <ol className={s.etapas}>
               {ETAPAS.map(([k, n]) => {
@@ -160,9 +168,9 @@ export default async function CrearVideos({
           <div className="grid">
             {muestras.map((m) => (
               <div key={m.voz}>
-                <b>{m.voz}</b>
+                <b>{nombreDeVoz(m.voz)}</b>
                 <audio
-                  aria-label={`Muestra de ${m.voz}`}
+                  aria-label={`Muestra de ${nombreDeVoz(m.voz)}`}
                   controls
                   preload="none"
                   src={urlObjeto(slug, m.key)}

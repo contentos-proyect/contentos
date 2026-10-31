@@ -323,6 +323,25 @@ export async function avisosPendientes(
     }
   }
 
+  // 9 · Un vídeo salió con la voz de respaldo. Casi siempre son los créditos de
+  // ElevenLabs agotados; una vez al día basta.
+  const [respaldo] = await sql.query<{ data: { fallos?: string[] } | null }>(
+    `select data from events
+      where kind = 'video.voz_respaldo' and at > $1::timestamptz - interval '24 hours'
+      order by at desc
+      limit 1`,
+    [ahora],
+  )
+  if (respaldo) {
+    avisos.push({
+      clave: `voz-respaldo:${dia(ahora)}`,
+      gravedad: 'warn',
+      titulo: 'Un vídeo salió con la voz de respaldo',
+      cuerpo: recorta((respaldo.data?.fallos ?? []).join('\n') || 'La voz principal no respondió.'),
+      enlace: pagina('/conexiones'),
+    })
+  }
+
   return avisos
 }
 

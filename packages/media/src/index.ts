@@ -13,6 +13,7 @@ export {
   type CloudflareConfig,
   type CloudflareSpeechConfig,
 } from './providers/cloudflare'
+export * from './providers/elevenlabs'
 export { GeminiMultimodal, GeminiOcr, type GeminiConfig } from './providers/gemini'
 export * from './bancos'
 export * from './factory'

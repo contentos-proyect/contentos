@@ -48,7 +48,7 @@ import {
   type Intencion,
 } from '@contentos/agents'
 import { guardarObjeto, huellaDe } from '@contentos/db'
-import { formatoDe, medirImagen } from '@contentos/media'
+import { esVozElevenLabs, formatoDe, medirImagen } from '@contentos/media'
 import { decidirAprobacion, empujarTrasAprobar } from '../lib/aprobar'
 import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido, modelRouter } from '../lib/engine'
@@ -292,6 +292,8 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
     research: anterior.research,
     autonomy,
     piloto: { horizonteDias, finCampana: anterior.piloto.finCampana },
+    // Se elige en Conexiones: esta pantalla no lo enseña, pero no debe borrarlo.
+    ...(anterior.video ? { video: anterior.video } : {}),
   }
 
   await guardarConfig(projectId, config, txt('motivo') || 'cambio manual desde la interfaz')
@@ -318,6 +320,21 @@ export async function guardarAjustesAction(formData: FormData): Promise<void> {
 }
 
 /** Fija el límite de gasto mensual del proyecto. */
+/** La voz de ElevenLabs de los vídeos del proyecto, o volver a la automática. */
+export async function guardarVozAction(formData: FormData): Promise<void> {
+  await exigirSesion()
+  const projectId = idDe(formData)
+  const slug = String(formData.get('slug') ?? '')
+  const voz = String(formData.get('voz') ?? '')
+  if (voz && !esVozElevenLabs(voz)) return
+  const anterior = await leerConfig(projectId)
+  const video = { ...anterior.video }
+  if (voz) video.voz = voz
+  else delete video.voz
+  await guardarConfig(projectId, { ...anterior, video }, 'voz de los vídeos elegida en Conexiones')
+  revalidatePath(`/projects/${slug}/conexiones`)
+}
+
 export async function guardarPresupuestoAction(formData: FormData): Promise<void> {
   await exigirSesion()
   const projectId = idDe(formData)

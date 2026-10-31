@@ -254,7 +254,14 @@ export function createRegistry({
     })
     .register('studio.voice', {
       handler: createMuestraVoz(
-        media ? { voz: media.stack.speech, quota: media.quota, allowPaid: false } : {},
+        media
+          ? {
+              voz: media.stack.speech,
+              quota: media.quota,
+              allowPaid: false,
+              allowPaidVoz: media.stack.allowPaidVoice ?? false,
+            }
+          : {},
       ),
       description: 'Muestra breve de la voz elegida',
     })
@@ -353,6 +360,7 @@ export function createRegistry({
                 transcripcion: media.stack.transcription,
                 quota: media.quota,
                 allowPaid: media.stack.allowPaid,
+                allowPaidVoz: media.stack.allowPaidVoice ?? false,
               }
             : {},
         ),

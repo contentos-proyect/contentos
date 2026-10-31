@@ -29,6 +29,7 @@ const TODO_PUESTO: Record<string, string> = {
   AI_GATEWAY_API_KEY: 'x',
   AI_GATEWAY_MODEL: 'un-modelo',
   AI_GATEWAY_VISION_MODELS: 'un-modelo',
+  ELEVENLABS_API_KEY: 'x',
 }
 
 async function nombresRegistrados(): Promise<string[]> {
@@ -39,6 +40,7 @@ async function nombresRegistrados(): Promise<string[]> {
     ...media.multimodal.map((p) => p.name),
     ...media.imageGen.map((p) => p.name),
     ...media.ocr.map((p) => p.name),
+    ...media.speech.map((p) => p.name),
     ...PROVEEDORES(TODO_PUESTO).map((p) => p.nombre),
   ]
 }

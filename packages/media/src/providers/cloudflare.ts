@@ -428,7 +428,10 @@ export class CloudflareSpeech implements SpeechProvider {
   }
 
   private async unTrozo(texto: string, req: SpeechRequest): Promise<Uint8Array> {
-    const voz = req.voice ?? this.config.voice
+    // De respaldo de ElevenLabs le puede llegar una voz de allí: no es suya.
+    const voz = req.voice?.startsWith('eleven:')
+      ? this.config.voice
+      : (req.voice ?? this.config.voice)
     const cuerpo = this.esAura
       ? { text: texto, encoding: 'mp3', bit_rate: TASA_MP3, ...(voz ? { speaker: voz } : {}) }
       : { prompt: texto, lang: 'es' }

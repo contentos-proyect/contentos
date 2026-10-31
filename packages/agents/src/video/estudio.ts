@@ -1,7 +1,7 @@
 import { ContentOsError, parseWorkflowSpec, type JsonObject } from '@contentos/core'
 import type { StepHandler } from '@contentos/engine'
 import { guardarObjeto, huellaDe } from '@contentos/db'
-import { chooseProvider, quotaKeyOf } from '@contentos/media'
+import { chooseProvider, esVozElevenLabs, proveedoresDeLaVoz, quotaKeyOf } from '@contentos/media'
 import { detectaSecreto } from '../gino/orden'
 import { createContentScript, leerIdentidad, type ContentDeps } from '../content/handlers'
 import { bloquea, revisarGuion, palabrasProhibidas, type GuionCrudo } from '../content/guardrails'
@@ -19,6 +19,10 @@ export const VOCES_ESTUDIO = [
   'selena',
   'sirio',
 ] as const
+/** Una voz de Aura de la lista, o una de la cuenta de ElevenLabs. */
+export function esVozDelEstudio(v: unknown): v is string {
+  return VOCES_ESTUDIO.includes(v as (typeof VOCES_ESTUDIO)[number]) || esVozElevenLabs(v)
+}
 export const ESTILOS_ESTUDIO = {
   claro: 'Claro y directo',
   cercano: 'Cercano y conversacional',
@@ -49,7 +53,7 @@ export function validarEncargoVideo(raw: Record<string, unknown>): EncargoVideo 
     throw new Error('Elige 15, 30, 45 o 60 segundos')
   if (!Object.hasOwn(ESTILOS_ESTUDIO, String(raw['estilo'])))
     throw new Error('Elige un estilo de la lista')
-  if (raw['voz'] !== false && !VOCES_ESTUDIO.includes(raw['voz'] as (typeof VOCES_ESTUDIO)[number]))
+  if (raw['voz'] !== false && !esVozDelEstudio(raw['voz']))
     throw new Error('Elige una voz de la lista o sin narración')
   if (!['biblioteca', 'libre', 'texto'].includes(String(raw['material'])))
     throw new Error('Elige el material del vídeo')
@@ -216,17 +220,18 @@ export function createEstudioGuion(deps: ContentDeps = {}): StepHandler {
 export function createMuestraVoz(deps: VozDeps = {}): StepHandler {
   return async (ctx) => {
     const voz = ctx.input['voz']
-    if (!VOCES_ESTUDIO.includes(voz as (typeof VOCES_ESTUDIO)[number]))
-      throw new ContentOsError('Voz desconocida', { class: 'terminal' })
-    // No sustituir la voz elegida por MeloTTS: la muestra debe sonar a ESA voz.
+    if (!esVozDelEstudio(voz)) throw new ContentOsError('Voz desconocida', { class: 'terminal' })
+    // No sustituir la voz elegida por otra: la muestra debe sonar a ESA voz.
     const elegido = await chooseProvider(
-      (deps.voz ?? []).filter((p) => p.name === 'cloudflare-aura'),
-      { allowPaid: false },
+      proveedoresDeLaVoz(deps.voz ?? [], voz),
+      { allowPaid: deps.allowPaidVoz ?? false },
       deps.quota,
     )
     if (!elegido)
       throw new ContentOsError(
-        'La voz requiere Cloudflare configurado y cuota gratuita disponible',
+        esVozElevenLabs(voz)
+          ? 'Esta voz requiere ELEVENLABS_API_KEY y ALLOW_PAID_VOICE=true en Vercel'
+          : 'La voz requiere Cloudflare configurado y cuota gratuita disponible',
         { class: 'needs_auth' },
       )
     const p = elegido.provider
@@ -259,7 +264,7 @@ export function createMuestraVoz(deps: VozDeps = {}): StepHandler {
         [
           ctx.scope.projectId,
           objeto.key,
-          `Muestra de voz ${String(voz)}`,
+          `Muestra de voz ${voz}`,
           objeto.bytes,
           Buffer.from(huellaDe(r.value.bytes), 'hex'),
         ],

@@ -193,6 +193,22 @@ describe('los avisos', () => {
     expect(eventos).toEqual(['alert.raised'])
   })
 
+  it('un vídeo con la voz de respaldo avisa una vez al día y lleva a Conexiones', async () => {
+    await sql(
+      `insert into events (project_id, at, kind, actor, summary, data)
+       values ($1, $2, 'video.voz_respaldo', 'test', 'Con la de respaldo', $3::jsonb)`,
+      [P, hace(3), JSON.stringify({ fallos: ['elevenlabs: sin créditos este mes'] })],
+    )
+
+    const r = await revisar()
+    expect(r.nuevos).toContain('voz-respaldo:2026-09-23')
+    const aviso = mandados.find((a) => a.clave.startsWith('voz-respaldo'))!
+    expect(aviso.cuerpo).toContain('sin créditos')
+    expect(aviso.enlace).toContain('/conexiones')
+
+    expect((await revisar()).nuevos).not.toContain('voz-respaldo:2026-09-23')
+  })
+
   it('el piloto apagado en un proyecto de más de un día avisa una vez al día', async () => {
     await h.db.withSystem((s) =>
       s.query(`update projects set created_at = $1 where id = $2`, [hace(48), P]),

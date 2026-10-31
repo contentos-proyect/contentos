@@ -74,6 +74,7 @@ describe('entrada del estudio', () => {
     { durationS: 900 },
     { modo: 'publicar' },
     { voz: 'http://interno' },
+    { voz: 'eleven:../../fuera' },
     { estilo: 'inventado' },
     { material: 'internet' },
     { formato: '99:99' },
@@ -82,6 +83,11 @@ describe('entrada del estudio', () => {
     { texto: 'mi contraseña: tokenPrivadoEjemplo123' },
   ])('rechaza opciones manipuladas %j', (c) => {
     expect(() => validarEncargoVideo({ ...base, ...c })).toThrow()
+  })
+  it('acepta una voz de ElevenLabs de la cuenta', () => {
+    expect(validarEncargoVideo({ ...base, voz: 'eleven:21m00Tcm4TlvDq8ikWAM' }).voz).toBe(
+      'eleven:21m00Tcm4TlvDq8ikWAM',
+    )
   })
   it('GINO propone un lote literal y exige confirmar; no publica', () => {
     const orden = entenderOrden('crea vídeos: ropa infantil; cuidado de prendas', {

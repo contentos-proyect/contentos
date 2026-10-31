@@ -6,6 +6,8 @@ import { guardarObjeto, leerObjeto, r2Configurado, TOPE_OBJETO_EXTERNO } from '@
 import type { StepHandler } from '@contentos/engine'
 import {
   chooseProvider,
+  esVozElevenLabs,
+  proveedoresDeLaVoz,
   quotaKeyOf,
   type QuotaStore,
   type SpeechProvider,
@@ -209,6 +211,11 @@ export interface VozDeps {
   quota?: QuotaStore
   /** El pestillo del dinero: sin él, solo proveedores gratuitos. */
   allowPaid?: boolean
+  /**
+   * El pestillo solo de la voz. Abierto, manda el orden declarado: la voz de
+   * pago ya contratada va delante de la gratuita, que queda de respaldo.
+   */
+  allowPaidVoz?: boolean
 }
 
 export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
@@ -296,9 +303,7 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
         ? null
         : await narrar(
             ctx,
-            estudio
-              ? { ...deps, voz: deps.voz?.filter((p) => p.name === 'cloudflare-aura') }
-              : deps,
+            estudio ? { ...deps, voz: proveedoresDeLaVoz(deps.voz ?? [], ctx.input['voz']) } : deps,
             guion,
             escenas,
             typeof (estudio ? ctx.input['voz'] : tema['voz']) === 'string'
@@ -307,7 +312,7 @@ export function createVideoPlanFromScript(deps: VozDeps = {}): StepHandler {
           )
     if (estudio && ctx.input['voz'] !== false && !narracion) {
       throw new ContentOsError(
-        'No se pudo generar la voz elegida. Comprueba la conexión y la cuota de Cloudflare, o elige sin narración',
+        `No se pudo generar la voz elegida. Comprueba la conexión y la cuota de ${esVozElevenLabs(ctx.input['voz']) ? 'ElevenLabs' : 'Cloudflare'}, o elige sin narración`,
         { class: 'needs_auth' },
       )
     }
@@ -500,11 +505,12 @@ async function narrar(
   // El selector de siempre (privacidad, dinero, cuota); si el elegido falla,
   // se prueba el siguiente sin él.
   const politica = { allowPaid: deps.allowPaid ?? false }
+  const politicaVoz = deps.allowPaidVoz ? { allowPaid: true, respetarOrden: true } : politica
   let sintesis: Awaited<ReturnType<SpeechProvider['synthesize']>> | null = null
   const fallos: string[] = []
   let restantes = [...proveedores]
   while (!sintesis && restantes.length > 0) {
-    const eleccion = await chooseProvider(restantes, politica, deps.quota)
+    const eleccion = await chooseProvider(restantes, politicaVoz, deps.quota)
     if (!eleccion) {
       fallos.push('ningún proveedor de voz disponible (credenciales, pestillo o cuota del día)')
       break
@@ -528,6 +534,16 @@ async function narrar(
       data: { fallos: fallos.map((f) => f.slice(0, 200)) },
     })
     return null
+  }
+  // Salió con voz, pero no con la que iba primero. Se dice: un cambio de voz a
+  // mitad de mes sin explicación parece un error, y suele ser falta de créditos.
+  if (fallos.length > 0) {
+    await ctx.emit({
+      kind: 'video.voz_respaldo',
+      severity: 'warn',
+      summary: `El vídeo salió con la voz de respaldo (${sintesis.usage.provider})`,
+      data: { proveedor: sintesis.usage.provider, fallos: fallos.map((f) => f.slice(0, 200)) },
+    })
   }
   const audio = sintesis.value
 

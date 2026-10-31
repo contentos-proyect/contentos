@@ -95,4 +95,10 @@ describe('el horizonte del piloto en la ficha del proyecto', () => {
     expect(c.identity.name).toBe('Vacas')
     expect(c.piloto.horizonteDias).toBe(30)
   })
+
+  it('conserva la voz y el color del vídeo, que no se editan en Ajustes', () => {
+    const video = { voz: 'eleven:voz-elegida', primary: '#123456' }
+    expect(normalizarConfig({ video }).video).toEqual(video)
+    expect(normalizarConfig({}).video).toBeUndefined()
+  })
 })

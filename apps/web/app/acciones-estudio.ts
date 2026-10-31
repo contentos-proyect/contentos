@@ -2,7 +2,7 @@
 
 import { after } from 'next/server'
 import { revalidatePath } from 'next/cache'
-import { MUESTRA_VOZ_WORKFLOW, VOCES_ESTUDIO } from '@contentos/agents'
+import { MUESTRA_VOZ_WORKFLOW, esVozDelEstudio } from '@contentos/agents'
 import { createRunBatch, retryStudioRun, tick } from '@contentos/engine'
 import { exigirSesion } from '../lib/auth'
 import { db, engineDeps, latido } from '../lib/engine'
@@ -80,8 +80,7 @@ export async function muestraVozAction(
   const slug = String(form.get('slug') ?? '')
   const proyecto = await findProjectBySlug(slug)
   const voz = String(form.get('voz') ?? '')
-  if (!proyecto || !VOCES_ESTUDIO.includes(voz as (typeof VOCES_ESTUDIO)[number]))
-    return { mensaje: 'Elige una voz de la lista', url: null }
+  if (!proyecto || !esVozDelEstudio(voz)) return { mensaje: 'Elige una voz de la lista', url: null }
   // Una síntesis por voz, proyecto y día. Repetir «Escuchar» reutiliza la misma ejecución.
   await createRunBatch(await db(), [
     {
@@ -109,10 +108,10 @@ export async function muestraVozAction(
   return {
     mensaje:
       fila?.status === 'failed'
-        ? 'No se pudo preparar la muestra. Comprueba Cloudflare y su cuota; no se ha sustituido por otra voz'
+        ? 'No se pudo preparar la muestra. Comprueba el proveedor de voz y su cuota; no se ha sustituido por otra voz'
         : fila?.key
           ? 'Muestra disponible'
-          : 'Muestra en cola. Actualiza el seguimiento cuando termine; requiere Cloudflare y cuota disponible',
+          : 'Muestra en cola. Actualiza el seguimiento cuando termine; requiere el proveedor de voz con cuota disponible',
     url: fila?.key ? urlObjeto(slug, fila.key) : null,
   }
 }

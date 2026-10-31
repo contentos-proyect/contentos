@@ -7,10 +7,12 @@ import { cargarProyecto } from '../../../../lib/proyecto'
 import { canalesProyecto, carpetasDrive, ultimosAvisos } from '../../../../lib/queries'
 import { conexionesDe, todosLosProveedores } from '../../../../lib/oauth'
 import { variableConector } from '../../../../lib/conector'
+import { estadoElevenLabs } from '../../../../lib/voz'
 import {
   añadirCarpetaAction,
   conectarEnsayoAction,
   desconectarAction,
+  guardarVozAction,
   quitarCarpetaAction,
   sincronizarDriveAction,
 } from '../../../acciones'
@@ -66,7 +68,7 @@ export default async function Conexiones({
 }) {
   const { slug } = await params
   const sp = await searchParams
-  const { proyecto } = await cargarProyecto(slug)
+  const { proyecto, config } = await cargarProyecto(slug)
 
   const [canales, conectadas, carpetas, avisos] = await Promise.all([
     canalesProyecto(proyecto.id),
@@ -88,6 +90,7 @@ export default async function Conexiones({
   const detalle = typeof sp['detalle'] === 'string' ? sp['detalle'] : null
   const sinRefresco = sp['aviso'] === 'sin-refresco'
   const falta = typeof sp['falta'] === 'string' ? sp['falta'] : null
+  const vozPremium = await estadoElevenLabs()
   const hayKek = Boolean(process.env['CONTENTOS_KEK'])
   // La cadena exacta, igual que en `buildPublishStack`: un «1» o un «yes» no
   // encienden nada, y aquí hay que decir lo mismo que hará el motor.
@@ -352,6 +355,97 @@ export default async function Conexiones({
             )}
           </>
         )}
+      </section>
+
+      <section className="seccion">
+        <h2>Voz de los vídeos</h2>
+        <div className="card">
+          <div className="between">
+            <b>ElevenLabs</b>
+            {vozPremium.estado === 'ok' && vozPremium.activa ? (
+              <span className="tag ok">conectada</span>
+            ) : vozPremium.estado === 'ok' ? (
+              <span className="tag warn">clave lista, falta activarla</span>
+            ) : vozPremium.estado === 'error' ? (
+              <span className="tag err">no responde</span>
+            ) : (
+              <span className="tag warn">te toca a ti</span>
+            )}
+          </div>
+
+          {vozPremium.estado === 'sin-clave' && (
+            <>
+              <p className="muted" style={{ fontSize: 13.5 }}>
+                Hoy los vídeos usan la voz gratuita de Cloudflare. Para usar tu plan de ElevenLabs:
+              </p>
+              <ol style={{ paddingLeft: 18, fontSize: 13, color: 'var(--muted)' }}>
+                <li>
+                  Crea una clave en{' '}
+                  <a href="https://elevenlabs.io/app/settings/api-keys">ElevenLabs → API Keys</a>{' '}
+                  con permiso para texto a voz, leer voces y leer tu cuenta.
+                </li>
+                <li>
+                  Guárdala en Vercel con el nombre <code>ELEVENLABS_API_KEY</code>, y vuelve a
+                  desplegar. No la pegues en el chat.
+                </li>
+              </ol>
+            </>
+          )}
+
+          {vozPremium.estado === 'error' && (
+            <p className="muted" style={{ fontSize: 13.5 }}>
+              {vozPremium.motivo} Mientras tanto, los vídeos siguen con la voz gratuita.
+            </p>
+          )}
+
+          {vozPremium.estado === 'ok' && (
+            <>
+              {vozPremium.creditos ? (
+                <p className="muted mono" style={{ fontSize: 12 }}>
+                  {vozPremium.creditos.plan ? `plan ${vozPremium.creditos.plan} · ` : ''}
+                  {vozPremium.creditos.usados.toLocaleString('es')} de{' '}
+                  {vozPremium.creditos.limite.toLocaleString('es')} créditos usados
+                  {vozPremium.creditos.renuevaEl
+                    ? ` · se renuevan el ${new Date(vozPremium.creditos.renuevaEl).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}`
+                    : ''}
+                </p>
+              ) : (
+                <p className="muted" style={{ fontSize: 13 }}>
+                  La clave no tiene permiso para leer tu cuenta, así que no puedo enseñar tus
+                  créditos. La voz funciona igual.
+                </p>
+              )}
+              {!vozPremium.activa && (
+                <p className="muted" style={{ fontSize: 13.5 }}>
+                  Falta <code>ALLOW_PAID_VOICE=true</code> en Vercel: sin eso no se gasta nada.
+                </p>
+              )}
+              <form action={guardarVozAction} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <input type="hidden" name="projectId" value={proyecto.id} />
+                <input type="hidden" name="slug" value={slug} />
+                <select
+                  name="voz"
+                  aria-label="Voz de los vídeos"
+                  defaultValue={typeof config.video?.voz === 'string' ? config.video.voz : ''}
+                >
+                  <option value="">Automática</option>
+                  {vozPremium.voces.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nombre}
+                      {v.enEspanol ? ' · español' : ''}
+                    </option>
+                  ))}
+                </select>
+                <BotonEnviar className="ghost">Guardar voz</BotonEnviar>
+              </form>
+              <p className="muted" style={{ fontSize: 13 }}>
+                Puedes escucharlas en{' '}
+                <Link href={`/projects/${slug}/crear-videos`}>Crear vídeos</Link>. Si se acaban los
+                créditos, el vídeo sale con la voz gratuita y te aviso.
+              </p>
+            </>
+          )}
+        </div>
       </section>
 
       <section className="seccion">

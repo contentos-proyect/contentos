@@ -156,12 +156,12 @@ export const CATALOGO: FichaProveedor[] = [
   {
     id: 'cloudflare',
     nombre: 'Cloudflare Workers AI',
-    capacidades: ['transcribir', 'imagen', 'vision'],
+    capacidades: ['transcribir', 'imagen', 'vision', 'voz'],
     coste: 'cupo-gratuito',
     claves: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'],
     implementado: true,
     doc: 'https://developers.cloudflare.com/workers-ai',
-    alias: ['cloudflare-whisper', 'cloudflare-flux'],
+    alias: ['cloudflare-whisper', 'cloudflare-flux', 'cloudflare-aura', 'cloudflare-melotts'],
     aviso:
       '10.000 neuronas diarias compartidas entre TODOS sus usos: transcribir, generar imagen y leer capturas descuentan del mismo contador. Como lector de capturas es de respaldo: llama-4-scout inventó cuentas y cifras en cuatro lecturas.',
     aporta: 'Hoy el único proveedor que genera imágenes.',
@@ -276,6 +276,18 @@ export const CATALOGO: FichaProveedor[] = [
     aporta: 'Una capa unificada sobre muchos generadores, en vez de un adaptador por modelo.',
   },
   {
+    id: 'elevenlabs',
+    nombre: 'ElevenLabs',
+    capacidades: ['voz'],
+    coste: 'de-pago',
+    claves: ['ELEVENLABS_API_KEY', 'ALLOW_PAID_VOICE'],
+    implementado: true,
+    doc: 'https://elevenlabs.io/docs/api-reference/text-to-speech/convert',
+    aviso:
+      'De pago: gasta créditos del plan contratado. Con los créditos agotados, los vídeos siguen con la voz gratuita de Cloudflare (Aura) y se avisa.',
+    aporta: 'Voz en off de más calidad, con Aura de respaldo.',
+  },
+  {
     id: 'gpt-live-1',
     nombre: 'OpenAI GPT-Live-1',
     capacidades: ['voz'],
@@ -285,7 +297,7 @@ export const CATALOGO: FichaProveedor[] = [
     doc: 'https://platform.openai.com/docs',
     aviso:
       'Sin construir. Anunciado el 10/09/2026 a 0,05 $/minuto, tarifa sin verificar contra la página oficial de precios. Cubriría el hueco de la voz y, de paso, el de hablarle al sistema en vez de escribirle. No es prioritario: sin plan de contenido no hay nada que locutar.',
-    aporta: 'La única candidata para la voz, que hoy no tiene ni puerto.',
+    aporta: 'Una alternativa más para la voz, sin construir.',
   },
   {
     id: 'shotstack',
@@ -366,12 +378,6 @@ export const HUECOS: Hueco[] = [
     titulo: 'Crear vídeo desde un texto',
     falta:
       'Nadie crea un plano desde un texto o una imagen. FFmpeg y Remotion montan lo que se les da, que no es lo mismo. Hay dos candidatos sin verificar (las rutas :free de OpenRouter y fal.ai) y ninguno construido.',
-  },
-  {
-    que: 'voz',
-    titulo: 'Poner voz',
-    falta:
-      'Ni puerto ni proveedor: la voz está por diseñar entera. El único candidato conocido es de pago.',
   },
   {
     que: 'metricas',

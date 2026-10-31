@@ -94,6 +94,11 @@ export interface ProjectConfig {
      */
     finCampana: string | null
   }
+  /**
+   * Lo que lee el motor de vídeo. `voz` es la del proyecto (una de ElevenLabs
+   * con prefijo `eleven:`, o un nombre de Aura), y `false` la apaga.
+   */
+  video?: { voz?: string | false; primary?: string }
 }
 
 /** El horizonte del piloto es libre: cualquier entero de 1 a 180 días. */
@@ -206,6 +211,9 @@ export function normalizarConfig(bruto: unknown): ProjectConfig {
     },
     autonomy,
     piloto: { horizonteDias, finCampana },
+    ...(c['video'] && typeof c['video'] === 'object'
+      ? { video: c['video'] as NonNullable<ProjectConfig['video']> }
+      : {}),
   }
 }
 

@@ -254,6 +254,14 @@ export interface SelectionPolicy {
    * puede merecer quedarse en casa aunque sea más lento.
    */
   requireLocal?: boolean
+  /**
+   * Manda el orden declarado, también entre gratis y de pago.
+   *
+   * Sin esto, lo gratis gana siempre y un proveedor de pago ya contratado no
+   * hablaría nunca mientras el gratuito funcione. Solo tiene sentido con el
+   * pestillo abierto, y solo lo pide quien sabe que ese gasto está decidido.
+   */
+  respetarOrden?: boolean
   /** Tamaño del archivo, para descartar proveedores que no lo aceptan. */
   bytes?: number
 }
@@ -325,10 +333,12 @@ export async function chooseProvider<P extends ProviderMeta>(
   // Gratis siempre antes que de pago; local antes que nube a igualdad de
   // condiciones solo si se pidió — si no, manda el orden declarado, que es
   // donde vive la preferencia de calidad.
-  viables.sort((a, b) => {
-    if (a.free !== b.free) return a.free ? -1 : 1
-    return 0
-  })
+  if (!policy.respetarOrden) {
+    viables.sort((a, b) => {
+      if (a.free !== b.free) return a.free ? -1 : 1
+      return 0
+    })
+  }
 
   const elegido = viables[0] as P
   return {

@@ -88,8 +88,16 @@ Revalidación del 12/10/2026 antes de publicar el rediseño: 623 pruebas de agen
 Las columnas de las migraciones 0030/0031 necesarias ya existen en Supabase;
 no se requiere una migración nueva para esta entrega.
 
-No se añadieron ElevenLabs, fal.ai, Piper/Ollama, clonación de voz ni un publicador
-de TikTok. No se modificaron los niveles de autonomía, gasto ni `PUBLISH_LIVE`.
+No se añadieron fal.ai, Piper/Ollama, clonación de voz ni un publicador de TikTok.
+No se modificaron los niveles de autonomía, gasto ni `PUBLISH_LIVE`.
+
+ElevenLabs llegó después (31/10/2026) como voz de pago opcional, con Aura de
+respaldo. Necesita `ELEVENLABS_API_KEY` y `ALLOW_PAID_VOICE=true` en Vercel; la
+clave sola no gasta. Con esos dos puestos va por delante de Aura en los vídeos
+del piloto, salvo que se elija otra cosa. En «Crear vídeos» la voz elegida no se
+sustituye: si falla, el encargo falla. En el piloto cae a Aura, emite
+`video.voz_respaldo` y avisa. La voz del proyecto se elige en Conexiones y se
+guarda en `config.video.voz` con el prefijo `eleven:`.
 
 Referencia de las voces disponibles:
 [documentación oficial de Aura-2 en español](https://developers.cloudflare.com/workers-ai/models/aura-2-es/).

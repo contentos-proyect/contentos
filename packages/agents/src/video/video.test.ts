@@ -597,12 +597,15 @@ describe('del guion al vídeo', () => {
 
 /** Voz de mentira: devuelve unos bytes y una duración fija, y apunta qué narró. */
 class VozFalsa implements SpeechProvider {
-  readonly name = 'voz-falsa'
-  readonly free = true
   readonly locality = 'cloud' as const
   readonly dailyLimit = null
   pedidos: SpeechRequest[] = []
   fallar = false
+
+  constructor(
+    readonly name = 'voz-falsa',
+    readonly free = true,
+  ) {}
 
   async isAvailable(): Promise<Availability> {
     return { ok: true }
@@ -684,7 +687,7 @@ const cuotaMemoria = (): QuotaStore => {
   }
 }
 
-function conMedios(voz: VozFalsa, oido: OidoFalso): void {
+function conMedios(voz: VozFalsa | VozFalsa[], oido: OidoFalso, allowPaidVoice = false): void {
   medios = {
     stack: {
       probe: {} as MediaStack['probe'],
@@ -693,8 +696,9 @@ function conMedios(voz: VozFalsa, oido: OidoFalso): void {
       imageGen: [],
       ocr: [],
       bancos: [],
-      speech: [voz],
+      speech: [voz].flat(),
       allowPaid: false,
+      allowPaidVoice,
     },
     workDir: outDir,
     quota: cuotaMemoria(),
@@ -813,6 +817,65 @@ describe('voz en off, fotos y música', () => {
     )
     expect(avisos).toHaveLength(1)
     expect(await estadoDelRender(VACAS)).toBe('done')
+  })
+
+  describe('con una voz de pago contratada', () => {
+    const conVozDePago = (pestillo: boolean) => {
+      const pago = new VozFalsa('voz-de-pago', false)
+      const gratis = new VozFalsa('voz-gratis')
+      conMedios([pago, gratis], new OidoFalso(), pestillo)
+      return { pago, gratis }
+    }
+    const respaldos = () =>
+      h.db.withProject(VACAS, (sql) =>
+        sql.query<{ data: { proveedor: string } }>(
+          `select data from events where kind = 'video.voz_respaldo'`,
+        ),
+      )
+
+    it('habla ella, con la voz elegida en el proyecto, aunque la otra sea gratis', async () => {
+      const { pago, gratis } = conVozDePago(true)
+      await h.db.withProject(VACAS, (sql) =>
+        sql.query(
+          `insert into project_config_revisions (project_id, revision, config, reason, changed_by)
+           values ($1, 1, $2::jsonb, 'prueba', 'test')`,
+          [VACAS, JSON.stringify({ video: { voz: 'eleven:voz-elegida' } })],
+        ),
+      )
+      await sembrarGuion(VACAS, GUION)
+
+      try {
+        await ejecutarGuion(VACAS)
+      } finally {
+        await h.db.withSystem((sql) => sql.query(`delete from project_config_revisions`))
+      }
+
+      expect(pago.pedidos.map((r) => r.voice)).toEqual(['eleven:voz-elegida'])
+      expect(gratis.pedidos).toHaveLength(0)
+      expect(await respaldos()).toHaveLength(0)
+    })
+
+    it('con el pestillo cerrado no gasta: habla la gratuita', async () => {
+      const { pago, gratis } = conVozDePago(false)
+      await sembrarGuion(VACAS, GUION)
+
+      await ejecutarGuion(VACAS)
+
+      expect(pago.pedidos).toHaveLength(0)
+      expect(gratis.pedidos).toHaveLength(1)
+    })
+
+    it('si falla, el vídeo conserva la narración con la gratuita y queda dicho', async () => {
+      const { pago, gratis } = conVozDePago(true)
+      pago.fallar = true
+      await sembrarGuion(VACAS, GUION)
+
+      await ejecutarGuion(VACAS)
+
+      expect(gratis.pedidos).toHaveLength(1)
+      expect(capa(await specDelVideo(VACAS), 'voz')).toBeDefined()
+      expect((await respaldos()).map((e) => e.data.proveedor)).toEqual(['voz-gratis'])
+    })
   })
 
   it('el proyecto puede apagar la voz', async () => {

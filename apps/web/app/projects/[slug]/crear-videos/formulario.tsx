@@ -14,12 +14,15 @@ export function FormularioEstudio({
   token,
   inicial,
   voces,
+  vocesElevenLabs,
   estilos,
 }: {
   slug: string
   token: string
   inicial: string
   voces: readonly string[]
+  /** Las de la cuenta de ElevenLabs, si está activada. */
+  vocesElevenLabs: readonly { id: string; nombre: string }[]
   estilos: [string, string][]
 }) {
   const [estado, accion, pendiente] = useActionState(crearVideosAction, { mensaje: '', ok: false })
@@ -114,6 +117,11 @@ export function FormularioEstudio({
                   {v.charAt(0).toUpperCase() + v.slice(1)} · español
                 </option>
               ))}
+              {vocesElevenLabs.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.nombre} · ElevenLabs
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -197,13 +205,20 @@ export function FormularioEstudio({
           </ul>
           <a href={`/projects/${slug}/biblioteca`}>Abrir la Biblioteca</a>
         </div>
-        {voz !== 'sin' && <MuestraVoz key={voz} slug={slug} voz={voz} />}
+        {voz !== 'sin' && (
+          <MuestraVoz
+            key={voz}
+            slug={slug}
+            voz={voz}
+            nombre={vocesElevenLabs.find((v) => v.id === voz)?.nombre ?? voz}
+          />
+        )}
       </aside>
     </div>
   )
 }
 
-function MuestraVoz({ slug, voz }: { slug: string; voz: string }) {
+function MuestraVoz({ slug, voz, nombre }: { slug: string; voz: string; nombre: string }) {
   const [estado, accion, pendiente] = useActionState(muestraVozAction, { mensaje: '', url: null })
   return (
     <form action={accion} className={s.muestra}>
@@ -211,7 +226,7 @@ function MuestraVoz({ slug, voz }: { slug: string; voz: string }) {
       <input type="hidden" name="voz" value={voz} />
       <h2>Escucha antes de elegir</h2>
       <p className={s.pistas}>
-        Muestra breve de {voz}. Utiliza la cuota de voz configurada; se reutiliza durante el día.
+        Muestra breve de {nombre}. Utiliza la cuota de voz configurada; se reutiliza durante el día.
       </p>
       <button disabled={pendiente}>
         {pendiente ? 'Solicitando muestra…' : 'Escuchar muestra'}

@@ -12,6 +12,7 @@ import {
   CloudflareTranscription,
 } from './providers/cloudflare'
 import { GeminiMultimodal, GeminiOcr } from './providers/gemini'
+import { ElevenLabsSpeech } from './providers/elevenlabs'
 import { GroqTranscription } from './providers/groq'
 import { bancosDesdeEntorno, type BancoDeMedios } from './bancos'
 
@@ -41,6 +42,11 @@ export interface MediaStack {
   /** Bancos de vídeos y fotos gratuitos, con clave puesta o no (`configurado()`). */
   bancos: BancoDeMedios[]
   allowPaid: boolean
+  /**
+   * Pestillo solo para la voz: pagar la voz no abre los modelos de texto de
+   * pago, que es lo que haría `ALLOW_PAID_MODELS`.
+   */
+  allowPaidVoice?: boolean
 }
 
 export function buildMediaStack(env: EnvLike = process.env): MediaStack {
@@ -68,9 +74,23 @@ export function buildMediaStack(env: EnvLike = process.env): MediaStack {
 
     imageGen: [new CloudflareImageGen(cloudflare)],
 
-    // Aura-2 primero: voces nativas en español y duración exacta por bytes.
+    // ElevenLabs primero, solo si tiene clave: de pago, así que además necesita
+    // ALLOW_PAID_VOICE. Aura-2 después: voces nativas en español y duración
+    // exacta por bytes; es también lo que habla si se acaban los créditos.
     // MeloTTS detrás, por si Aura falla o cambia; peor voz, pero voz.
     speech: [
+      ...(env['ELEVENLABS_API_KEY']
+        ? [
+            new ElevenLabsSpeech({
+              apiKey: env['ELEVENLABS_API_KEY'],
+              voice: env['ELEVENLABS_VOICE_ID'],
+              model: env['ELEVENLABS_MODEL'],
+              ...(env['ELEVENLABS_DAILY_LIMIT']
+                ? { dailyLimit: Number(env['ELEVENLABS_DAILY_LIMIT']) }
+                : {}),
+            }),
+          ]
+        : []),
       new CloudflareSpeech({
         ...cloudflare,
         ...(env['CONTENTOS_VOZ'] ? { voice: env['CONTENTOS_VOZ'] } : {}),
@@ -89,6 +109,7 @@ export function buildMediaStack(env: EnvLike = process.env): MediaStack {
     // Comparación estricta: '1', 'yes' o 'TRUE' dejan el pestillo cerrado.
     // Ante la duda, no se gasta.
     allowPaid: env['ALLOW_PAID_MODELS'] === 'true',
+    allowPaidVoice: env['ALLOW_PAID_VOICE'] === 'true',
   }
 }
 

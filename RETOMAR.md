@@ -837,6 +837,15 @@ según qué:
 
 ## 17. Próximas acciones prioritarias
 
+> **31/10 — voz de ElevenLabs:** Alberto contrató el plan Starter. Código
+> publicado: proveedor `elevenlabs` delante de Aura, pestillo propio
+> `ALLOW_PAID_VOICE` (no abre los modelos de texto de pago), sección «Voz de los
+> vídeos» en Conexiones y voces en «Crear vídeos». Con los créditos agotados
+> habla Aura, se emite `video.voz_respaldo` y sale un aviso. Solo probado contra
+> dobles: la API real se comprueba cuando Alberto ponga `ELEVENLABS_API_KEY` en
+> Vercel (la voz va en `video.plan_script`, carril inline; GitHub Actions no la
+> necesita). Su decisión de gasto cubre esta voz y nada más.
+>
 > **02/10 — cierre verificado:** código de producción `11c52b8`, GINO
 > conversacional `06feb1a`. CI 37024410379: 28 tareas satisfactorias,
 > 1.429 pruebas aprobadas y 22 multimedia omitidas por ausencia de FFmpeg en CI;
